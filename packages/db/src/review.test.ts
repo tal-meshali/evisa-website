@@ -21,6 +21,9 @@ const system: Actor = { kind: 'system', id: 'test' };
 const il = (y: number, m: number, d: number, h: number, mi = 0) => zonedTimeToUtc(y, m, d, h, mi, 'Asia/Jerusalem');
 const NOW = il(2026, 11, 29, 10);
 const q = (text: string, params: unknown[] = []) => t.db.pool.query(text, params);
+
+/** Where the file store keeps a document (its key is in `documents.storage_key`). */
+const storedPath = async (documentId: string): Promise<string> => join(t.fileDir, (await t.db.pool.query(`SELECT storage_key FROM documents WHERE id = $1`, [documentId])).rows[0].storage_key);
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4 fake government decision\n'), randomBytes(1024)]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), randomBytes(512)]);
 
@@ -395,7 +398,7 @@ describe('S6: owners link only to their own uploads; every link re-checks the ha
 
     // A traveler upload whose bytes changed on disk: no link, for the owner or for staff.
     const upload = own.find((d) => d.kind === 'photo')!;
-    await writeFile(join(t.fileDir, 'orders', A.orderId, upload.documentId), Buffer.from('changed'));
+    await writeFile(await storedPath(upload.documentId), Buffer.from('changed'));
     await refused(svc.issueDocumentLink(t.db, A.user, { documentId: upload.documentId }), 'file_integrity_failed');
     await refused(svc.issueDocumentLink(t.db, agent, { documentId: upload.documentId }), 'file_integrity_failed');
 
@@ -404,7 +407,7 @@ describe('S6: owners link only to their own uploads; every link re-checks the ha
     await submitted(B);
     const dec = await svc.recordDecision(t.db, agent, { applicationId: B.appIds[0]!, outcome: 'approved', govReference: 'V', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } });
     await refused(svc.issueDocumentLink(t.db, B.user, { documentId: dec.documentId }), 'not_found');
-    await writeFile(join(t.fileDir, 'orders', B.orderId, dec.documentId), Buffer.from('%PDF-1.4 forged'));
+    await writeFile(await storedPath(dec.documentId), Buffer.from('%PDF-1.4 forged'));
     await refused(svc.issueDocumentLink(t.db, agent, { documentId: dec.documentId }), 'file_integrity_failed');
     await refused(svc.issueDecisionLink(t.db, B.user, { decisionId: dec.decisionId }), 'file_integrity_failed');
   });

@@ -61,6 +61,18 @@ export function requireOwner(actor: Actor, order: OrderRow): void {
   if (!order.userId || order.userId !== actor.id) refuse('not_found');
 }
 
+/**
+ * Staff may read only paid orders when asked to (`paidOnly`, else the Db default `staffReadsPaidOnly`):
+ * an unpaid order then answers `not_found`, before anything is decrypted or logged (back office review S3).
+ * Travelers and system actors are not affected.
+ */
+/** Optional input of the staff reads: `true` refuses unpaid orders with `not_found`, `false` allows them even when the Db default is on. */
+export interface PaidOnlyOption { paidOnly?: boolean }
+
+export function staffPaidGate(ctx: Ctx, actor: Actor, order: Pick<OrderRow, 'paidAt'>, paidOnly: boolean | undefined): void {
+  if (actor.kind === 'staff' && (paidOnly ?? ctx.deps.staffReadsPaidOnly ?? false) && !order.paidAt) refuse('not_found', { what: 'order' });
+}
+
 // ---- loading ----
 
 export async function loadOrder(ctx: Ctx, where: { orderId?: string; publicNo?: string }, lock = true): Promise<OrderRow> {

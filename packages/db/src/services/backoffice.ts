@@ -10,14 +10,15 @@ import { blindIndex, normalizePassportNumber } from '@evisa/core/server';
 import type { Db } from '../client';
 import { refuse } from '../errors';
 import {
-  accessLog, activityLog, applications, consents, decisions, documents, filings, filingSteps, formReports, govFeePayments, infoRequests,
+  accessLog, activityLog, applications, consents, decisionReasons, decisions, documents, filings, filingSteps, formReports, govFeePayments, infoRequests,
   orderLines, orders, priceSnapshots, staff, type AccessPurpose, type InfoRequestItem,
 } from '../schema';
 import { runChecksIn, toResultView, type CheckRunView } from './checks';
 import { isPdfOrImage, sniffMime, storeDocument, toDocumentView, verifiedBytes, type DocumentView } from './documents';
 import {
   configFor, configOrNone, dataKey, enqueue, inTx, knownSensitive, latestRun, loadApplication, loadOrder, logAccess, logActivity, needUuid, NOTHING_KNOWN, orderApplications,
-  readAnswers, readTripAnswers, referenceIndex, refreshPurgeAfter, refuseSensitiveText, requireOwner, requireStaff, type ApplicationRow, type Ctx, type OrderRow,
+  readAnswers, readTripAnswers, referenceIndex, refreshPurgeAfter, refuseSensitiveText, requireOwner, requireStaff, staffPaidGate, type ApplicationRow, type Ctx,
+  type OrderRow, type PaidOnlyOption,
 } from './internal';
 import { applyTransition } from './transition';
 
@@ -265,12 +266,15 @@ async function overview(ctx: Ctx, order: OrderRow): Promise<OrderOverview> {
 
 /**
  * Travelers, statuses, filing unit and filings of one order. Names only, no answers, so no access-log entry.
+ * `paidOnly: true` (or the Db default `staffReadsPaidOnly`) answers `not_found` for an unpaid order.
  * Refusals: staff_required, mfa_required, not_found.
  */
-export function getOrderOverview(db: Db, actor: Actor, input: { orderNo: string } | { orderId: string }): Promise<OrderOverview> {
+export function getOrderOverview(db: Db, actor: Actor, input: ({ orderNo: string } | { orderId: string }) & PaidOnlyOption): Promise<OrderOverview> {
   return inTx(db, async (ctx) => {
     await requireStaff(ctx, actor);
-    return overview(ctx, await loadOrder(ctx, 'orderNo' in input ? { publicNo: input.orderNo } : { orderId: input.orderId }, false));
+    const order = await loadOrder(ctx, 'orderNo' in input ? { publicNo: input.orderNo } : { orderId: input.orderId }, false);
+    staffPaidGate(ctx, actor, order, input.paidOnly);
+    return overview(ctx, order);
   });
 }
 
@@ -285,7 +289,8 @@ export interface ApplicationDetail {
   documents: DocumentView[];
   openInfoRequest: { id: string; message: string | null; templateKey: string | null; createdAt: Date; createdBy: string; items: InfoRequestItem[] } | null;
   filing: FilingSummary | null;
-  decision: { decisionId: string; outcome: DecisionOutcome; governmentReference: string; decisionDate: string; documentId: string; recordedBy: string; recordedAt: Date } | null;
+  /** `reason`: the refusal reason the agent recorded, or null (none given, or deleted by the purge). */
+  decision: { decisionId: string; outcome: DecisionOutcome; governmentReference: string; decisionDate: string; documentId: string; recordedBy: string; recordedAt: Date; reason: string | null } | null;
   money: { governmentFeeMinor: number; serviceFeeMinor: number; totalMinor: number; currency: 'ILS' } | null;
   /** Document ids this staff member already opened (from access_log). */
   viewerOpened: string[];
@@ -293,19 +298,22 @@ export interface ApplicationDetail {
 
 /**
  * Everything the detail page shows for one traveler, with decrypted answers.
- * Writes one access_log row (`purpose`, default `detail_view`).
+ * Writes one access_log row (`purpose`, default `detail_view`). With `paidOnly: true` (or the Db default
+ * `staffReadsPaidOnly`) an unpaid order answers `not_found` and nothing is logged.
  * Refusals: staff_required, mfa_required, not_found, order_purged (answers were deleted by the retention job).
  */
-export function getApplicationDetail(db: Db, actor: Actor, input: { applicationId: string; orderNo?: string; purpose?: Extract<AccessPurpose, 'detail_view' | 'assist_view'> }): Promise<ApplicationDetail> {
+export function getApplicationDetail(db: Db, actor: Actor, input: { applicationId: string; orderNo?: string; purpose?: Extract<AccessPurpose, 'detail_view' | 'assist_view'> } & PaidOnlyOption): Promise<ApplicationDetail> {
   return inTx(db, async (ctx) => {
     await requireStaff(ctx, actor);
     const { app, order } = await loadApplication(ctx, input.applicationId);
     if (input.orderNo && input.orderNo !== order.publicNo) refuse('not_found', { what: 'application' });
+    staffPaidGate(ctx, actor, order, input.paidOnly);
     const key = await dataKey(ctx, order);
     const run = await latestRun(ctx, app.id);
     const docs = await ctx.tx.select().from(documents).where(eq(documents.applicationId, app.id)).orderBy(documents.createdAt);
     const [req] = await ctx.tx.select().from(infoRequests).where(and(eq(infoRequests.applicationId, app.id), isNull(infoRequests.resolvedAt)));
     const [dec] = app.decisionId ? await ctx.tx.select().from(decisions).where(eq(decisions.id, app.decisionId)) : [];
+    const [decReason] = dec ? await ctx.tx.select({ reason: decisionReasons.reason }).from(decisionReasons).where(eq(decisionReasons.decisionId, dec.id)) : [];
     const [snap] = await ctx.tx.select().from(priceSnapshots).where(and(eq(priceSnapshots.orderId, order.id), isNull(priceSnapshots.supersededAt)));
     const opened = await ctx.tx.selectDistinct({ id: accessLog.documentId }).from(accessLog)
       .where(and(eq(accessLog.actorId, actor.id), eq(accessLog.applicationId, app.id), eq(accessLog.purpose, 'document_open')));
@@ -321,7 +329,7 @@ export function getApplicationDetail(db: Db, actor: Actor, input: { applicationI
       documents: docs.filter((d) => !d.supersededAt).map(toDocumentView),
       openInfoRequest: req ? { id: req.id, message: req.message, templateKey: req.templateKey, createdAt: req.createdAt, createdBy: req.createdBy, items: req.items } : null,
       filing: ov.filings.find((f) => f.filingId === app.filingId) ?? null,
-      decision: dec ? { decisionId: dec.id, outcome: dec.outcome, governmentReference: dec.govReference, decisionDate: dec.decisionDate, documentId: dec.documentId, recordedBy: dec.recordedBy, recordedAt: dec.createdAt } : null,
+      decision: dec ? { decisionId: dec.id, outcome: dec.outcome, governmentReference: dec.govReference, decisionDate: dec.decisionDate, documentId: dec.documentId, recordedBy: dec.recordedBy, recordedAt: dec.createdAt, reason: decReason?.reason ?? null } : null,
       money: snap ? { governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, totalMinor: snap.totalMinor, currency: 'ILS' } : null,
       viewerOpened: opened.map((o) => o.id).filter((x): x is string => !!x),
     };
@@ -392,10 +400,11 @@ async function loadFiling(ctx: Ctx, filingId: string) {
  * Writes one access_log row per traveler (`purpose`, default `assist_view`).
  * Refusals: staff_required, mfa_required, not_found, order_purged.
  */
-export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpose?: Extract<AccessPurpose, 'detail_view' | 'assist_view'> }): Promise<FilingView> {
+export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpose?: Extract<AccessPurpose, 'detail_view' | 'assist_view'> } & PaidOnlyOption): Promise<FilingView> {
   return inTx(db, async (ctx) => {
     await requireStaff(ctx, actor);
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
+    staffPaidGate(ctx, actor, order, input.paidOnly);
     const key = await dataKey(ctx, order);
     const ids = apps.map((a) => a.id);
     const docs = ids.length ? await ctx.tx.select().from(documents).where(and(inArray(documents.applicationId, ids), isNull(documents.supersededAt))).orderBy(documents.createdAt) : [];
@@ -431,6 +440,27 @@ export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpo
   });
 }
 
+export interface FilingOrderRef {
+  filingId: string; position: number; unit: 'family' | 'group' | 'person'; submittedAt: Date | null;
+  orderId: string; orderNo: string; countryCode: string;
+}
+
+/**
+ * Which order a filing belongs to, for a page that has only the filing id (the assist pop-out). Ids and the
+ * order number only: no names, no answers, so no access-log entry and no locks. Paid orders only (an unpaid
+ * order has no filings; anything else is `not_found`). Refusals: staff_required, mfa_required, not_found.
+ */
+export function getFilingOrder(db: Db, actor: Actor, input: { filingId: string }): Promise<FilingOrderRef> {
+  return inTx(db, async (ctx) => {
+    await requireStaff(ctx, actor);
+    const [row] = await ctx.tx.select({ f: filings, orderNo: orders.publicNo, countryCode: orders.countryCode, paidAt: orders.paidAt })
+      .from(filings).innerJoin(orders, eq(orders.id, filings.orderId)).where(eq(filings.id, needUuid(input.filingId, 'filingId')));
+    if (!row) return refuse('not_found', { what: 'filing' });
+    staffPaidGate(ctx, actor, row, true);
+    return { filingId: row.f.id, position: row.f.position, unit: row.f.unit, submittedAt: row.f.submittedAt, orderId: row.f.orderId, orderNo: row.orderNo, countryCode: row.countryCode };
+  });
+}
+
 export interface ActivityEntry {
   source: 'activity' | 'access';
   id: string; at: Date; actorKind: 'traveler' | 'staff' | 'system'; actorId: string; actorName: string | null;
@@ -448,10 +478,11 @@ export interface ActivityEntry {
  * `filter`: `all` (default), `activity`, `access`. `before` + `limit` page backwards in time.
  * Refusals: staff_required, mfa_required, not_found.
  */
-export function listActivity(db: Db, actor: Actor, input: { orderId: string; applicationId?: string; filter?: 'all' | 'activity' | 'access'; before?: Date; limit?: number }): Promise<ActivityEntry[]> {
+export function listActivity(db: Db, actor: Actor, input: { orderId: string; applicationId?: string; filter?: 'all' | 'activity' | 'access'; before?: Date; limit?: number } & PaidOnlyOption): Promise<ActivityEntry[]> {
   return inTx(db, async (ctx) => {
     await requireStaff(ctx, actor);
     const order = await loadOrder(ctx, { orderId: input.orderId }, false);
+    staffPaidGate(ctx, actor, order, input.paidOnly);
     if (input.limit != null && (!Number.isInteger(input.limit) || input.limit < 1)) refuse('invalid_input', { field: 'limit' });
     if (input.applicationId != null) needUuid(input.applicationId, 'applicationId');
     if (input.before != null && (!(input.before instanceof Date) || Number.isNaN(input.before.getTime()))) refuse('invalid_input', { field: 'before' });
@@ -787,6 +818,12 @@ export interface RecordDecisionInput {
   file?: { bytes: Uint8Array; mime: string };
   /** ... or the id of a government document already stored with `registerDocument`. */
   documentId?: string;
+  /**
+   * Optional, `rejected` only: the reason the government gave, as the agent typed it (1 to 1000 characters).
+   * Refused when it holds passport data. Stored in `decision_reasons`, shown in `getApplicationDetail().decision.reason`,
+   * never put in the outbox or an email, and deleted by the retention purge.
+   */
+  reason?: string;
 }
 
 /**
@@ -794,8 +831,10 @@ export interface RecordDecisionInput {
  * insert-only `decisions` row and moves the application submitted → approved or rejected, all in one
  * transaction. If anything fails nothing is kept (a file stored by this call is removed again).
  * Queues `decision.recorded` (payload has the outcome and ids, never the file) and sets the deletion date.
- * Refusals: staff_required, mfa_required, not_found, illegal_transition (not submitted), invalid_input,
- * decision_incomplete, file_deleted, reference_is_passport_number.
+ * An optional refusal `reason` (outcome `rejected` only) is stored apart from the insert-only decision row.
+ * Refusals: staff_required, mfa_required, not_found, illegal_transition (not submitted), invalid_input
+ * (`decisionDate`, `outcome`, `reason`), decision_incomplete, file_deleted, reference_is_passport_number,
+ * sensitive_data_in_text (`reason`).
  */
 export function recordDecision(db: Db, actor: Actor, input: RecordDecisionInput): Promise<{ decisionId: string; documentId: string; sha256: string; status: ApplicationStatus }> {
   let storedKey: string | null = null;
@@ -812,6 +851,13 @@ export function recordDecision(db: Db, actor: Actor, input: RecordDecisionInput)
     const tz = POLICY.workWeek.timeZone;
     if (!isIsoDate(input.decisionDate) || input.decisionDate > zonedDate(ctx.now, tz) || !order.paidAt || input.decisionDate < zonedDate(order.paidAt, tz))
       refuse('invalid_input', { field: 'decisionDate' });
+    // The refusal reason: optional, for a refusal only, short, and never passport data.
+    if (input.reason != null && typeof input.reason !== 'string') refuse('invalid_input', { field: 'reason' });
+    const reason = input.reason?.trim() || null;
+    if (reason) {
+      if (input.outcome !== 'rejected' || reason.length > 1000) refuse('invalid_input', { field: 'reason' });
+      refuseSensitiveText(ctx, reason, await knownSensitive(ctx, order), 'reason');
+    }
 
     let documentId: string, sha256: string;
     if (input.file) {
@@ -832,11 +878,12 @@ export function recordDecision(db: Db, actor: Actor, input: RecordDecisionInput)
       sha256 = doc.sha256;
     }
     const [dec] = await ctx.tx.insert(decisions).values({ applicationId: app.id, outcome: input.outcome, govReference: reference, decisionDate: input.decisionDate, documentId, recordedBy: me.id, createdAt: ctx.now }).returning();
+    if (reason) await ctx.tx.insert(decisionReasons).values({ decisionId: dec!.id, reason, recordedBy: me.id, createdAt: ctx.now });
     const t = await applyTransition(ctx, actor, order, app, 'recordDecision', { decisionId: dec!.id });
 
     // The deletion date follows the decision: 90 days after a refusal, and never sooner than 30 days after any decision.
     await refreshPurgeAfter(ctx, order);
-    await logActivity(ctx, actor, { action: 'decision.recorded', orderId: order.id, applicationId: app.id, filingId: app.filingId, meta: { decisionId: dec!.id, documentId, outcome: input.outcome } });
+    await logActivity(ctx, actor, { action: 'decision.recorded', orderId: order.id, applicationId: app.id, filingId: app.filingId, fields: reason ? ['reason'] : [], meta: { decisionId: dec!.id, documentId, outcome: input.outcome } });
     await enqueue(ctx, 'decision.recorded', order.id, { orderId: order.id, publicNo: order.publicNo, applicationId: app.id, decisionId: dec!.id, outcome: input.outcome });
     return { decisionId: dec!.id, documentId, sha256, status: t.to };
   }).catch(async (e) => {

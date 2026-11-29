@@ -8,7 +8,8 @@ import { isServiceError, refuse, ServiceError, type RefusalCode } from '../error
 import { applications, filings, filingSteps, orderLines, orders, outbox, payments, priceSnapshots, refunds } from '../schema';
 import { runChecksIn } from './checks';
 import {
-  cleanSystemText, configFor, enqueue, inTx, needUuid, knownSensitive, loadOrder, logActivity, orderApplications, purgeAfter, refuseSensitiveText, requireStaff, requireSystem, tripEnd,
+  cleanSystemText, configFor, enqueue, inTx, needUuid, knownSensitive, loadOrder, logActivity, orderApplications, purgeAfter, refuseSensitiveText, requireStaff, requireSystem, staffPaidGate, tripEnd,
+  type PaidOnlyOption,
 } from './internal';
 
 /** Shaped so a verified `payment.succeeded` event from @evisa/payments can be passed as it is (plus `provider`). */
@@ -182,11 +183,15 @@ export interface OrderMoney {
   refunds: Array<{ id: string; orderLineId: string; amountMinor: number; reasonCode: string; note: string | null; providerRef: string | null; refundedOn: string | null; recordedBy: string; createdAt: Date }>;
 }
 
-/** Money summary of an order for the refund form and the detail page. Staff. Refusals: staff_required, mfa_required, not_found. */
-export function getOrderMoney(db: Db, actor: Actor, input: { orderId: string } | { orderNo: string }): Promise<OrderMoney> {
+/**
+ * Money summary of an order for the refund form and the detail page. Staff. `paidOnly: true` (or the Db default
+ * `staffReadsPaidOnly`) answers `not_found` for an unpaid order. Refusals: staff_required, mfa_required, not_found.
+ */
+export function getOrderMoney(db: Db, actor: Actor, input: ({ orderId: string } | { orderNo: string }) & PaidOnlyOption): Promise<OrderMoney> {
   return inTx(db, async (ctx) => {
     await requireStaff(ctx, actor);
     const order = await loadOrder(ctx, 'orderNo' in input ? { publicNo: input.orderNo } : { orderId: input.orderId }, false);
+    staffPaidGate(ctx, actor, order, input.paidOnly);
     const [snap] = await ctx.tx.select().from(priceSnapshots).where(and(eq(priceSnapshots.orderId, order.id), isNull(priceSnapshots.supersededAt)));
     const lines = snap
       ? await ctx.tx.select({ l: orderLines, position: applications.position }).from(orderLines).innerJoin(applications, eq(applications.id, orderLines.applicationId))

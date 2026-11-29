@@ -322,8 +322,24 @@ export const formReports = pgTable('form_reports', {
   resolutionNote: text('resolution_note'),
 });
 
+/** Shared rate limits and attempt counters (`hitRateLimit`, `reserveAttempt`). `key_hash` is an HMAC of the caller's key. */
+export const rateLimits = pgTable('rate_limits', {
+  keyHash: text('key_hash').primaryKey(),
+  windowStart: ts('window_start').notNull(),
+  expiresAt: ts('expires_at').notNull(),
+  count: integer('count').notNull(),
+});
+
+/** Optional refusal reason of a decision (kept apart from the insert-only `decisions`; the purge sets it to NULL). */
+export const decisionReasons = pgTable('decision_reasons', {
+  decisionId: uuid('decision_id').primaryKey(),
+  reason: text('reason'),
+  recordedBy: uuid('recorded_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
 export const TABLES = {
   users, staff, orders, applications, filings, filingSteps, documents, checkRuns, checkResults, infoRequests,
   decisions, orderLines, priceSnapshots, payments, refunds, govFeePayments, activityLog, accessLog, consents,
-  countryState, outbox, emailLog, formReports,
+  countryState, outbox, emailLog, formReports, rateLimits, decisionReasons,
 } as const;

@@ -66,6 +66,17 @@ items marked **squad** need another squad to act.
 | One user account per email. An order belongs to the account that created it; the payer email on the order can differ. | |
 | Admin-only actions: reassigning an order that someone else holds, check overrides, refunds, country Live/Draft, staff changes, resolving form reports. Everything else is open to agents. | |
 
+## Follow-ups for the apps
+
+| Assumption | Where to change |
+|---|---|
+| Expired sign-in rows are deleted by `purgeExpiredAuth` (or `purgeExpired({ includeAuth: true })`): sessions and verification values past `"expiresAt"`, back office lockout rows untouched for 24 hours. **squad** (both apps): the daily job must call it; neither app has a scheduler yet. | `services/admin.ts` |
+| Shared rate limits use a fixed window per key; up to twice the limit can pass across a window edge. Keys are stored as an HMAC under the passport blind-index key (own domain), so rotating that key resets every limit. **squad** (site): not wired; the in-process limiter stays until the site runs on more than one instance. | `services/ratelimit.ts` |
+| A refusal reason is optional, for `rejected` only, up to 1000 characters, filtered for passport data, and visible to staff only. It is not put in the outbox, an email or the traveler's view. **Tal** (back office question 4): should the traveler see the reason, in the decision email or on My trips? | `recordDecision`, `decision_reasons` |
+| A decision file can be discarded by the agent who uploaded it, or an admin, until a decision uses it. | `discardDecisionDocument` |
+| Staff reads of unpaid orders stay allowed unless `paidOnly` or `staffReadsPaidOnly` is set, so the current callers behave as before. **squad** (back office): set `staffReadsPaidOnly: true` in `createDbFromEnv` (review S3). | `client.ts`, `staffPaidGate` |
+| Staff admin events are recorded with ids and roles only (no email, no name), as `staff.invited`, `staff.role_changed`, `staff.disabled`, `staff.enabled`, `staff.mfa_reset`. | `recordStaffAdminEvent` |
+
 ## Development helpers
 
 | Assumption | Where to change |

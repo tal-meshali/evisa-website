@@ -24,6 +24,7 @@ export type RefusalCode =
   | 'already_assigned' | 'sensitive_data_in_text' | 'info_request_open' | 'no_open_info_request'
   | 'step_not_found' | 'step_out_of_order' | 'step_not_ticked' | 'step_not_by_person' | 'use_record_gov_fee_payment' | 'filing_submitted'
   | 'reference_missing' | 'reference_duplicate' | 'reference_is_passport_number' | 'gov_fee_not_recorded' | 'not_ready' | 'not_overridable'
+  | 'document_in_use'
   // status machine (reason codes from @evisa/core)
   | TransitionRefusal;
 

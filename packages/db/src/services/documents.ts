@@ -7,9 +7,9 @@ import { FileNotFoundError, POLICY, TRAVELER_EDITABLE, type Actor } from '@evisa
 import { sha256Hex } from '@evisa/core/server';
 import type { Db } from '../client';
 import { refuse } from '../errors';
-import { applications, decisions, documents, filings, type AccessPurpose } from '../schema';
+import { applications, decisions, documents, filings, govFeePayments, type AccessPurpose } from '../schema';
 import { runChecksIn } from './checks';
-import { configFor, inTx, loadApplication, loadOrder, logAccess, logActivity, needUuid, requireOwner, requireStaff, type Ctx, type OrderRow } from './internal';
+import { configFor, inTx, loadApplication, loadOrder, logAccess, logActivity, needUuid, requireOwner, requireStaff, staffPaidGate, type Ctx, type OrderRow, type PaidOnlyOption } from './internal';
 import { markInfoItems, requireRequested } from './orders';
 
 export type DocumentSource = 'traveler' | 'derived' | 'government';
@@ -26,6 +26,8 @@ export interface RegisterDocumentInput {
   /** The file itself; stored unchanged. */
   content: Uint8Array;
   derivedFrom?: string;
+  /** Staff only: `true` refuses an unpaid order with `not_found` (default: the Db's `staffReadsPaidOnly`). */
+  paidOnly?: boolean;
 }
 
 /** Kinds a staff member can store. (Traveler kinds come from the country config.) */
@@ -62,12 +64,29 @@ export async function verifiedBytes(ctx: Ctx, doc: { id: string; storageKey: str
   return bytes;
 }
 
-export const storageKeyFor = (orderId: string, documentId: string): string => `orders/${orderId}/${documentId}`;
+/** File extension for a stored type (site review N11): pdf, jpg, png, heic (also for image/heif), webp; anything else `bin`. */
+export function fileExtensionFor(mime: string | null | undefined): 'pdf' | 'jpg' | 'png' | 'heic' | 'webp' | 'bin' {
+  switch ((mime ?? '').toLowerCase()) {
+    case 'application/pdf': return 'pdf';
+    case 'image/jpeg': return 'jpg';
+    case 'image/png': return 'png';
+    case 'image/heic': case 'image/heif': return 'heic';
+    case 'image/webp': return 'webp';
+    default: return 'bin';
+  }
+}
+
+/**
+ * `orders/<orderId>/<documentId>.<ext>`, the extension from the stored type. Files stored before this change
+ * have no extension; their key is kept in `documents.storage_key`, so they are still found.
+ */
+export const storageKeyFor = (orderId: string, documentId: string, mime?: string): string =>
+  mime ? `orders/${orderId}/${documentId}.${fileExtensionFor(mime)}` : `orders/${orderId}/${documentId}`;
 
 /** Store bytes and insert the documents row inside the caller's transaction. */
 export async function storeDocument(ctx: Ctx, actor: Actor, order: OrderRow, input: Omit<RegisterDocumentInput, 'orderId'> & { source: DocumentSource }): Promise<{ documentId: string; sha256: string; bytes: number; storageKey: string }> {
   const documentId = randomUUID();
-  const storageKey = storageKeyFor(order.id, documentId);
+  const storageKey = storageKeyFor(order.id, documentId, input.mime);
   const bytes = Buffer.from(input.content);
   const sha256 = sha256Hex(bytes);
   await ctx.deps.fileStore.put(storageKey, bytes, { contentType: input.mime });
@@ -125,6 +144,7 @@ export function registerDocument(db: Db, actor: Actor, input: RegisterDocumentIn
       if (input.derivedFrom || input.filingId) refuse('forbidden');
     } else if (actor.kind === 'staff') {
       await requireStaff(ctx, actor);
+      staffPaidGate(ctx, actor, order, input.paidOnly);
       if (source === 'traveler') refuse('forbidden');
       if (!(STAFF_DOCUMENT_KINDS as readonly string[]).includes(input.kind)) refuse('unknown_document_kind', { kinds: STAFF_DOCUMENT_KINDS });
       const actual = sniffMime(input.content);
@@ -176,11 +196,12 @@ export const toDocumentView = (d: typeof documents.$inferSelect): DocumentView =
  * Documents of one application (metadata only; open one with `issueDocumentLink`). Staff, or the owner.
  * Refusals: not_found, staff_required, mfa_required.
  */
-export function listDocuments(db: Db, actor: Actor, input: { applicationId: string; includeSuperseded?: boolean }): Promise<DocumentView[]> {
+export function listDocuments(db: Db, actor: Actor, input: { applicationId: string; includeSuperseded?: boolean } & PaidOnlyOption): Promise<DocumentView[]> {
   return inTx(db, async (ctx) => {
     const { app, order } = await loadApplication(ctx, input.applicationId);
     if (actor.kind === 'traveler') requireOwner(actor, order);
     else await requireStaff(ctx, actor);
+    staffPaidGate(ctx, actor, order, input.paidOnly);
     const rows = await ctx.tx.select().from(documents).where(eq(documents.applicationId, app.id)).orderBy(documents.createdAt);
     return rows.filter((d) => (input.includeSuperseded || !d.supersededAt) && (actor.kind !== 'traveler' || d.source === 'traveler')).map(toDocumentView);
   });
@@ -193,7 +214,7 @@ export function listDocuments(db: Db, actor: Actor, input: { applicationId: stri
  * The stored bytes are re-hashed before every link.
  * Refusals: not_found, staff_required, mfa_required, file_deleted, file_integrity_failed.
  */
-export function issueDocumentLink(db: Db, actor: Actor, input: { documentId: string; purpose?: Extract<AccessPurpose, 'document_open' | 'portal_upload' | 'assist_view'> }): Promise<{ url: string; expiresAt: Date; mime: string; sha256: string }> {
+export function issueDocumentLink(db: Db, actor: Actor, input: { documentId: string; purpose?: Extract<AccessPurpose, 'document_open' | 'portal_upload' | 'assist_view'> } & PaidOnlyOption): Promise<{ url: string; expiresAt: Date; mime: string; sha256: string }> {
   return inTx(db, async (ctx) => {
     const [doc] = await ctx.tx.select().from(documents).where(eq(documents.id, needUuid(input.documentId, 'documentId')));
     if (!doc) return refuse('not_found', { what: 'document' });
@@ -204,6 +225,7 @@ export function issueDocumentLink(db: Db, actor: Actor, input: { documentId: str
       // exist for them, and the decision file goes through `issueDecisionLink`.
       if (doc.source !== 'traveler') return refuse('not_found', { what: 'document' });
     } else await requireStaff(ctx, actor);
+    staffPaidGate(ctx, actor, order, input.paidOnly);
     if (!doc.storageKey || doc.deletedAt) return refuse('file_deleted');
     // Never link to bytes that are not the bytes that were uploaded.
     await verifiedBytes(ctx, doc);
@@ -266,13 +288,48 @@ export function issueDecisionLink(db: Db, actor: Actor, input: { decisionId: str
  * Current documents of every traveler in an order (metadata only). The owner, or staff.
  * Refusals: not_found, staff_required, mfa_required.
  */
-export function listOrderDocuments(db: Db, actor: Actor, input: { orderId: string }): Promise<DocumentView[]> {
+export function listOrderDocuments(db: Db, actor: Actor, input: { orderId: string } & PaidOnlyOption): Promise<DocumentView[]> {
   return inTx(db, async (ctx) => {
     const order = await loadOrder(ctx, { orderId: input.orderId }, false);
     if (actor.kind === 'traveler') requireOwner(actor, order);
     else await requireStaff(ctx, actor);
+    staffPaidGate(ctx, actor, order, input.paidOnly);
     const rows = await ctx.tx.select().from(documents).where(and(eq(documents.orderId, order.id), isNull(documents.supersededAt))).orderBy(documents.createdAt);
     // The owner sees their own uploads; staff-side files are not listed for them.
     return rows.filter((d) => actor.kind !== 'traveler' || d.source === 'traveler').map(toDocumentView);
+  });
+}
+
+/**
+ * Discard a decision file that was stored but never used (the agent uploaded it, then rejected it in the
+ * confirm step). Only a `decision` document from the government that no decision row (or other document)
+ * points at. The file is deleted from the store and the row is kept as deleted (`deleted_at`), like the purge.
+ * The staff member who uploaded it, or an admin. Logged as `document.discarded`.
+ * Refusals: staff_required, mfa_required, not_found (unknown, not a decision file, or an unpaid order),
+ * forbidden (someone else's upload, not an admin), document_in_use (a decision was recorded with it), file_deleted.
+ */
+export function discardDecisionDocument(db: Db, actor: Actor, input: { documentId: string }): Promise<{ documentId: string; discarded: true }> {
+  return inTx(db, async (ctx) => {
+    const me = await requireStaff(ctx, actor);
+    const [peek] = await ctx.tx.select({ orderId: documents.orderId }).from(documents).where(eq(documents.id, needUuid(input.documentId, 'documentId')));
+    if (!peek) return refuse('not_found', { what: 'document' });
+    const order = await loadOrder(ctx, { orderId: peek.orderId });
+    staffPaidGate(ctx, actor, order, true);
+    const [doc] = await ctx.tx.select().from(documents).where(eq(documents.id, input.documentId)).for('update');
+    if (!doc || doc.kind !== 'decision' || doc.source !== 'government') return refuse('not_found', { what: 'document' });
+    if (me.role !== 'admin' && !(doc.uploadedByKind === 'staff' && doc.uploadedById === me.id)) refuse('forbidden');
+    const [used] = await ctx.tx.select({ id: decisions.id }).from(decisions).where(eq(decisions.documentId, doc.id)).limit(1);
+    if (used) refuse('document_in_use', { decisionId: used.id });
+    const [child] = await ctx.tx.select({ id: documents.id }).from(documents).where(eq(documents.derivedFrom, doc.id)).limit(1);
+    if (child) refuse('document_in_use', { documentId: child.id });
+    const [receipt] = await ctx.tx.select({ id: govFeePayments.id }).from(govFeePayments).where(eq(govFeePayments.receiptDocumentId, doc.id)).limit(1);
+    if (receipt) refuse('document_in_use', { govFeePaymentId: receipt.id });
+    if (!doc.storageKey || doc.deletedAt) return refuse('file_deleted');
+    await ctx.tx.update(documents).set({ storageKey: null, deletedAt: ctx.now }).where(eq(documents.id, doc.id));
+    await logActivity(ctx, actor, { action: 'document.discarded', orderId: order.id, applicationId: doc.applicationId, filingId: doc.filingId, fields: [`document.${doc.kind}`], meta: { documentId: doc.id } });
+    // Last step inside the transaction: if the commit then fails, the row still says "present" and a second
+    // call deletes again (deleting a missing file is not an error).
+    await ctx.deps.fileStore.delete(doc.storageKey);
+    return { documentId: doc.id, discarded: true as const };
   });
 }

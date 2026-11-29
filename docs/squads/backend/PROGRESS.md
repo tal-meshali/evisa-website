@@ -32,3 +32,30 @@ Tests had not been updated; the db suite did not load.
 - `evisa_app` keeps UPDATE on `staff` (updateStaff needs it).
 - S9 long-term SECURITY DEFINER status writer: not done; cheap trigger hardening done.
 - S8 "purged without notice" for open applications: left as a question for Tal.
+
+---
+
+# Follow-ups for the apps (third task): progress
+
+Owner: backend core coder. Brief: additive db follow-ups for site (N11, N15, shared rate limit) and back office
+(ASSUMPTIONS section 4, review S3, lockout helpers). Baseline before starting: db 4 files / 100 tests pass.
+
+## Status: DONE
+- `pnpm --filter @evisa/db typecheck` pass; `pnpm --filter @evisa/db test` 5 files, 117 tests pass (followups 17 new).
+- `pnpm --filter @evisa/core test` 8 files, 133 tests pass (core untouched).
+- evisa_dev migrated (0005_followups.sql, 0300_auth_maintenance.sql). No test databases left.
+
+## Done
+1. `migrations/0300_auth_maintenance.sql`: grants + default privileges + `"expiresAt"` indexes in site_auth/bo_auth.
+   `purgeExpiredAuth` (services/admin.ts); `purgeExpired({ includeAuth })`. Verified the "later table" test fails without it.
+2. N11: `storageKeyFor(orderId, documentId, mime)` → `<documentId>.<ext>`; `fileExtensionFor` exported. Three older
+   tamper tests (review.test, services.test) now read `storage_key` instead of rebuilding the path.
+3. `migrations/0005_followups.sql` `rate_limits`; `hitRateLimit`, `clearRateLimit` (services/ratelimit.ts).
+4. `recordDecision({ reason })` → `decision_reasons` (write-once, clear-only, purge clears); detail `decision.reason`;
+   `discardDecisionDocument` (documents.ts), `getFilingOrder` (backoffice.ts), `countOpenOrders`,
+   `recordStaffAdminEvent`, `STAFF_ADMIN_EVENTS` (admin.ts). New refusal `document_in_use`.
+5. `paidOnly` on getOrderOverview, getApplicationDetail, getFiling, listActivity, getOrderMoney, listDocuments,
+   listOrderDocuments, issueDocumentLink, staff registerDocument; `DbDeps.staffReadsPaidOnly` (createDb/createDbFromEnv).
+6. `reserveAttempt` (conditional upsert).
+7. Tests `src/followups.test.ts`; schema.test table list; README "Follow-ups for the apps" + rate-limit section;
+   index header; DESIGN and ASSUMPTIONS sections.

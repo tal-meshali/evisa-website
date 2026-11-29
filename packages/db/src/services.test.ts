@@ -13,6 +13,9 @@ let agent: Actor, agent2: Actor, admin: Actor;
 const system: Actor = { kind: 'system', id: 'test' };
 const il = (y: number, m: number, d: number, h: number, mi = 0) => zonedTimeToUtc(y, m, d, h, mi, 'Asia/Jerusalem');
 const q = (text: string, params: unknown[] = []) => t.db.pool.query(text, params);
+
+/** Where the file store keeps a document (its key is in `documents.storage_key`). */
+const storedPath = async (documentId: string): Promise<string> => join(t.fileDir, (await t.db.pool.query(`SELECT storage_key FROM documents WHERE id = $1`, [documentId])).rows[0].storage_key);
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4 fake government decision\n'), randomBytes(2048)]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), randomBytes(512)]);
 
@@ -361,7 +364,7 @@ describe('guards on the way', () => {
     const o = await paidOrder('VN', 1);
     await submitted(o);
     const dec = await svc.recordDecision(t.db, agent, { applicationId: o.appIds[0]!, outcome: 'approved', govReference: 'VN-2', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } });
-    const path = join(t.fileDir, 'orders', o.orderId, dec.documentId);
+    const path = await storedPath(dec.documentId);
     const tampered = Buffer.from(PDF); tampered[100] = tampered[100]! ^ 0xff;
     await writeFile(path, tampered);
     await refused(svc.getDecisionFileForTraveler(t.db, o.user, { applicationId: o.appIds[0]! }), 'file_integrity_failed');
@@ -891,7 +894,7 @@ describe('traveler site calls', () => {
     await refused(svc.issueDecisionLink(t.db, stranger, { decisionId: dec.decisionId }), 'not_found');
     await refused(svc.issueDecisionLink(t.db, agent, { decisionId: dec.decisionId }), 'traveler_required');
     expect(Buffer.from((await svc.getDecisionFileForTraveler(t.db, o.user, { decisionId: dec.decisionId })).bytes).equals(PDF)).toBe(true);
-    await writeFile(join(t.fileDir, 'orders', o.orderId, dec.documentId), Buffer.from('changed'));
+    await writeFile(await storedPath(dec.documentId), Buffer.from('changed'));
     await refused(svc.issueDecisionLink(t.db, o.user, { decisionId: dec.decisionId }), 'file_integrity_failed');
     expect((await q(`SELECT count(*)::int AS n FROM access_log WHERE order_id = $1 AND purpose = 'decision_download' AND actor_kind = 'traveler'`, [o.orderId])).rows[0].n).toBe(2);
   });

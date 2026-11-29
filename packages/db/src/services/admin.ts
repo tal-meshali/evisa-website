@@ -6,8 +6,8 @@ import { canGoLive } from '@evisa/countries';
 import type { Actor } from '@evisa/core';
 import type { Db } from '../client';
 import { guarded, refuse } from '../errors';
-import { applications, checkResults, checkRuns, countryState, documents, emailLog, filings, formReports, govFeePayments, infoRequests, orders, outbox, refunds } from '../schema';
-import { cleanSystemText, inTx, logActivity, needUuid, requireStaff, requireSystem } from './internal';
+import { activityLog, applications, checkResults, checkRuns, countryState, decisionReasons, decisions, documents, emailLog, filings, formReports, govFeePayments, infoRequests, orders, outbox, rateLimits, refunds, staff } from '../schema';
+import { cleanSystemText, inTx, logActivity, needUuid, requireStaff, requireSystem, type Ctx } from './internal';
 
 export type CountryStateValue = 'draft' | 'live';
 
@@ -49,9 +49,102 @@ export function setCountryState(db: Db, actor: Actor, input: { countryCode?: str
     await ctx.tx.insert(countryState).values({ countryCode: code, state: input.state, updatedBy: admin.id, updatedAt: ctx.now })
       .onConflictDoUpdate({ target: countryState.countryCode, set: { state: input.state, updatedBy: admin.id, updatedAt: ctx.now } });
     await logActivity(ctx, actor, { action: 'country.state_set', fields: ['state'], meta: { countryCode: code, state: input.state } });
-    const [n] = (await ctx.tx.execute(sql`SELECT count(DISTINCT o.id)::int AS n FROM orders o JOIN applications a ON a.order_id = o.id
-      WHERE o.country_code = ${code} AND o.paid_at IS NOT NULL AND a.status IN ('draft', 'needs_info', 'ready_to_submit', 'submitted')`)).rows as Array<{ n: number }>;
-    return { countryCode: code, state: input.state, openOrders: n?.n ?? 0 };
+    return { countryCode: code, state: input.state, openOrders: await openOrdersIn(ctx, code) };
+  });
+}
+
+/** Paid orders of a country with at least one traveler not yet decided (draft, needs_info, ready_to_submit, submitted). */
+async function openOrdersIn(ctx: Ctx, code: string): Promise<number> {
+  const [n] = (await ctx.tx.execute(sql`SELECT count(DISTINCT o.id)::int AS n FROM orders o JOIN applications a ON a.order_id = o.id
+    WHERE o.country_code = ${code} AND o.paid_at IS NOT NULL AND a.status IN ('draft', 'needs_info', 'ready_to_submit', 'submitted')`)).rows as Array<{ n: number }>;
+  return n?.n ?? 0;
+}
+
+/**
+ * The open-order count `setCountryState` returns, read before the switch (for the Live/Draft confirmation).
+ * Same rule: paid orders of the country with a traveler not yet decided. Reads nothing personal, writes nothing.
+ * Staff. Refusals: staff_required, mfa_required, invalid_input (`countryCode`).
+ */
+export function countOpenOrders(db: Db, actor: Actor, input: { countryCode: string }): Promise<{ countryCode: string; openOrders: number }> {
+  return inTx(db, async (ctx) => {
+    await requireStaff(ctx, actor);
+    const code = String(input.countryCode ?? '').toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code)) refuse('invalid_input', { field: 'countryCode' });
+    return { countryCode: code, openOrders: await openOrdersIn(ctx, code) };
+  });
+}
+
+export const STAFF_ADMIN_EVENTS = ['invited', 'role_changed', 'disabled', 'enabled', 'mfa_reset'] as const;
+export type StaffAdminEvent = (typeof STAFF_ADMIN_EVENTS)[number];
+
+/**
+ * Record a staff administration event done in the back office's own sign-in layer (invite, role change,
+ * disable or enable, second-factor reset) in `activity_log` as `staff.<event>`, with `meta { staffId }` (plus
+ * `fromRole`/`toRole` for `role_changed`). No email or name is stored. It changes nothing itself: change the
+ * row with `updateStaff` (which logs `staff.updated`) and call this for the event the screen or CLI performed.
+ * An admin, or the system actor (the CLI). Refusals: admin_required, system_required, not_found (staff), invalid_input.
+ */
+export function recordStaffAdminEvent(db: Db, actor: Actor, input: { event: StaffAdminEvent; staffId: string; fromRole?: 'agent' | 'admin'; toRole?: 'agent' | 'admin' }): Promise<{ activityId: string; action: string }> {
+  return inTx(db, async (ctx) => {
+    if (actor.kind === 'staff') await requireStaff(ctx, actor, 'admin');
+    else requireSystem(actor);
+    if (!(STAFF_ADMIN_EVENTS as readonly string[]).includes(input.event)) refuse('invalid_input', { field: 'event' });
+    const [row] = await ctx.tx.select({ id: staff.id }).from(staff).where(eq(staff.id, needUuid(input.staffId, 'staffId')));
+    if (!row) return refuse('not_found', { what: 'staff' });
+    const isRole = (r: unknown) => r === 'agent' || r === 'admin';
+    const meta: Record<string, unknown> = { staffId: row.id };
+    if (input.event === 'role_changed') {
+      if (!isRole(input.fromRole) || !isRole(input.toRole)) refuse('invalid_input', { field: isRole(input.fromRole) ? 'toRole' : 'fromRole' });
+      meta.fromRole = input.fromRole;
+      meta.toRole = input.toRole;
+    } else if (input.fromRole !== undefined || input.toRole !== undefined) refuse('invalid_input', { field: 'toRole' });
+    const action = `staff.${input.event}`;
+    const [r] = await ctx.tx.insert(activityLog).values({ at: ctx.now, actorKind: actor.kind, actorId: actor.id, action, fields: input.event === 'role_changed' ? ['role'] : [], meta }).returning({ id: activityLog.id });
+    return { activityId: r!.id, action };
+  });
+}
+
+export interface AuthPurgeResult {
+  siteSessions: number; siteVerifications: number; staffSessions: number; staffVerifications: number;
+  /** Rows of `bo_auth."rateLimit"` (the back office's password lockout) untouched for 24 hours. */
+  staffRateLimits: number;
+  /** Rows of the shared `rate_limits` table whose window has ended. */
+  rateLimits: number;
+}
+
+/** A table of the apps' sign-in schemas, when it exists in this database. */
+async function authTable(ctx: Ctx, name: string): Promise<boolean> {
+  const [r] = (await ctx.tx.execute(sql`SELECT to_regclass(${name}) IS NOT NULL AS ok`)).rows as Array<{ ok: boolean }>;
+  return r?.ok === true;
+}
+const deleted = async (ctx: Ctx, q: ReturnType<typeof sql>): Promise<number> => (await ctx.tx.execute(q)).rowCount ?? 0;
+
+async function purgeAuthIn(ctx: Ctx, now: Date): Promise<AuthPurgeResult> {
+  const out: AuthPurgeResult = { siteSessions: 0, siteVerifications: 0, staffSessions: 0, staffVerifications: 0, staffRateLimits: 0, rateLimits: 0 };
+  if (await authTable(ctx, 'site_auth.session')) out.siteSessions = await deleted(ctx, sql`DELETE FROM site_auth."session" WHERE "expiresAt" < ${now}`);
+  if (await authTable(ctx, 'site_auth.verification')) out.siteVerifications = await deleted(ctx, sql`DELETE FROM site_auth."verification" WHERE "expiresAt" < ${now}`);
+  if (await authTable(ctx, 'bo_auth.session')) out.staffSessions = await deleted(ctx, sql`DELETE FROM bo_auth."session" WHERE "expiresAt" < ${now}`);
+  if (await authTable(ctx, 'bo_auth.verification')) out.staffVerifications = await deleted(ctx, sql`DELETE FROM bo_auth."verification" WHERE "expiresAt" < ${now}`);
+  // "lastRequest" is milliseconds since the epoch; the lockout window is 15 minutes, so a day-old row counts nothing.
+  if (await authTable(ctx, 'bo_auth."rateLimit"')) out.staffRateLimits = await deleted(ctx, sql`DELETE FROM bo_auth."rateLimit" WHERE "lastRequest" < ${now.getTime() - 86_400_000}`);
+  out.rateLimits = (await ctx.tx.delete(rateLimits).where(lte(rateLimits.expiresAt, now)).returning({ k: rateLimits.keyHash })).length;
+  return out;
+}
+
+/**
+ * Delete expired sign-in rows of both apps: `site_auth` and `bo_auth` sessions and verification values
+ * (one-time codes, reset and invite links) whose `expiresAt` has passed, back office lockout counters untouched
+ * for 24 hours, and ended windows of the shared `rate_limits` table. A schema or table that does not exist is
+ * skipped. Logged as `auth.purged` with the counts only. Run it with the daily purge, or pass
+ * `includeAuth: true` to `purgeExpired`. System actor, or an admin. Refusals: system_required, admin_required.
+ */
+export function purgeExpiredAuth(db: Db, actor: Actor, input: { now?: Date } = {}): Promise<AuthPurgeResult> {
+  return inTx(db, async (ctx) => {
+    if (actor.kind === 'staff') await requireStaff(ctx, actor, 'admin');
+    else requireSystem(actor);
+    const out = await purgeAuthIn(ctx, input.now ?? ctx.now);
+    await logActivity(ctx, actor, { action: 'auth.purged', meta: { ...out } });
+    return out;
   });
 }
 
@@ -62,9 +155,10 @@ export function setCountryState(db: Db, actor: Actor, input: { countryCode?: str
  * Kept as the non-personal skeleton: order number, country, product, dates, money rows, payer email,
  * consent records, statuses, decisions (reference, date, outcome), document rows without a file, and both logs.
  * Orders with an application still with the government (`submitted`) wait for the decision.
+ * `includeAuth: true` also runs `purgeExpiredAuth` in the same transaction and returns its counts as `auth`.
  * System actor, or an admin. Refusals: system_required.
  */
-export function purgeExpired(db: Db, actor: Actor, input: { now?: Date; limit?: number } = {}): Promise<{ purgedOrderIds: string[]; filesDeleted: number }> {
+export function purgeExpired(db: Db, actor: Actor, input: { now?: Date; limit?: number; includeAuth?: boolean } = {}): Promise<{ purgedOrderIds: string[]; filesDeleted: number; auth?: AuthPurgeResult }> {
   return inTx(db, async (ctx) => {
     if (actor.kind === 'staff') await requireStaff(ctx, actor, 'admin');
     else requireSystem(actor);
@@ -85,6 +179,8 @@ export function purgeExpired(db: Db, actor: Actor, input: { now?: Date; limit?: 
         // Staff free text that may name the traveler goes too (the amounts, codes and who-did-what stay).
         const runs = await ctx.tx.select({ id: checkRuns.id }).from(checkRuns).where(inArray(checkRuns.applicationId, ids));
         if (runs.length) await ctx.tx.update(checkResults).set({ overrideReason: REMOVED }).where(and(inArray(checkResults.runId, runs.map((r) => r.id)), sql`${checkResults.overrideReason} IS NOT NULL`));
+        const decs = await ctx.tx.select({ id: decisions.id }).from(decisions).where(inArray(decisions.applicationId, ids));
+        if (decs.length) await ctx.tx.update(decisionReasons).set({ reason: null }).where(and(inArray(decisionReasons.decisionId, decs.map((d) => d.id)), sql`${decisionReasons.reason} IS NOT NULL`));
       }
       await ctx.tx.update(refunds).set({ note: null }).where(eq(refunds.orderId, o.id));
       const fs = await ctx.tx.select({ id: filings.id }).from(filings).where(eq(filings.orderId, o.id));
@@ -95,7 +191,10 @@ export function purgeExpired(db: Db, actor: Actor, input: { now?: Date; limit?: 
       await ctx.tx.update(orders).set({ tripAnswersEnc: null, wrappedDek: null, purgedAt: now }).where(eq(orders.id, o.id));
       await logActivity(ctx, actor, { action: 'order.purged', orderId: o.id, meta: { documents: docs.length, applications: apps.length, paid: o.paidAt !== null } });
     }
-    return { purgedOrderIds: due.map((o) => o.id), filesDeleted };
+    if (!input.includeAuth) return { purgedOrderIds: due.map((o) => o.id), filesDeleted };
+    const auth = await purgeAuthIn(ctx, now);
+    await logActivity(ctx, actor, { action: 'auth.purged', meta: { ...auth } });
+    return { purgedOrderIds: due.map((o) => o.id), filesDeleted, auth };
   });
 }
 

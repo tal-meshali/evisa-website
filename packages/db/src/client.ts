@@ -37,6 +37,11 @@ export interface DbDeps {
   now: () => Date;
   /** Maximum age of `actor.mfaVerifiedAt` for staff calls, in milliseconds. Default 12 hours. */
   mfaMaxAgeMs: number;
+  /**
+   * When true, staff reads of an unpaid order answer `not_found` (and write no access row) unless a call
+   * passes `paidOnly: false`. Default false: each call decides with its own `paidOnly` option (review S3).
+   */
+  staffReadsPaidOnly?: boolean;
 }
 
 export type Orm = NodePgDatabase<typeof schema>;
@@ -61,7 +66,7 @@ export function createDb(opts: { connectionString: string; max?: number } & Omit
  * PASSPORT_HMAC_KEY, FILE_LINK_SIGNING_KEY, FILE_STORE_DIR. Uses the local key wrapper and local-disk store.
  * `fileBaseUrl` is the app route that serves signed links (it calls `LocalDiskFileStore.readSigned`).
  */
-export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl: string; env?: Record<string, string | undefined>; mfaMaxAgeMs?: number }): Db & { fileStore: LocalDiskFileStore } {
+export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl: string; env?: Record<string, string | undefined>; mfaMaxAgeMs?: number; staffReadsPaidOnly?: boolean }): Db & { fileStore: LocalDiskFileStore } {
   const env = opts.env ?? process.env;
   const fileStore = new LocalDiskFileStore({
     dir: env.FILE_STORE_DIR ?? '.data/files',
@@ -75,6 +80,7 @@ export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl:
     fileStore,
     countries: opts.countries,
     mfaMaxAgeMs: opts.mfaMaxAgeMs,
+    staffReadsPaidOnly: opts.staffReadsPaidOnly,
   });
   return { ...db, fileStore };
 }

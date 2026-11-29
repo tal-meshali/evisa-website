@@ -116,10 +116,34 @@ application. Two filings can no longer get the same government reference in para
 `versionedCountries`, `toServiceError`, `DEFAULT_MFA_MAX_AGE_MS`, `STAFF_DOCUMENT_KINDS`, `ensureRuntimeRole`,
 `adminUrlFromEnv`; `createTestDatabase()` connects as the app role and adds `owner`, `ownerConnectionString`, `appRole`.
 
+## Follow-ups for the apps
+
+Additive: no existing signature or default behaviour changed, except that new files get an extension in their
+storage key. Migrations `0005_followups.sql` (tables `rate_limits`, `decision_reasons`) and
+`0300_auth_maintenance.sql` (rights and indexes in `site_auth` / `bo_auth`); `evisa_dev` has both. Tests:
+`src/followups.test.ts`.
+
+| Need | Call | Notes |
+|---|---|---|
+| Site N15: later tables in the sign-in schemas | migration `0300` | `ALTER DEFAULT PRIVILEGES` in `site_auth` and `bo_auth` gives `evisa_app` SELECT/INSERT/UPDATE/DELETE on tables (and USAGE/SELECT on sequences) the migration owner creates later; indexes on `"expiresAt"`. A login role created later needs only `GRANT evisa_app TO <role>`. |
+| Site N15: expired sign-in rows | `purgeExpiredAuth(db, systemOrAdmin, { now? }): Promise<AuthPurgeResult>` or `purgeExpired(db, actor, { includeAuth: true })` | Deletes `site_auth` and `bo_auth` sessions and verification values past `"expiresAt"`, `bo_auth."rateLimit"` rows untouched for 24 h, and ended `rate_limits` windows. `AuthPurgeResult = { siteSessions, siteVerifications, staffSessions, staffVerifications, staffRateLimits, rateLimits }` (counts). Logged `auth.purged` (counts only). With `includeAuth`, `purgeExpired` returns it as `auth`. |
+| Site N11: real file extensions | storage keys; `fileExtensionFor(mime)` | New files are stored as `orders/<orderId>/<documentId>.<ext>` (`pdf jpg png heic webp`, else `bin`; `image/heif` → `heic`). Older files keep their key. Use `fileExtensionFor` for download names (the back office's own map lacks `webp`). |
+| Shared rate limit (several site instances) | `hitRateLimit(db, key, limit, windowSeconds): Promise<RateLimitResult>` | Counts every hit; `allowed` while `count <= limit` in a fixed window that starts at the first hit. `RateLimitResult = { allowed, count, remaining, resetAt }`. Not used by the site yet; see [rate limits](#rate-limits-and-attempt-counters). |
+| Lockouts (atomic attempt counter) | `reserveAttempt(db, key, { max, windowSeconds }): Promise<RateLimitResult>`, `clearRateLimit(db, key): Promise<void>` | Reserve before checking a password or code; a refused call counts nothing. Clear on success. |
+| Refusal reason | `recordDecision(..., { reason? })` | Optional, `rejected` only, 1 to 1000 characters, passport-data filter (`sensitive_data_in_text {field: 'reason'}`), else `invalid_input {field: 'reason'}`. Read back as `getApplicationDetail().decision.reason` (null when none). Never in the outbox or an email. The purge clears it. |
+| Discard an unused decision file | `discardDecisionDocument(db, staff, { documentId }): Promise<{ documentId, discarded: true }>` | A `decision` document from the government that no decision, derived copy or fee payment uses. The uploader or an admin (`forbidden` otherwise). Deletes the file, keeps the row as deleted, logs `document.discarded`. Refusals: `not_found` `forbidden` `document_in_use` `file_deleted`. |
+| Filing → order without an access row | `getFilingOrder(db, staff, { filingId }): Promise<FilingOrderRef>` | `{ filingId, position, unit, submittedAt, orderId, orderNo, countryCode }`. No names, answers or locks; writes nothing. Unpaid → `not_found`. |
+| Open orders before Live/Draft | `countOpenOrders(db, staff, { countryCode }): Promise<{ countryCode, openOrders }>` | The number `setCountryState` returns after the switch, read before it. |
+| Staff admin events | `recordStaffAdminEvent(db, adminOrSystem, { event, staffId, fromRole?, toRole? }): Promise<{ activityId, action }>` | `event` ∈ `STAFF_ADMIN_EVENTS` (`invited role_changed disabled enabled mfa_reset`); `role_changed` needs both roles. Writes `activity_log` `staff.<event>`, `meta { staffId, fromRole?, toRole? }`, no email or name. Changes nothing else (use `updateStaff` for the row). Replaces the back office's direct insert in `logStaffAdminEvent`. |
+| Review S3: staff must not read unpaid orders | `paidOnly?: boolean` on `getOrderOverview`, `getApplicationDetail`, `getFiling`, `listActivity`, `getOrderMoney`, `listDocuments`, `listOrderDocuments`, `issueDocumentLink`, staff `registerDocument`; or `createDb({ staffReadsPaidOnly: true })` / `createDbFromEnv({ staffReadsPaidOnly: true })` | For a staff actor and an order without `paid_at`: `not_found { what: 'order' }`, checked before anything is decrypted or logged (no access row). Default off, so current callers are unchanged; with the Db default on, `paidOnly: false` opts one call out. Travelers and the system actor are not affected. Recommended: turn the Db default on in the back office. |
+
+New refusal code: `document_in_use`. New exports: `AuthPurgeResult`, `FilingOrderRef`, `PaidOnlyOption`,
+`RateLimitResult`, `StaffAdminEvent`, `STAFF_ADMIN_EVENTS`.
+
 Contents: [changes after review](#changes-after-review) · [setup](#setup) · [the Db handle](#the-db-handle) · [actors](#actors-and-who-may-call-what) ·
 [refusals](#refusals) · [traveler calls](#traveler-calls) · [payment](#payment) · [documents](#documents) ·
 [back office calls](#back-office-calls) · [admin and jobs](#admin-and-jobs) · [tables](#tables) ·
-[database guards](#database-guards) · [testing](#testing) · [seed](#seed) · [not included](#not-included)
+[database guards](#database-guards) · [rate limits](#rate-limits-and-attempt-counters) · [testing](#testing) · [seed](#seed) · [not included](#not-included)
 
 ## Setup
 
@@ -145,8 +169,9 @@ Environment variables read by `createDbFromEnv`, the migrate script and the seed
 | `TEST_DATABASE_APP_ROLE` / `TEST_DATABASE_APP_PASSWORD` | the login role tests connect as, default `evisa_app_test` / `evisa_app_test_dev_only` |
 
 Migrations are hand-written SQL in `migrations/` (`0001_init.sql` tables and CHECKs, `0002_guards.sql`
-triggers, `0003_grants.sql` the `evisa_app` role, `0004_review.sql` the review fixes; `0100`/`0200` are the
-apps' own auth schemas). `migrate(connectionString)` is exported; it records
+triggers, `0003_grants.sql` the `evisa_app` role, `0004_review.sql` the review fixes, `0005_followups.sql` rate
+limits and refusal reasons; `0100`/`0200` are the apps' own auth schemas, and `0300_auth_maintenance.sql` gives
+`evisa_app` rights on tables added to them later). `migrate(connectionString)` is exported; it records
 applied files in `schema_migrations` and runs each file in a transaction. `src/schema.ts` is the Drizzle
 mirror of the SQL (`import { schema } from '@evisa/db'` or `@evisa/db/schema`); the SQL is the source of truth.
 
@@ -161,9 +186,10 @@ export const db = createDbFromEnv({
 });
 ```
 
-- `createDb({ connectionString, max?, keyWrapper, passportHmacKey, fileStore, countries, now?, mfaMaxAgeMs? }): Db`
-- `createDbFromEnv({ countries, fileBaseUrl, env?, mfaMaxAgeMs? }): Db & { fileStore: LocalDiskFileStore }`
-- `Db = { pool, orm, deps, close() }`. `deps: DbDeps = { keyWrapper, passportHmacKey, fileStore, countries, now, mfaMaxAgeMs }`.
+- `createDb({ connectionString, max?, keyWrapper, passportHmacKey, fileStore, countries, now?, mfaMaxAgeMs?, staffReadsPaidOnly? }): Db`
+- `createDbFromEnv({ countries, fileBaseUrl, env?, mfaMaxAgeMs?, staffReadsPaidOnly? }): Db & { fileStore: LocalDiskFileStore }`
+- `Db = { pool, orm, deps, close() }`. `deps: DbDeps = { keyWrapper, passportHmacKey, fileStore, countries, now, mfaMaxAgeMs, staffReadsPaidOnly? }`.
+- `staffReadsPaidOnly: true` makes staff reads refuse unpaid orders with `not_found` (see [follow-ups](#follow-ups-for-the-apps)).
 - `CountryResolver = (code: string, version?: number) => CountryConfig | undefined`. Use `versionedCountries`
   (current config without `version`, exactly that version with it), so paid orders keep their rules.
 
@@ -236,7 +262,7 @@ Map codes to text in the app; never show the code.
 | Country and order | `country_not_offered` `country_not_live` `cannot_go_live {reason}` `unknown_product` `nationality_not_served` `order_paid` `order_not_paid` `order_purged` `already_paid` `not_editable {status, reason?, key?}` `config_version_unavailable` `trip_dates_missing` `too_many_travelers {max}` `last_traveler` |
 | Answers, documents, consents | `unknown_field {key}` `unknown_document_kind` `document_type_not_accepted {accept}` `document_too_large {maxBytes}` `file_deleted` `file_integrity_failed` `unknown_declaration` |
 | Money | `fx_rate_missing` `fx_rate_invalid` `no_price_snapshot` `payment_mismatch` `refund_exceeds_line {refundableMinor}` `price_changed {totalMinor, governmentFeeMinor, serviceFeeMinor}` `consents_missing {missing}` `order_incomplete {completeness}` |
-| Back office | `already_assigned {assignedTo, assignedToName}` `sensitive_data_in_text {field, matches}` `info_request_open` `no_open_info_request` `step_not_found` `step_out_of_order {stepKey, currentStepKey}` `step_not_ticked {stepKey, label}` `step_not_by_person {stepKey, label}` `use_record_gov_fee_payment` `filing_submitted` `reference_missing` `reference_duplicate {orderNo}` `reference_is_passport_number` `gov_fee_not_recorded` `not_ready {applicationId}` `not_overridable` |
+| Back office | `document_in_use {decisionId \| documentId \| govFeePaymentId}` `already_assigned {assignedTo, assignedToName}` `sensitive_data_in_text {field, matches}` `info_request_open` `no_open_info_request` `step_not_found` `step_out_of_order {stepKey, currentStepKey}` `step_not_ticked {stepKey, label}` `step_not_by_person {stepKey, label}` `use_record_gov_fee_payment` `filing_submitted` `reference_missing` `reference_duplicate {orderNo}` `reference_is_passport_number` `gov_fee_not_recorded` `not_ready {applicationId}` `not_overridable` |
 | Status machine (`TransitionRefusal` from `@evisa/core`) | `illegal_transition {status}` `info_request_missing` `info_items_not_replaced {items}` `checks_not_rerun` `no_check_run` `checks_stale` `check_failures` `filing_missing` `by_hand_step_not_ticked` `by_hand_step_not_ticked_by_staff` `government_reference_missing` `decision_missing` `decision_incomplete {field}` |
 
 The back office design writes codes in capitals; they are the same words in lower case:
@@ -357,14 +383,16 @@ await markPaidFromPaymentEvent(db, SYSTEM_ACTOR, { ...event, provider: gateway.d
 
 ## Documents
 
-Files are stored unchanged under `orders/<orderId>/<documentId>`; the SHA-256 and size are recorded.
+Files are stored unchanged under `orders/<orderId>/<documentId>.<ext>` (extension from the stored type,
+`fileExtensionFor`; files stored before the follow-ups have no extension); the SHA-256 and size are recorded.
 
 | Call | Actor | Input | Result |
 |---|---|---|---|
 | `registerDocument` | owner or staff | `{ applicationId?, orderId?, filingId?, kind, mime, content: Uint8Array, source?, derivedFrom? }` | `{ documentId, sha256, bytes, state: 'accepted' }` |
 | `listDocuments` | owner or staff | `{ applicationId, includeSuperseded? }` | `DocumentView[]` |
 | `listOrderDocuments` | owner or staff | `{ orderId }` | `DocumentView[]` |
-| `issueDocumentLink` | staff, or the owner for their own uploads | `{ documentId, purpose? }` (`document_open` default, `portal_upload`, `assist_view`) | `{ url, expiresAt, mime, sha256 }` |
+| `issueDocumentLink` | staff, or the owner for their own uploads | `{ documentId, purpose?, paidOnly? }` (`document_open` default, `portal_upload`, `assist_view`) | `{ url, expiresAt, mime, sha256 }` |
+| `discardDecisionDocument` | the staff uploader, or an admin | `{ documentId }` | `{ documentId, discarded: true }` |
 | `getDecisionFileForTraveler` | owner | `{ applicationId }` or `{ decisionId }` | `{ bytes, mime, sha256, outcome, decisionDate }` |
 | `issueDecisionLink` | owner | `{ decisionId }` or `{ applicationId }` | `{ url, expiresAt, mime, sha256, outcome }` |
 
@@ -391,10 +419,12 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 |---|---|---|
 | `listStaff` | `{ includeInactive? }` | `StaffView[]` `{ staffId, displayName, email, role, active }` |
 | `queryQueue` | `QueueInput` | `QueueResult` |
-| `getOrderOverview` | `{ orderNo }` or `{ orderId }` | `OrderOverview` |
-| `getApplicationDetail` | `{ applicationId, orderNo?, purpose? }` | `ApplicationDetail` |
-| `getFiling` | `{ filingId, purpose? }` | `FilingView` |
-| `listActivity` | `{ orderId, applicationId?, filter?: 'all' \| 'activity' \| 'access', before?, limit? }` | `ActivityEntry[]`, newest first |
+| `getOrderOverview` | `{ orderNo }` or `{ orderId }`, `paidOnly?` | `OrderOverview` |
+| `getApplicationDetail` | `{ applicationId, orderNo?, purpose?, paidOnly? }` | `ApplicationDetail` |
+| `getFiling` | `{ filingId, purpose?, paidOnly? }` | `FilingView` |
+| `getFilingOrder` | `{ filingId }` | `FilingOrderRef` (no access row; paid orders only) |
+| `listActivity` | `{ orderId, applicationId?, filter?: 'all' \| 'activity' \| 'access', before?, limit?, paidOnly? }` | `ActivityEntry[]`, newest first |
+| `countOpenOrders` | `{ countryCode }` | `{ countryCode, openOrders }` |
 | `getOrderMoney` | see [payment](#payment) | |
 | `listFormReports` | `{ countryCode?, includeResolved? }` | `FormReportView[]` |
 
@@ -435,7 +465,7 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 | `setGovernmentReference` | staff | `{ filingId, reference }` | `{ reference }` | `reference_missing` `reference_duplicate` `reference_is_passport_number` `filing_submitted` |
 | `recordGovFeePayment` | staff | `{ filingId, amountMinor, currency, cardLabel, paidAt?, portalRef?, receiptDocumentId?, note? }` | `{ govFeePaymentId, steps }` | `not_ready` `step_out_of_order` `filing_submitted` `sensitive_data_in_text` |
 | `markSubmitted` | staff | `{ filingId }` | `{ applicationIds, governmentReference, submittedAt }` | `not_ready` `step_not_ticked` `step_not_by_person` `gov_fee_not_recorded` `reference_missing` `reference_duplicate` `checks_stale {applicationId}` `filing_submitted` `conflict` |
-| `recordDecision` | staff | `RecordDecisionInput` | `{ decisionId, documentId, sha256, status }` | `illegal_transition` `decision_incomplete` `document_type_not_accepted` `invalid_input {field: 'decisionDate'}` `reference_is_passport_number` `file_deleted` `file_integrity_failed` |
+| `recordDecision` | staff | `RecordDecisionInput` (optional `reason`, rejected only) | `{ decisionId, documentId, sha256, status }` | `illegal_transition` `decision_incomplete` `document_type_not_accepted` `invalid_input {field: 'decisionDate' \| 'reason'}` `reference_is_passport_number` `sensitive_data_in_text {field: 'reason'}` `file_deleted` `file_integrity_failed` |
 | `transition` | as the command | `{ command, ...input of the named call }` | `{ applicationIds, status }` | those of the named call |
 | `reportFormChanged` | staff | `{ countryCode?, filingId?, portalPage?, changeKind, description, canFinishByHand }` | `{ formReportId }` | `sensitive_data_in_text` |
 | `resolveFormReport` | admin | `{ formReportId, note? }` | | `conflict` (already resolved) `sensitive_data_in_text` |
@@ -486,7 +516,11 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 | `isCountryLive(db, code)` | anyone | | `boolean` |
 | `setCountryState` | admin | `{ countryCode, state }` | `{ countryCode, state, openOrders }` |
 | `createStaff` / `updateStaff` | admin (or system) | see [actors](#actors-and-who-may-call-what) | |
-| `purgeExpired` | system or admin | `{ now?, limit? }` | `{ purgedOrderIds, filesDeleted }` |
+| `purgeExpired` | system or admin | `{ now?, limit?, includeAuth? }` | `{ purgedOrderIds, filesDeleted, auth? }` |
+| `purgeExpiredAuth` | system or admin | `{ now? }` | `AuthPurgeResult` (counts) |
+| `countOpenOrders` | staff | `{ countryCode }` | `{ countryCode, openOrders }` |
+| `recordStaffAdminEvent` | admin or system | `{ event, staffId, fromRole?, toRole? }` | `{ activityId, action }` |
+| `hitRateLimit(db, key, limit, windowSeconds)`, `reserveAttempt(db, key, { max, windowSeconds })`, `clearRateLimit(db, key)` | no actor | see [rate limits](#rate-limits-and-attempt-counters) | `RateLimitResult` |
 | `claimOutbox` | system | `{ limit?, topics? }` | `OutboxEvent[]` |
 | `completeOutbox` | system | `{ id, error? }` | |
 | `logEmail` | system | `{ orderId?, kind, toEmail, outboxId?, status, providerMessageId? }` | `{ emailLogId }` |
@@ -495,9 +529,10 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
   `cannot_go_live {reason}`. Draft is always allowed; existing orders continue.
 - **`purgeExpired`** deletes, for each order past `purge_after`: every stored file, the encrypted answers,
   the wrapped data key, names, the passport index, the info-request messages, refund and fee-payment notes,
-  form-report text and override reasons. It keeps the order number,
+  form-report text, override reasons and refusal reasons. It keeps the order number,
   payer email, money rows, statuses, government reference and the logs. Orders with a submitted, undecided
-  application are skipped. Run it daily.
+  application are skipped. Run it daily, with `includeAuth: true` to also delete expired sign-in rows (or call
+  `purgeExpiredAuth` from the same job).
 - **Outbox.** The service layer only enqueues; a worker in the app claims, sends and completes. Payloads
   hold ids and codes only.
 
@@ -520,7 +555,7 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 `users`, `staff`, `orders`, `applications`, `filings`, `filing_steps`, `documents`, `check_runs`,
 `check_results`, `info_requests`, `decisions`, `price_snapshots`, `order_lines`, `payments`, `refunds`,
 `gov_fee_payments`, `activity_log`, `access_log`, `consents`, `country_state`, `outbox`, `email_log`, and
-`form_reports` (added). Column lists: `migrations/0001_init.sql`. Points an app developer may need:
+`form_reports`, `rate_limits`, `decision_reasons` (added). Column lists: `migrations/0001_init.sql`. Points an app developer may need:
 
 - Passport-grade data lives only in `applications.answers_enc`, `orders.trip_answers_enc` (AES-256-GCM, one
   data key per order, wrapped by the master key) and in stored files. `applications.surname` and
@@ -545,6 +580,7 @@ Enforced in Postgres as well as in code (`migrations/0002_guards.sql`):
 - Encrypted answers cannot be rewritten once an application is submitted or decided (only nulled by the purge).
 - `order_lines` rows can be deleted only while the order is unpaid; never truncated.
 - `activity_log`, `access_log` and `decisions` are insert-only (no update, delete or truncate).
+- `decision_reasons` is written once; afterwards the reason can only be set to NULL (the purge). No delete.
 - `orders.paid_at` and `orders.public_no` cannot change once set.
 - A by-hand filing step can only be marked done by staff.
 - `order_lines.kind` is `government_fee` or `service_fee`; amounts are never negative.
@@ -554,6 +590,36 @@ Enforced in Postgres as well as in code (`migrations/0002_guards.sql`):
   member of it, never as the owner: the owner (a superuser locally) could switch the triggers off.
 - These guards repeat the service rules so a forged `evisa.transition` token alone is not enough; they are not a
   full second implementation (for example, the trigger does not check check-run failures or overrides).
+
+## Rate limits and attempt counters
+
+For limits that must hold across several instances of an app. One row per key in `rate_limits`, changed by one
+`INSERT ... ON CONFLICT DO UPDATE` per call, so parallel calls from any number of instances count exactly
+(tested with 40 parallel hits). No actor: these are plumbing for sign-in and form limits.
+
+```ts
+import { clearRateLimit, hitRateLimit, reserveAttempt } from '@evisa/db';
+
+// A plain limit: 5 code emails per address per hour (every hit counts, refused ones too).
+const r = await hitRateLimit(db, `site:code-email:${email}`, 5, 3600);
+if (!r.allowed) return tooMany(r.resetAt);
+
+// A lockout: reserve an attempt before checking; at most 5 per 15 minutes; clear on success.
+const a = await reserveAttempt(db, `bo:pw:${email}`, { max: 5, windowSeconds: 900 });
+if (!a.allowed) return locked(a.resetAt);
+if (await passwordOk()) await clearRateLimit(db, `bo:pw:${email}`);
+```
+
+- `RateLimitResult = { allowed, count, remaining, resetAt }`.
+- Fixed window per key: it starts at the first hit and lasts `windowSeconds`; the first hit after it starts a new
+  window at 1. Up to twice the limit can pass across a window edge; the site's in-process limiter is a sliding
+  window, so moving to this changes the edge behaviour slightly.
+- `reserveAttempt` is a conditional update: while `count >= max` in the window it writes nothing and returns
+  `allowed: false`, so the lock ends `windowSeconds` after the window's first attempt.
+- The key is stored only as an HMAC (the Db's blind-index key, its own domain), never as text. Prefix keys per use
+  (`site:`, `bo:`) so two limits never share a row by accident. Never put passport data in a key.
+- `key` 1 to 512 characters; `limit`/`max` and `windowSeconds` (up to 31 days) positive integers, else
+  `invalid_input {field}`. Ended windows are deleted by `purgeExpiredAuth`.
 
 ## Testing
 

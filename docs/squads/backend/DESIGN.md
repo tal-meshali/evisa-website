@@ -196,3 +196,20 @@ Design points:
   reference exactly without sending the term as text.
 - **Not done:** answers version in the AAD (N1), see ASSUMPTIONS; moving the status write into a
   `SECURITY DEFINER` function owned by the migration role (S9 "longer term").
+
+## Follow-ups for the apps
+
+What the site and back office asked for after their builds and reviews. All additive; reference in
+`packages/db/README.md` ("Follow-ups for the apps"), tests in `src/followups.test.ts`.
+
+| Decision | Why |
+|---|---|
+| New public tables go in `0005_followups.sql`; rights in the apps' sign-in schemas in a separate `0300_auth_maintenance.sql` | Migrations run in name order; the default privileges for `site_auth` and `bo_auth` must run after `0100` and `0200` create those schemas. Applied migrations are never edited |
+| The expiry purge of sign-in rows is a service call (`purgeExpiredAuth`), also reachable as `purgeExpired({ includeAuth: true })` | One nightly job can run both in one transaction; the default `purgeExpired` result and behaviour stay as they were. A missing schema or table is skipped, so the call works in any database |
+| Rate limits are one fixed-window row per key, changed by one `INSERT ... ON CONFLICT DO UPDATE` | Atomic across instances without advisory locks or transactions; a sliding log would need a row per hit. The edge burst (up to twice the limit) is acceptable for abuse limits |
+| `reserveAttempt` is the same table with a conditional `WHERE count < max` on the update | A lockout must not grow while locked and must count exactly under parallel guesses; "reserve first, then check, clear on success" makes the check-then-count race impossible |
+| Rate-limit keys are stored as an HMAC (blind-index key, own domain) | Keys usually hold an email or IP address; this keeps them out of the table and backups |
+| The refusal reason lives in `decision_reasons`, not on `decisions` | `decisions` is insert-only (grant and trigger), but the reason is staff free text that the retention purge must delete. The new table is write-once with "clear to NULL" as the only allowed update, and no delete |
+| Staff paid-only reads are an optional `paidOnly` per call plus a Db-wide `staffReadsPaidOnly` default | Additive for current callers; the back office can switch the rule on in one place, and the check runs before any decryption or access-log write |
+| `discardDecisionDocument` marks the row deleted and removes the file, as the purge does | Keeps the hash and who uploaded it; the file (personal data) goes. It refuses a file a decision, a derived copy or a fee payment uses |
+| New files get an extension in the storage key (`<documentId>.<ext>` from the sniffed type) | Site N11. The key is stored per document, so older files without an extension are still found |
