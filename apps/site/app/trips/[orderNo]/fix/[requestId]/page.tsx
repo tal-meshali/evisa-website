@@ -1,0 +1,182 @@
+import type { Metadata } from 'next';
+import { POLICY } from '@evisa/core';
+import { publicProjection } from '@evisa/countries';
+import { attempt, listMyInfoRequests } from '@evisa/db';
+import { Actions, Card, GridAuto, Heading, InlineStatus, LinkButton, Main, Narrow, Notice, Stack, Text } from '@evisa/ui';
+import { loadAnswersAction, saveAnswersAction } from '@/actions/apply';
+import { NoAccess } from '@/components/ApplyShell';
+import { DocumentTile } from '@/components/DocumentTile';
+import { ErrorSummary } from '@/components/ErrorSummary';
+import { FlushForm, FlushSubmit } from '@/components/FlushForm';
+import { FormRenderer, type RendererSection } from '@/components/FormRenderer';
+import { countryOptions } from '@/lib/countryNames';
+import { db } from '@/lib/data';
+import { isUuid, loadMyOrder } from '@/lib/order';
+import { groupFields } from '@/lib/sections';
+import { requireSession } from '@/lib/session';
+import { t, todayInIsrael, travelerName, type MessageKey } from '@/messages';
+
+export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.fix', { brand: POLICY.brand.name }) };
+type Props = { params: Promise<{ orderNo: string; requestId: string }>; searchParams: Promise<Record<string, string | undefined>> };
+const SECTION_TITLE: Record<string, MessageKey> = { passport: 'form.section.passport', contact: 'form.section.contact', about: 'form.section.about' };
+const UPLOAD_ERRORS: Record<string, MessageKey> = { refused: 'upload.server.fallback', failed: 'upload.failed', type: 'upload.server.fallback', size: 'upload.server.fallback' };
+
+/**
+ * Fix flow (DESIGN 2.16): the traveler replaces exactly what the agent asked for, then sends it back. Saving a
+ * requested field or uploading a requested document marks its item replaced on the server; "Send to our team"
+ * calls resolveInfo, which refuses while an item is open. The agent's message is shown as plain text.
+ */
+export default async function FixPage({ params, searchParams }: Props) {
+  const { orderNo, requestId } = await params;
+  const query = await searchParams;
+  const session = await requireSession(`/trips/${orderNo}/fix/${requestId}`);
+  if (!isUuid(requestId)) return <NoAccess />;
+  const loaded = await loadMyOrder(session.actor, { publicNo: orderNo });
+  if (!loaded) return <NoAccess />;
+  const { order, config } = loaded;
+  const requests = await attempt(() => listMyInfoRequests(db(), session.actor, { orderId: order.orderId }));
+  const request = requests.ok ? requests.value.find((r) => r.infoRequestId === requestId) : undefined;
+  const product = config.products.find((p) => p.code === order.productCode) ?? config.products[0]!;
+  const country = config.content.name.en;
+  const base = `/trips/${order.publicNo}/fix/${requestId}`;
+
+  if (!request) {
+    // Already resolved, or never this order's request: the same calm answer, with the way back.
+    return (
+      <Main id="main" topLarge>
+        <Narrow className="dv-screen dv-stack dv-gap-4">
+          <Heading level={1}>{t('fix.title')}</Heading>
+          <Notice tone="success" role="status">
+            {t('fix.resolved')}
+          </Notice>
+          <div>
+            <LinkButton href={`/trips#${order.publicNo}`} variant="secondary">
+              {t('fix.back')}
+            </LinkButton>
+          </div>
+        </Narrow>
+      </Main>
+    );
+  }
+
+  const app = order.applications.find((a) => a.applicationId === request.applicationId);
+  if (!app) return <NoAccess />;
+  const name = travelerName(app.answers, app.position);
+  const pub = publicProjection(config);
+  const fieldItems = request.items.filter((i) => i.type === 'field');
+  const docItems = request.items.filter((i) => i.type === 'document');
+  const requestedFields = pub.fields.filter((f) => f.level === 'traveler' && fieldItems.some((i) => i.key === f.key));
+  const sections: RendererSection[] = groupFields(requestedFields).map((s) =>
+    s.id === 'country' ? { id: s.id, title: t('form.onlyFor', { country }), fields: s.fields } : { id: s.id, title: t(SECTION_TITLE[s.id]!), fields: s.fields },
+  );
+  const open = request.items.filter((i) => !i.replaced);
+  const showOpen = query.errors === '1' && open.length > 0;
+  const today = todayInIsrael();
+  const tileId = (kind: string) => `doc-${app.applicationId}-${kind}`;
+
+  return (
+    <Main id="main" topLarge>
+      <Narrow className="dv-screen dv-stack dv-gap-5">
+        <nav aria-label={t('fix.back')}>
+          <a href={`/trips#${order.publicNo}`}>{t('fix.back')}</a>
+        </nav>
+        <Stack gap={2}>
+          <Heading level={1}>{t('fix.title')}</Heading>
+          <Text muted>{t('fix.order', { country, product: product.name.en, orderNo: order.publicNo })}</Text>
+        </Stack>
+        {showOpen ? <ErrorSummary items={[]} plainItems={open.map((i) => t('fix.item.open', { name, item: i.label.toLowerCase() }))} /> : null}
+        {query.e === 'unavailable' ? (
+          <Notice tone="danger" role="alert">
+            {t('fix.unavailable')}
+          </Notice>
+        ) : null}
+        {query.upload ? (
+          <Notice tone="danger" role="alert">
+            {t(UPLOAD_ERRORS[query.upload] ?? 'upload.server.fallback')}
+          </Notice>
+        ) : null}
+        {request.message ? (
+          <Card as="section" compact aria-labelledby="fix-message">
+            <Heading level={2} look={4} id="fix-message">
+              {t('fix.message.title')}
+            </Heading>
+            {/* Plain text only: React escapes it, and the class keeps the agent's line breaks. */}
+            <p className="site-preline">{request.message}</p>
+          </Card>
+        ) : null}
+        <Stack as="section" gap={3} aria-labelledby="fix-traveler">
+          <Heading level={2} look={3} id="fix-traveler">
+            {name}
+          </Heading>
+          <ul className="dv-list-plain dv-stack dv-gap-2">
+            {request.items.map((i) => (
+              <li key={`${i.type}-${i.key}`} className="dv-row-between">
+                <span>{i.label}</span>
+                {i.replaced ? <InlineStatus tone="ok">{t('fix.item.done')}</InlineStatus> : null}
+              </li>
+            ))}
+          </ul>
+          {requestedFields.length > 0 ? (
+            <Card as="fieldset" className="dv-fieldset">
+              <legend className="dv-legend">{t('travelers.legend', { name })}</legend>
+              <FormRenderer
+                scope={app.applicationId}
+                sections={sections}
+                allFields={pub.fields}
+                initialAnswers={app.answers}
+                initialVersion={app.answersVersion}
+                tripAnswers={order.tripAnswers}
+                arrivalDate={order.arrivalDate}
+                exitDate={order.exitDate}
+                today={today}
+                countryOptions={countryOptions()}
+                headingLevel={3}
+                save={saveAnswersAction.bind(null, order.orderId, app.applicationId)}
+                reload={loadAnswersAction.bind(null, order.orderId, app.applicationId)}
+                passport={{ timing: config.timing, country }}
+                supportEmail={POLICY.brand.supportEmail}
+              />
+            </Card>
+          ) : null}
+          {docItems.length > 0 ? (
+            <GridAuto>
+              {docItems.map((item) => {
+                const spec = config.documents.find((d) => d.kind === item.key);
+                if (!spec) return null;
+                return (
+                  <DocumentTile
+                    key={`${spec.kind}-${item.replaced}`}
+                    id={tileId(spec.kind)}
+                    action={`${base}/upload`}
+                    applicationId={app.applicationId}
+                    kind={spec.kind}
+                    title={spec.label.en}
+                    hint={spec.hint?.en}
+                    accept={spec.accept}
+                    maxBytes={spec.maxBytes}
+                    sentToGovernment={spec.sentToGovernment}
+                    photo={spec.photo ? { widthPx: spec.photo.widthPx, heightPx: spec.photo.heightPx } : undefined}
+                    uploaded={item.replaced}
+                    requested={!item.replaced}
+                    travelerName={name}
+                  />
+                );
+              })}
+            </GridAuto>
+          ) : null}
+        </Stack>
+        <Text size="sm" muted>
+          {t('fix.disagree', { supportEmail: POLICY.brand.supportEmail })}
+        </Text>
+        <FlushForm action={`${base}/send`}>
+          <Actions stack>
+            <LinkButton href={`/trips#${order.publicNo}`} variant="secondary">
+              {t('fix.back')}
+            </LinkButton>
+            <FlushSubmit>{t('fix.send')}</FlushSubmit>
+          </Actions>
+        </FlushForm>
+      </Narrow>
+    </Main>
+  );
+}

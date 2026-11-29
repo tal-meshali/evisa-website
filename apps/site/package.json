@@ -9,7 +9,7 @@
     "start": "NEXT_TELEMETRY_DISABLED=1 next start -p 3000",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
-    "test:e2e": "NEXT_TELEMETRY_DISABLED=1 playwright test --trace off"
+    "test:e2e": "NEXT_TELEMETRY_DISABLED=1 tsx e2e/run.ts"
   },
   "dependencies": {
     "@evisa/core": "workspace:*",

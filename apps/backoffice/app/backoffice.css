@@ -129,3 +129,19 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-skeleton--title { inline-size: 240px; block-size: 30px; }
 .bo-table-note { margin: 0; color: var(--ink-muted); }
 .bo-idle { position: fixed; inset-block-end: var(--space-5); inset-inline-end: var(--space-5); z-index: 60; }
+
+/* Detail page extras. */
+.bo-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.bo-breadcrumb a { color: inherit; }
+.bo-danger { color: var(--danger, var(--ink)); }
+.bo-inline-form { display: inline-flex; align-items: center; gap: var(--space-2); }
+.bo-stack--sm { gap: var(--space-2); }
+.bo-h4 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); }
+.bo-more { align-self: flex-start; }
+.bo-doc__tile { display: flex; flex-direction: column; gap: var(--space-2); }
+.bo-chip-radio { position: relative; cursor: pointer; }
+.bo-chip-radio[data-checked="true"] { outline: 2px solid var(--brand); outline-offset: -2px; }
+.bo-chip-radio:focus-within { outline: 2px solid var(--focus, var(--brand)); outline-offset: 2px; }
+.bo-chip-radio__input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; pointer-events: none; }
+.bo-form-alert { outline: none; }
+.bo-viewer__frame { inline-size: 100%; block-size: 100%; border: 0; }

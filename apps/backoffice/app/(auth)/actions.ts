@@ -178,3 +178,33 @@ export async function savePreferencesAction(_prev: FormState, data: FormData): P
   jar.set('bo_shortcuts', data.get('shortcuts') === 'on' ? 'on' : 'off', opts);
   return { ok: t('account.saved'), at: Date.now() };
 }
+
+/** Account: new recovery codes, behind the password (the library checks it). The old codes stop working. */
+export async function newRecoveryCodesAction(_prev: FormState, data: FormData): Promise<FormState> {
+  const s = await getSessionState();
+  if (s.state !== 'ok') redirect('/sign-in');
+  const password = String(data.get('password') ?? '');
+  if (!password) return { fieldErrors: { password: t('error.field.required') }, at: Date.now() };
+  try {
+    const r = await auth.api.generateBackupCodes({ body: { password }, headers: await headers() });
+    return { ok: t('account.codes.shown'), at: Date.now(), data: { codes: r.backupCodes } };
+  } catch {
+    return { fieldErrors: { password: t('signIn.error') }, at: Date.now() };
+  }
+}
+
+/** Account: a password change goes through the same single-use reset link as "Forgot password". */
+export async function changePasswordLinkAction(): Promise<FormState> {
+  const s = await getSessionState();
+  if (s.state !== 'ok') redirect('/sign-in');
+  installResetSender();
+  await auth.api.requestPasswordReset({ body: { email: s.email } }).catch(() => undefined);
+  return { ok: t('forgot.sent'), at: Date.now(), data: { sent: true } };
+}
+
+/** Account: ends every session of this person, this one included. */
+export async function signOutEverywhereAction(): Promise<void> {
+  await auth.api.revokeSessions({ headers: await headers() }).catch(() => undefined);
+  await auth.api.signOut({ headers: await headers() }).catch(() => undefined);
+  redirect('/sign-in');
+}

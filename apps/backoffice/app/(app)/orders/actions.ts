@@ -10,14 +10,14 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { renderEmail } from '@evisa/emails';
 import { POLICY } from '@evisa/core';
-import { allCountries, offered } from '@/lib/countries';
+import { allCountries, orderConfig } from '@/lib/countries';
 import { ENV } from '@/lib/env';
 import { formatMoney, parseAmount, israelDate } from '@/lib/format';
 import { isRefundReason, isReportKind, isUuid, neutralFileName } from '@/lib/mapping';
 import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
 import { decisionRefusal, genericRefusal, readyRefusal, referenceRefusal, stepRefusal, submitRefusal } from '@/lib/refusals';
 import {
-  applicationDetail, assignToStaff, closeFormReport, documentLink, filingView, infoRequestPreview, markApplicationReady, orderOverview, overrideFailedCheck,
+  assignToStaff, closeFormReport, documentLink, filingView, infoRequestPreview, markApplicationReady, orderOverview, overrideFailedCheck,
   rerunChecks, saveDecision, saveGovFeePayment, saveReference, saveRefund, sendFormReport, sendInfoRequest, storeStaffFile, submitFiling, switchCountry, tickStep,
 } from '@/lib/services';
 import { requireStaff, type StaffSession } from '@/lib/session';
@@ -38,6 +38,15 @@ function place(d: FormData): { orderNo: string; applicationId: string } | null {
 const go = (p: { orderNo: string; applicationId: string }, tab: Tab, extra: Record<string, string | undefined> = {}): never => {
   revalidatePath(`/orders/${p.orderNo}`, 'layout');
   redirect(detailHref(p.orderNo, p.applicationId, tab, extra));
+};
+/** Submission forms also live in the pop-out window (`/filings/[id]/assist`); they return to where they came from. */
+const goFiling = (p: { orderNo: string; applicationId: string }, d: FormData, filingId: string, done: string): never => {
+  if (str(d, 'popout') === '1' && isUuid(filingId)) {
+    revalidatePath(`/filings/${filingId}/assist`);
+    revalidatePath(`/orders/${p.orderNo}`, 'layout');
+    redirect(`/filings/${filingId}/assist?done=${done}`);
+  }
+  return go(p, 'submission', { done, filing: filingId });
 };
 const needAdmin = (s: StaffSession): FormState | null =>
   s.staff.role !== 'admin' ? fail(t('error.forbidden.title')) : !s.mfaFresh ? fail(t('error.stepUp.required'), { stepUp: true }) : null;
@@ -142,15 +151,17 @@ export async function previewInfoAction(_p: FormState, d: FormData): Promise<For
   if (bad) return bad;
   const r = await infoRequestPreview(s.actor, { applicationId: p.applicationId, ...draft });
   if (!r.ok) return r.code === 'sensitive_data_in_text' ? { ...fieldFail({ message: t('error.passportData') }), data: { blocked: true } } : fail(t('ri.preview.failed'), stepUpIfAsked(r.code));
-  const detail = await applicationDetail(s.actor, p);
-  if (!detail.ok) return fail(t('ri.preview.failed'));
-  const config = offered(detail.value.order.countryCode);
+  // The overview carries names and statuses only, so a preview writes no access-log row.
+  const ov = await orderOverview(s.actor, p.orderNo);
+  if (!ov.ok) return fail(t('ri.preview.failed'));
+  const position = ov.value.travelers.find((x) => x.applicationId === p.applicationId)?.position ?? 0;
+  const config = orderConfig(ov.value.countryCode, ov.value.configVersion);
   if (!config) return fail(t('ri.preview.failed'));
   try {
     const labels = [...new Set([...config.fields.map((f) => f.label.en), ...config.documents.map((x) => x.label.en)])];
     const email = renderEmail('action_needed', {
       orderPublicNo: p.orderNo, destinationName: config.content.name.en,
-      items: r.value.items.map((i) => ({ travelerNo: detail.value.position + 1, fieldLabel: i.label })),
+      items: r.value.items.map((i) => ({ travelerNo: position + 1, fieldLabel: i.label })),
       fixUrl: `${ENV.siteUrl.replace(/\/$/, '')}/trips/${p.orderNo}/fix`,
     }, POLICY.brand, {
       allowedOrigins: [new URL(ENV.siteUrl).origin],
@@ -204,7 +215,7 @@ export async function tickStepAction(_p: FormState, d: FormData): Promise<FormSt
     const { nameOf } = r.code === 'not_ready' ? await namesOf(s, filingId) : { nameOf: () => t('activity.traveler') };
     return fail(stepRefusal(r, nameOf), stepUpIfAsked(r.code));
   }
-  return go(p, 'submission', { done: undo ? 'unticked' : 'ticked' });
+  return goFiling(p, d, filingId, undo ? 'unticked' : 'ticked');
 }
 
 export async function saveReferenceAction(_p: FormState, d: FormData): Promise<FormState> {
@@ -216,7 +227,7 @@ export async function saveReferenceAction(_p: FormState, d: FormData): Promise<F
   if (!reference) return fieldFail({ reference: t('ref.required') });
   const r = await saveReference(s.actor, { filingId, reference });
   if (!r.ok) return r.code === 'mfa_required' ? fail(genericRefusal(r), { stepUp: true }) : fieldFail({ reference: referenceRefusal(r) });
-  return go(p, 'submission', { done: 'reference' });
+  return goFiling(p, d, filingId, 'reference');
 }
 
 export async function savePaymentAction(_p: FormState, d: FormData): Promise<FormState> {
@@ -244,7 +255,7 @@ export async function savePaymentAction(_p: FormState, d: FormData): Promise<For
     const { nameOf } = r.code === 'not_ready' ? await namesOf(s, filingId) : { nameOf: () => t('activity.traveler') };
     return fail(stepRefusal(r, nameOf), stepUpIfAsked(r.code));
   }
-  return go(p, 'submission', { done: 'payment' });
+  return goFiling(p, d, filingId, 'payment');
 }
 
 /** The service's refusal is authoritative and is shown as its own sentence (DESIGN 7.7). */
@@ -260,7 +271,7 @@ export async function markSubmittedAction(_p: FormState, d: FormData): Promise<F
     const view = submitRefusal({ code: r.code, details }, ctx);
     return { error: view.message, at: at(), stepUp: view.target?.kind === 'stepUp', conflict: view.target?.kind === 'reload', data: { target: view.target ?? null, code: r.code } };
   }
-  return go(p, 'submission', { done: 'submitted' });
+  return goFiling(p, d, filingId, 'submitted');
 }
 
 export async function reportFormAction(_p: FormState, d: FormData): Promise<FormState> {
@@ -278,7 +289,7 @@ export async function reportFormAction(_p: FormState, d: FormData): Promise<Form
   if (Object.keys(errors).length || !isReportKind(kind)) return fieldFail(errors);
   const r = await sendFormReport(s.actor, { filingId, portalPage: str(d, 'portalPage').slice(0, 120) || undefined, kind, description, canFinishByHand: can === 'yes' });
   if (!r.ok) return r.code === 'sensitive_data_in_text' ? fieldFail({ description: t('error.passportData.internal') }) : fail(genericRefusal(r), stepUpIfAsked(r.code));
-  return go(p, 'submission', { done: 'reported' });
+  return goFiling(p, d, filingId, 'reported');
 }
 
 // ---------------------------------------------------------------- decision

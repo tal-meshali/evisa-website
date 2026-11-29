@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { POLICY, type ApplicationStatus } from '@evisa/core';
 import { attempt, getOrderCompleteness, listMyInfoRequests, listMyOrders, type MyInfoRequest, type MyOrderDetail } from '@evisa/db';
 import type { OfferedCountry } from '@evisa/countries';
-import { Button, Card, Data, EmptyState, Heading, LinkButton, Main, Narrow, Notice, RowBetween, StatusBadge, Text, Timeline, type TimelineItem } from '@evisa/ui';
+import { Button, Card, Icon, Data, EmptyState, Heading, LinkButton, Main, Narrow, Notice, RowBetween, StatusBadge, Text, Timeline, type TimelineItem } from '@evisa/ui';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
 import { db } from '@/lib/data';
 import { firstIncompleteStep, isOrderNo, loadMyOrder, stepsDone } from '@/lib/order';
@@ -139,7 +139,7 @@ function OrderCard({ loaded, download }: { loaded: Loaded; download?: string }) 
           <Rich k="trips.purged.undated" tags={LEGAL_LINKS} />
         </Text>
       ) : null}
-      <ul className="site-plain-list dv-stack dv-gap-2" aria-label={t('trips.travelers.label')}>
+      <ul className="dv-list-plain dv-stack dv-gap-2" aria-label={t('trips.travelers.label')}>
         {order.applications.map((a) => (
           <li key={a.applicationId}>
             <RowBetween>
@@ -165,7 +165,8 @@ function OrderCard({ loaded, download }: { loaded: Loaded; download?: string }) 
             {decision.fileAvailable && !order.purged ? (
               <form method="post" action={`/trips/${order.publicNo}/decisions/${decision.decisionId}/download`} className="dv-stack dv-gap-2">
                 <div>
-                  <Button type="submit" variant={decision.outcome === 'approved' ? 'primary' : 'secondary'} icon="download" aria-label={t('trips.download.aria', { name, country, product: product.name.en })}>
+                  <Button type="submit" variant={decision.outcome === 'approved' ? 'primary' : 'secondary'} aria-label={t('trips.download.aria', { name, country, product: product.name.en })}>
+                    <Icon name="download" />
                     {t('trips.download')}
                   </Button>
                 </div>

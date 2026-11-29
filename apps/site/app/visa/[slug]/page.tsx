@@ -7,7 +7,7 @@ import { Card, DefinitionList, Faq, Heading, LinkButton, Main, Notice, Stack, Te
 import { Fees } from '@/components/Fees';
 import { RequirementNotice, StartControls } from '@/components/RequirementNotice';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
-import { countryStates, getCountryBySlug, officialUrl, publicProjection } from '@/lib/data';
+import { countryStates, getCountryBySlug, indexable, officialUrl, publicProjection } from '@/lib/data';
 import { absoluteUrl } from '@/lib/env';
 import { marketingFees } from '@/lib/quotes';
 import { plain, plural, t, todayInIsrael } from '@/messages';
@@ -27,8 +27,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: t('meta.country', { country, product, brand }),
     description: t('meta.country.description', { country, product }),
     alternates: { canonical },
-    // A Draft (unverified) country is never indexed.
-    robots: state === 'live' ? undefined : { index: false, follow: false },
+    // A Draft or unverified country is never indexed.
+    robots: indexable(config, state) ? undefined : { index: false, follow: false },
   };
 }
 

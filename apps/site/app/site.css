@@ -120,3 +120,8 @@
     color: var(--success);
   }
 }
+
+/* The agent's message on the fix page: plain text with its line breaks kept. */
+@layer dv-site {
+  .site-preline { white-space: pre-line; overflow-wrap: anywhere; }
+}

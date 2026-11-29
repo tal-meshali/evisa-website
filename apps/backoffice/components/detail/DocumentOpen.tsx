@@ -55,7 +55,7 @@ export function DocumentOpen({ documentId, action, labels, variant = 'secondary'
                     <Button size="sm" variant="ghost" onClick={() => setTurn((x) => (x + 90) % 360)}>{labels.rotate}</Button>
                     <Button size="sm" variant="ghost" onClick={() => { setZoom(1); setTurn(0); }}>{labels.fit}</Button>
                   </div>
-                  <div className="bo-viewer__stage" tabIndex={0} data-zoom={zoom} data-turn={turn}>
+                  <div className="bo-viewer__stage" tabIndex={0} data-zoom={zoom} data-rot={turn}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={url} alt={labels.image} onError={() => setBroken(true)} data-testid="viewer-image" />
                   </div>

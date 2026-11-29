@@ -45,6 +45,19 @@ export async function countryStates(): Promise<Record<string, CountryState>> {
   return out;
 }
 
+/**
+ * Whether search engines may index a country page: coming-soon pages always; an offered country only when it
+ * is Live and its registry config is verified (`verification.fieldsVerified`). The check reads the registry
+ * itself, not the development resolver, so a country that is Live only because of devCountries() is never
+ * listed in the sitemap.
+ */
+export function indexable(config: CountryConfig, state: CountryState | undefined): boolean {
+  if (config.availability !== 'offered') return true;
+  const registry = getCountry(config.code);
+  const verified = registry?.availability === 'offered' && registry.verification.fieldsVerified === true;
+  return state === 'live' && verified;
+}
+
 /** The official government link, or undefined when the config says it is a stand-in (show no link). */
 export function officialUrl(config: CountryConfig): string | undefined {
   if (config.availability === 'offered') return config.portal.officialUrl;

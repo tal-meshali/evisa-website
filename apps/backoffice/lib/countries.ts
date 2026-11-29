@@ -6,14 +6,27 @@
  *   seed does; `devCountries` itself refuses to run in production).
  */
 import 'server-only';
-import { getCountry, listCountries, type CountryConfig, type OfferedCountry } from '@evisa/countries';
+import { getCountry, getCountryVersion, listCountries, type CountryConfig, type OfferedCountry } from '@evisa/countries';
 import { devCountries } from '@evisa/db';
 import { ENV } from './env';
 
-const registry = ENV.isProduction ? getCountry : devCountries(getCountry);
+/** A paid order keeps the config version it was paid under; the service asks for it by number. */
+const versioned = (code: string, version?: number): CountryConfig | undefined =>
+  version === undefined ? getCountry(code) : getCountryVersion(code, version);
+/**
+ * `BO_COUNTRIES_AS_IS=1` (tests) serves the configs unchanged outside production too, so the Live switch
+ * is refused for configs no real filing has confirmed, exactly as in production.
+ */
+const registry = ENV.isProduction || process.env.BO_COUNTRIES_AS_IS === '1' ? versioned : devCountries(versioned);
 
-export function resolveCountry(code: string): CountryConfig | undefined {
-  return registry(code.toUpperCase());
+export function resolveCountry(code: string, version?: number): CountryConfig | undefined {
+  return registry(code.toUpperCase(), version);
+}
+
+/** The config an order was paid under (falls back to the latest one). */
+export function orderConfig(code: string, version?: number | null): OfferedCountry | undefined {
+  const c = (version ? resolveCountry(code, version) : undefined) ?? resolveCountry(code);
+  return c && c.availability === 'offered' ? c : undefined;
 }
 
 export function allCountries(): CountryConfig[] {

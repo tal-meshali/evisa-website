@@ -14,6 +14,7 @@ export const en = {
   'role.agent': 'Agent',
   'role.admin': 'Admin',
   'common.cancel': 'Cancel',
+  'common.choose': 'Choose',
   'common.close': 'Close',
   'common.back': 'Back',
   'common.continue': 'Continue',
