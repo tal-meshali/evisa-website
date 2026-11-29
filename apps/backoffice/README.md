@@ -45,8 +45,8 @@ pnpm --filter @evisa/backoffice staff:reset-mfa --email <email>    # lost phone 
 
 ```sh
 pnpm --filter @evisa/backoffice typecheck
-pnpm --filter @evisa/backoffice test        # Vitest: mapping, deadline, search, refusals, messages (25 tests)
-pnpm --filter @evisa/backoffice test:e2e    # Playwright; port 3001 must be free; about 3 minutes
+pnpm --filter @evisa/backoffice test        # Vitest; auth-limits.test.ts needs local Postgres (scratch database, dropped after)
+pnpm --filter @evisa/backoffice test:e2e    # Playwright; port 3001 must be free; about 5 minutes
 pnpm --filter @evisa/backoffice build
 ```
 
@@ -54,14 +54,26 @@ pnpm --filter @evisa/backoffice build
 the two seeded staff invited through `scripts/invite.ts`, `next dev` on 3001 built into `.next-e2e`
 (deleted first; git-ignored) with `BO_COUNTRIES_AS_IS=1`, then Playwright with `--trace off`. Codes come
 from the enrolment key shown on the page (`e2e/helpers.ts` has an RFC 6238 generator). The specs share one
-database and run in order: `01-auth` creates the accounts that `02-flows` signs in with.
+database and run in order: `01-auth` creates the accounts that `02-flows` and `03-attacks` sign in with.
+`03-attacks` sends server actions directly (the `Next-Action` wire format, ids from the dev manifest) and
+checks the database (`E2E_DATABASE_URL`, the scratch database's owner) for access-log rows and state.
+
+Unit tests (`tests/`): `views.test.ts` (deadline cell, search classifier, the proxy dropping a passport-shaped
+`?q=`, money, refusal messages), `mapping.test.ts` (service vocabulary, queue filters, assist rows, file
+names), `messages.test.ts` (copy, no inline styles), `auth-limits.test.ts` (parallel password attempts,
+step-up lockout, code reuse, the server-side idle window; against a scratch database).
 
 Covered: invite, password, authenticator enrolment and sign-in; the Sri Lanka group order (DV-20002) and the
 Vietnam one-per-person order (DV-20004) from Draft to Ready to Submitted to recorded decisions; "Mark as
 submitted" refused without the ticks and without the reference; the pop-out; a passport-number search and
 every URL of the flows checked for passport numbers; an agent gets the 403 page for refunds and no Live/Draft
 switch; Live refused for an unverified config; a refund recorded; axe (WCAG 2.1 A/AA) on every screen at
-1440 px.
+1440 px. `03-attacks` and the additions to `02-flows`: unpaid orders answer 404 and write no access row, an
+agent's direct POSTs of refund, Live/Draft switch, override and report resolution are refused, a by-hand step
+without the statement and a decision confirmed without opening the file are refused by direct POST, a
+passport number in `?q=` gets 303 before any search, a sign-in code works once, page loads do not extend the
+idle window and an expired one sends to sign-in, new recovery codes need a fresh code, a step-up code works
+once and five failures end every session, and the countries table fits at 1440.
 
 The dev server watches the workspace packages. A sibling editing `packages/*` during a run can rebuild the
 server mid-test ("Invalid Server Actions request"); run again when nobody is editing.
@@ -69,7 +81,7 @@ server mid-test ("Invalid Server Actions request"); run again when nobody is edi
 ## Layout
 
 - `lib/services.ts`: the only importer of `@evisa/db` (the adapter of DESIGN.md section 12).
-- `lib/auth.ts`, `session.ts`, `lockout.ts`, `enrolment.ts`, `staff-admin.ts`: sign-in (better-auth with
+- `lib/auth.ts`, `session.ts`, `lockout.ts`, `totp-guard.ts`, `enrolment.ts`, `staff-admin.ts`: sign-in (better-auth with
   the two-factor plugin, tables in schema `bo_auth`, cookies `bo_*`; the HTTP handler is not mounted).
 - `lib/mapping.ts`, `deadline.ts`, `search.ts`, `refusals.ts`, `detail-view.ts`, `format.ts`: pure, unit-tested.
 - `app/(auth)`: sign-in, code, recovery code, enrol, invite, password reset. `app/(app)`: queue, detail,

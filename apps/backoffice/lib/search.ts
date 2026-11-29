@@ -1,7 +1,8 @@
 /**
  * Queue search classifier (DESIGN.md 4.4). Decides, before any lookup, whether a term may be written to the
  * address bar. A term that could be a passport number is never put in a URL (ground rule 5); it goes to the
- * service by POST and the service decides how it matched.
+ * service by POST and its results are shown without changing the address. `proxy.ts` uses the same rule to
+ * drop such a `?q=` before anything renders (review S6). Imported by the proxy: keep it free of server code.
  */
 export type SearchKind = 'order' | 'name' | 'sensitive' | 'empty';
 
@@ -23,19 +24,4 @@ export function classifySearch(raw: string): ClassifiedSearch {
   if (!/\d/.test(term) && NAME.test(term)) return { kind: 'name', term, urlSafe: true };
   // Anything with a digit (or odd characters) could be a passport number or a government reference.
   return { kind: 'sensitive', term, urlSafe: false };
-}
-
-/**
- * After the lookup: may the term go to the address bar? Only when no row matched by passport number and
- * at least one row matched by something that is not passport data.
- */
-export function mayShowTermAfterLookup(kind: SearchKind, matchedBy: ReadonlyArray<string | null>): boolean {
-  if (kind === 'order' || kind === 'name' || kind === 'empty') return true;
-  if (matchedBy.length === 0) return false;
-  return matchedBy.every((m) => m === 'reference' || m === 'order');
-}
-
-/** A `?q=` value from the address bar, cleaned. The page drops it again when the lookup says it was passport data. */
-export function termFromUrl(q: string | undefined): string {
-  return q ? classifySearch(q).term : '';
 }

@@ -6,7 +6,7 @@ import { CountrySwitchForm } from '@/components/CountrySwitchForm';
 import { RouteDialog } from '@/components/RouteDialog';
 import { allCountries } from '@/lib/countries';
 import { formatIsoDate, formatMoney } from '@/lib/format';
-import { countryStates, queueEverything } from '@/lib/services';
+import { countryStates, openOrderCount } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { t } from '@/messages/en';
 
@@ -49,8 +49,8 @@ export default async function CountriesPage({ searchParams }: { searchParams: Pr
 
   let open = 0;
   if (isAdmin && dialog === 'switch' && targetConfig) {
-    const q = await queueEverything(s.actor).catch(() => null);
-    open = q ? new Set(q.rows.filter((r) => r.countryCode === target && !['approved', 'rejected'].includes(r.status)).map((r) => r.orderId)).size : 0;
+    const r = await openOrderCount(s.actor, target);
+    open = r.ok ? r.value.openOrders : 0;
   }
   const doneName = countries.find((c) => c.code === doneCountry)?.content.name.en ?? doneCountry ?? '';
 
@@ -65,17 +65,15 @@ export default async function CountriesPage({ searchParams }: { searchParams: Pr
       ) : null}
       {!states ? <Notice tone="warning">{t('countries.state.error')}</Notice> : null}
       <Table label={t('countries.table.label')} data-testid="countries-table">
+          {/* Five columns so the whole table, the admin's switch included, fits at 1440 px (review S8): the config
+              version and the switch sit in the State cell, the government fee under Filing, both checks together. */}
           <thead>
             <tr>
               <th scope="col">{t('countries.col.country')}</th>
               <th scope="col">{t('countries.col.state')}</th>
-              <th scope="col">{t('countries.col.version')}</th>
-              <th scope="col">{t('countries.col.filing')}</th>
-              <th scope="col">{t('countries.col.govFee')}</th>
+              <th scope="col">{t('countries.col.filingFees')}</th>
               <th scope="col">{t('countries.col.serviceFee')}</th>
-              <th scope="col">{t('countries.col.fields')}</th>
-              <th scope="col">{t('countries.col.terms')}</th>
-              {isAdmin ? <th scope="col">{t('countries.col.switch')}</th> : null}
+              <th scope="col">{t('countries.col.checks')}</th>
             </tr>
           </thead>
           <tbody>
@@ -85,9 +83,11 @@ export default async function CountriesPage({ searchParams }: { searchParams: Pr
                 return (
                   <tr key={c.code} data-testid={`country-${c.code}`}>
                     <th scope="row"><Link href={`/countries/${c.code}`}>{name}</Link></th>
-                    <td><Badge>{t('countries.comingSoon')}</Badge></td>
-                    <td className="dv-data">{c.version}</td>
-                    <td colSpan={isAdmin ? 6 : 5} className="bo-muted">{t('countries.detail.comingSoon')}</td>
+                    <td>
+                      <Badge>{t('countries.comingSoon')}</Badge>
+                      <p className="bo-p bo-small bo-muted">{t('countries.versionLine', { version: c.version })}</p>
+                    </td>
+                    <td colSpan={3} className="bo-muted">{t('countries.detail.comingSoon')}</td>
                   </tr>
                 );
               }
@@ -96,21 +96,31 @@ export default async function CountriesPage({ searchParams }: { searchParams: Pr
               return (
                 <tr key={c.code} data-testid={`country-${c.code}`}>
                   <th scope="row"><Link href={`/countries/${c.code}`}>{name}</Link></th>
-                  <td><Badge tone={state === 'live' ? 'approved' : 'neutral'} data-testid={`state-${c.code}`}>{t(state === 'live' ? 'countries.live' : 'countries.draft')}</Badge></td>
-                  <td className="dv-data">{c.version}</td>
-                  <td>{filingText(c)}</td>
-                  <td><ul className="bo-list bo-list--plain bo-small">{govFeeLines(c).map((l) => <li key={l}>{l}</li>)}</ul></td>
+                  <td>
+                    <div className="bo-stack bo-stack--sm bo-stack--start">
+                      <Badge tone={state === 'live' ? 'approved' : 'neutral'} data-testid={`state-${c.code}`}>{t(state === 'live' ? 'countries.live' : 'countries.draft')}</Badge>
+                      <span className="bo-small bo-muted">{t('countries.versionLine', { version: c.version })}</span>
+                      {isAdmin ? (
+                        <span>
+                          <Link className="dv-btn dv-btn--secondary dv-btn--sm" href={`/countries?dialog=switch&code=${c.code}`} data-testid={`switch-${c.code}`}>
+                            {t(state === 'live' ? 'countries.toDraft' : 'countries.toLive')}
+                          </Link>
+                        </span>
+                      ) : null}
+                      {isAdmin && state === 'draft' && !live.ok ? <p className="dv-msg">{t('countries.cannotLive', { reason: live.reason })}</p> : null}
+                    </div>
+                  </td>
+                  <td>
+                    <p className="bo-p">{filingText(c)}</p>
+                    <ul className="bo-list bo-list--plain bo-small">{govFeeLines(c).map((l) => <li key={l}>{l}</li>)}</ul>
+                  </td>
                   <td>{serviceFeeText(c)}</td>
-                  <td>{c.verification.fieldsVerified ? t('countries.fields.ok', { date: formatIsoDate(c.verification.verifiedAt) }) : <span className="bo-danger">{t('countries.fields.no')}</span>}</td>
-                  <td>{c.portal.termsCheckedAt ? t('countries.terms.ok', { date: formatIsoDate(c.portal.termsCheckedAt) }) : t('countries.terms.no')}</td>
-                  {isAdmin ? (
-                    <td>
-                      <Link className="dv-btn dv-btn--secondary dv-btn--sm" href={`/countries?dialog=switch&code=${c.code}`} data-testid={`switch-${c.code}`}>
-                        {t(state === 'live' ? 'countries.toDraft' : 'countries.toLive')}
-                      </Link>
-                      {state === 'draft' && !live.ok ? <p className="dv-msg">{t('countries.cannotLive', { reason: live.reason })}</p> : null}
-                    </td>
-                  ) : null}
+                  <td>
+                    <ul className="bo-list bo-list--plain bo-small">
+                      <li>{c.verification.fieldsVerified ? t('countries.fieldsLine', { text: t('countries.fields.ok', { date: formatIsoDate(c.verification.verifiedAt) }) }) : <span className="bo-danger">{t('countries.fieldsLine', { text: t('countries.fields.no') })}</span>}</li>
+                      <li>{t('countries.termsLine', { text: c.portal.termsCheckedAt ? t('countries.terms.ok', { date: formatIsoDate(c.portal.termsCheckedAt) }) : t('countries.terms.no') })}</li>
+                    </ul>
+                  </td>
                 </tr>
               );
             })}

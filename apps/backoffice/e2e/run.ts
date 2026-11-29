@@ -88,7 +88,9 @@ async function main() {
 
     // 4. Playwright.
     code = (await run(join(appDir, 'node_modules/.bin/playwright'), ['test', '--trace', 'off', ...process.argv.slice(2)], {
-      cwd: appDir, env: { ...process.env, E2E_BASE_URL: BASE, E2E_STAFF: fixtureFile, E2E_OUTBOX_DIR: dirs.outbox },
+      // E2E_DATABASE_URL: the scratch database's owner, for checks the specs make on access-log rows and for set-up
+      // such as ageing a session (never evisa_dev).
+      cwd: appDir, env: { ...process.env, E2E_BASE_URL: BASE, E2E_STAFF: fixtureFile, E2E_OUTBOX_DIR: dirs.outbox, E2E_DATABASE_URL: t.ownerConnectionString },
     })).code;
   } finally {
     if (server?.pid) { try { process.kill(-server.pid, 'SIGTERM'); } catch { /* already gone */ } }

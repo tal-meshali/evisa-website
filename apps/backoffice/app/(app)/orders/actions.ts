@@ -17,8 +17,9 @@ import { isRefundReason, isReportKind, isUuid, neutralFileName } from '@/lib/map
 import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
 import { decisionRefusal, genericRefusal, readyRefusal, referenceRefusal, stepRefusal, submitRefusal } from '@/lib/refusals';
 import {
-  assignToStaff, closeFormReport, documentLink, filingView, infoRequestPreview, markApplicationReady, orderOverview, overrideFailedCheck,
-  rerunChecks, saveDecision, saveGovFeePayment, saveReference, saveRefund, sendFormReport, sendInfoRequest, storeStaffFile, submitFiling, switchCountry, tickStep,
+  assignToStaff, closeFormReport, decisionFileOpenedBy, documentLink, filingView, infoRequestPreview, isPaidPlace, markApplicationReady, orderOverview, orderScope,
+  overrideFailedCheck, rerunChecks, saveDecision, saveGovFeePayment, saveReference, saveRefund, sendFormReport, sendInfoRequest, stepIsByHand, storeStaffFile,
+  submitFiling, switchCountry, tickStep, type ScopeRef,
 } from '@/lib/services';
 import { requireStaff, type StaffSession } from '@/lib/session';
 import { displayName } from '@/lib/format';
@@ -34,6 +35,14 @@ function place(d: FormData): { orderNo: string; applicationId: string } | null {
   const orderNo = str(d, 'orderNo');
   const applicationId = str(d, 'applicationId');
   return ORDER_NO.test(orderNo) && isUuid(applicationId) ? { orderNo, applicationId } : null;
+}
+/**
+ * Review S3: an action works only on a paid order, and every id in the form must belong to the order the
+ * form names. Checked before any service call (so a refused request writes no access-log row). The answer
+ * is the same as for an order that does not exist.
+ */
+async function unpaid(p: { orderNo: string; applicationId: string }, ...more: ScopeRef[]): Promise<FormState | null> {
+  return (await isPaidPlace([{ orderNo: p.orderNo }, { applicationId: p.applicationId }, ...more])) ? null : fail(t('error.notFound.title'));
 }
 const go = (p: { orderNo: string; applicationId: string }, tab: Tab, extra: Record<string, string | undefined> = {}): never => {
   revalidatePath(`/orders/${p.orderNo}`, 'layout');
@@ -62,6 +71,8 @@ export async function assignAction(_p: FormState, d: FormData): Promise<FormStat
   if (!p || !isUuid(orderId)) return fail(t('error.generic'));
   const toStaffId = to === 'me' ? s.actor.id : to === 'none' ? null : isUuid(to) ? to : undefined;
   if (toStaffId === undefined) return fail(t('error.generic'));
+  const no = await unpaid(p, { orderId });
+  if (no) return no;
   const r = await assignToStaff(s.actor, { orderId, toStaffId, onlyIfUnassigned: to === 'me' && str(d, 'take') !== '1' });
   if (!r.ok) return fail(genericRefusal(r), stepUpIfAsked(r.code));
   return go(p, isTab(str(d, 'tab')) ? (str(d, 'tab') as Tab) : 'details', { done: toStaffId ? 'assigned' : 'released' });
@@ -71,6 +82,8 @@ export async function runChecksAction(_p: FormState, d: FormData): Promise<FormS
   const s = await requireStaff();
   const p = place(d);
   if (!p) return fail(t('error.generic'));
+  const no = await unpaid(p);
+  if (no) return no;
   const r = await rerunChecks(s.actor, p.applicationId);
   if (!r.ok) return fail(genericRefusal(r), stepUpIfAsked(r.code));
   return go(p, 'details', { done: 'checks' });
@@ -81,7 +94,7 @@ export async function overrideAction(_p: FormState, d: FormData): Promise<FormSt
   const p = place(d);
   const checkResultId = str(d, 'checkResultId');
   if (!p || !isUuid(checkResultId)) return fail(t('error.generic'));
-  const no = needAdmin(s);
+  const no = needAdmin(s) ?? (await unpaid(p));
   if (no) return no;
   const reason = str(d, 'reason');
   if (reason.length < 10 || reason.length > 500) return fieldFail({ reason: t('override.reason.short') });
@@ -94,6 +107,8 @@ export async function markReadyAction(_p: FormState, d: FormData): Promise<FormS
   const s = await requireStaff();
   const p = place(d);
   if (!p) return fail(t('error.generic'));
+  const no = await unpaid(p);
+  if (no) return no;
   const r = await markApplicationReady(s.actor, p.applicationId);
   if (!r.ok) return fail(r.code === 'mfa_required' ? genericRefusal(r) : readyRefusal(r), stepUpIfAsked(r.code));
   return go(p, 'details', { done: 'ready' });
@@ -109,6 +124,8 @@ export async function openDocumentAction(_p: FormState, d: FormData): Promise<Fo
   const s = await requireStaff();
   const documentId = str(d, 'documentId');
   if (!isUuid(documentId)) return fail(t('viewer.error'));
+  // Review S3: documents of unpaid orders are not opened (no link, no access-log row).
+  if (!(await orderScope({ documentId }))?.paid) return fail(t('viewer.error'));
   const download = str(d, 'purpose') === 'portal';
   const r = await documentLink(s.actor, { documentId, purpose: download ? 'portal_upload' : 'document_open' });
   if (!r.ok) return fail(r.code === 'mfa_required' ? genericRefusal(r) : t(download ? 'assist.download.failed' : 'viewer.error'), stepUpIfAsked(r.code));
@@ -146,6 +163,8 @@ export async function previewInfoAction(_p: FormState, d: FormData): Promise<For
   const s = await requireStaff();
   const p = place(d);
   if (!p) return fail(t('error.generic'));
+  const no = await unpaid(p);
+  if (no) return no;
   const draft = infoDraft(d);
   const bad = infoProblems(draft);
   if (bad) return bad;
@@ -179,6 +198,8 @@ export async function requestInfoAction(_p: FormState, d: FormData): Promise<For
   const s = await requireStaff();
   const p = place(d);
   if (!p) return fail(t('error.generic'));
+  const no = await unpaid(p);
+  if (no) return no;
   const draft = infoDraft(d);
   const bad = infoProblems(draft);
   if (bad) return bad;
@@ -208,8 +229,13 @@ export async function tickStepAction(_p: FormState, d: FormData): Promise<FormSt
   const stepKey = str(d, 'stepKey');
   const undo = str(d, 'undo') === '1';
   if (!p || !isUuid(filingId) || !/^[A-Za-z][A-Za-z0-9]{0,60}$/.test(stepKey)) return fail(t('step.refused.other'));
-  // A by-hand step is ticked with a first-person statement: the box must be ticked by the person.
-  if (!undo && str(d, 'byHand') === '1' && str(d, 'statement') !== 'yes') return fieldFail({ [`statement-${stepKey}`]: t('sub.step.tick.required') });
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
+  // A by-hand step is ticked with a first-person statement: the box must be ticked by the person. Whether the
+  // step is by hand comes from the filing's step row on the server, never from the form (review S4).
+  const byHand = await stepIsByHand(filingId, stepKey);
+  if (byHand === null) return fail(t('step.refused.other'));
+  if (!undo && byHand && str(d, 'statement') !== 'yes') return fieldFail({ [`statement-${stepKey}`]: t('sub.step.tick.required') });
   const r = await tickStep(s.actor, { filingId, stepKey, undo });
   if (!r.ok) {
     const { nameOf } = r.code === 'not_ready' ? await namesOf(s, filingId) : { nameOf: () => t('activity.traveler') };
@@ -223,6 +249,8 @@ export async function saveReferenceAction(_p: FormState, d: FormData): Promise<F
   const p = place(d);
   const filingId = str(d, 'filingId');
   if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
   const reference = str(d, 'reference');
   if (!reference) return fieldFail({ reference: t('ref.required') });
   const r = await saveReference(s.actor, { filingId, reference });
@@ -235,6 +263,8 @@ export async function savePaymentAction(_p: FormState, d: FormData): Promise<For
   const p = place(d);
   const filingId = str(d, 'filingId');
   if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
   const currency = str(d, 'currency').toUpperCase();
   const cardLabel = str(d, 'cardLabel');
   const note = str(d, 'note');
@@ -264,6 +294,8 @@ export async function markSubmittedAction(_p: FormState, d: FormData): Promise<F
   const p = place(d);
   const filingId = str(d, 'filingId');
   if (!p || !isUuid(filingId)) return fail(t('sub.refused.other'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
   const r = await submitFiling(s.actor, filingId);
   if (!r.ok) {
     const ctx = await namesOf(s, filingId);
@@ -279,6 +311,8 @@ export async function reportFormAction(_p: FormState, d: FormData): Promise<Form
   const p = place(d);
   const filingId = str(d, 'filingId');
   if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
   const kind = str(d, 'kind');
   const description = str(d, 'description');
   const can = str(d, 'canFinish');
@@ -306,6 +340,8 @@ export async function storeDecisionFileAction(_p: FormState, d: FormData): Promi
   const s = await requireStaff();
   const p = place(d);
   if (!p) return fail(t('rd.failed'));
+  const no = await unpaid(p);
+  if (no) return no;
   const outcome = str(d, 'outcome');
   const reference = str(d, 'reference');
   const decisionDate = str(d, 'decisionDate');
@@ -335,7 +371,11 @@ export async function recordDecisionAction(_p: FormState, d: FormData): Promise<
   const documentId = str(d, 'documentId');
   const outcome = str(d, 'outcome');
   if (!p || !isUuid(documentId) || (outcome !== 'approved' && outcome !== 'rejected')) return fail(t('rd.failed'));
+  const no = await unpaid(p, { documentId });
+  if (no) return no;
   if (str(d, 'checked') !== 'yes') return fieldFail({ checked: t('rd.confirm.openFirst') });
+  // Review S5: the server, not the form, knows whether this person opened the stored file since it was stored.
+  if (!(await decisionFileOpenedBy(s.actor.id, { documentId, applicationId: p.applicationId }))) return fieldFail({ checked: t('rd.confirm.openFirst') });
   const r = await saveDecision(s.actor, { applicationId: p.applicationId, outcome, reference: str(d, 'reference'), decisionDate: str(d, 'decisionDate'), documentId });
   if (!r.ok) return fail(r.code === 'mfa_required' ? genericRefusal(r) : decisionRefusal(r).message, stepUpIfAsked(r.code));
   return go(p, 'submission', { done: outcome });
@@ -351,6 +391,7 @@ export async function refundAction(_p: FormState, d: FormData): Promise<FormStat
   if (no) return no;
   const o = await orderOverview(s.actor, orderNo);
   if (!o.ok) return fail(genericRefusal(o));
+  if (!o.value.paidAt) return fail(t('error.notFound.title'));
   const travelerRef = str(d, 'travelerRef');
   const line = str(d, 'line');
   const reason = str(d, 'reason');

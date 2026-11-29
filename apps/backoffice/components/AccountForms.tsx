@@ -7,7 +7,7 @@ import { changePasswordLinkAction, newRecoveryCodesAction, savePreferencesAction
 import { t } from '@/messages/en';
 import { ActionForm, FieldError, SubmitButton, useFieldProps, type FormState } from './forms';
 
-export function PreferencesForm({ theme, shortcuts }: { theme: string; shortcuts: boolean }) {
+export function PreferencesForm({ theme }: { theme: string }) {
   return (
     <ActionForm action={savePreferencesAction} className="bo-form" data-testid="preferences-form">
       <fieldset className="bo-fieldset">
@@ -20,10 +20,6 @@ export function PreferencesForm({ theme, shortcuts }: { theme: string; shortcuts
           ))}
         </div>
       </fieldset>
-      <label className="dv-check">
-        <input type="checkbox" className="dv-check__input" name="shortcuts" defaultChecked={shortcuts} />
-        <span className="dv-check__label">{t('account.shortcuts')}</span>
-      </label>
       <div><SubmitButton variant="secondary" size="sm">{t('account.save')}</SubmitButton></div>
     </ActionForm>
   );
@@ -51,6 +47,18 @@ function PasswordField() {
   );
 }
 
+function CodeField() {
+  const aria = useFieldProps('code');
+  return (
+    <div className="dv-field">
+      <label className="dv-label" htmlFor="codes-code">{t('stepUp.code')}</label>
+      <input id="codes-code" name="code" className="dv-input" inputMode="numeric" autoComplete="one-time-code" maxLength={9} required {...aria} />
+      <FieldError name="code" />
+    </div>
+  );
+}
+
+/** Ten new codes after a fresh authenticator code and the password (DESIGN section 2, rule 7). */
 export function RecoveryCodesForm() {
   const [codes, setCodes] = useState<string[] | null>(null);
   if (codes) {
@@ -62,8 +70,9 @@ export function RecoveryCodesForm() {
     );
   }
   return (
-    <ActionForm action={newRecoveryCodesAction} onDone={(s: FormState) => { const c = s.data?.codes; if (Array.isArray(c)) setCodes(c as string[]); }} className="bo-form bo-form--narrow">
+    <ActionForm action={newRecoveryCodesAction} data-testid="new-codes-form" onDone={(s: FormState) => { const c = s.data?.codes; if (Array.isArray(c)) setCodes(c as string[]); }} className="bo-form bo-form--narrow">
       <p className="bo-p">{t('account.codes.new.body')}</p>
+      <CodeField />
       <PasswordField />
       <div><SubmitButton variant="secondary" size="sm">{t('account.newCodes')}</SubmitButton></div>
     </ActionForm>

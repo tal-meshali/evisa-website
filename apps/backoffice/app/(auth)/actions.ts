@@ -7,9 +7,10 @@
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { APIError } from 'better-auth/api';
-import { auth, authPool, PASSWORD_MIN } from '@/lib/auth';
-import { clearFailures, isLocked, recordFailure } from '@/lib/lockout';
+import { auth, authPool, cookieSecure, PASSWORD_MIN } from '@/lib/auth';
+import { clearAttempts, passwordKey, reserveAttempt } from '@/lib/lockout';
 import { getSessionState, markSessionVerified, safeNext } from '@/lib/session';
+import { claimSignInCode, signInUserId, verifySessionCode } from '@/lib/totp-guard';
 import { installResetSender } from '@/lib/staff-mail';
 import { tokenState } from '@/lib/staff-admin';
 import { t } from '@/messages/en';
@@ -26,7 +27,10 @@ export async function signInAction(_prev: FormState, data: FormData): Promise<Fo
   const password = String(data.get('password') ?? '');
   const next = safeNext(text(data, 'next'));
   if (!email || !password) return fail(t('signIn.error'));
-  if (await isLocked(email)) return fail(t('signIn.locked'));
+  // The attempt is taken before the password is checked, so parallel requests cannot check more than five (review S2).
+  const key = passwordKey(email);
+  const slot = await reserveAttempt(key);
+  if (!slot.allowed) return fail(t('signIn.locked'));
 
   let response: Record<string, unknown>;
   let setCookies: string[];
@@ -36,10 +40,9 @@ export async function signInAction(_prev: FormState, data: FormData): Promise<Fo
     setCookies = r.headers.getSetCookie();
   } catch {
     // Wrong password and unknown email give the same message.
-    await recordFailure(email);
-    return fail((await isLocked(email)) ? t('signIn.locked') : t('signIn.error'));
+    return fail(slot.last ? t('signIn.locked') : t('signIn.error'));
   }
-  await clearFailures(email);
+  await clearAttempts(key);
 
   if (response.twoFactorRedirect) redirect(`/sign-in/code${next !== '/applications' ? `?next=${encodeURIComponent(next)}` : ''}`);
 
@@ -58,6 +61,8 @@ export async function verifyCodeAction(_prev: FormState, data: FormData): Promis
   const code = digits(text(data, 'code'));
   const next = safeNext(text(data, 'next'));
   if (!/^\d{6}$/.test(code)) return fail(t('code.error'));
+  // A code is accepted once (review S1): a code from a step already used is refused before any session exists.
+  if (!(await claimSignInCode(await signInUserId(), code))) return fail(t('code.error'));
   try {
     await auth.api.verifyTOTP({ body: { code }, headers: await headers() });
   } catch (e) {
@@ -91,11 +96,11 @@ export async function confirmEnrolmentAction(_prev: FormState, data: FormData): 
   const s = await getSessionState();
   if (s.state === 'none' || s.state === 'no_staff') redirect('/sign-in');
   if (!/^\d{6}$/.test(code)) return fail(t('code.error'));
-  try {
-    await auth.api.verifyTOTP({ body: { code }, headers: await headers() });
-  } catch {
-    return fail(t('code.error'));
-  }
+  // Counted like step-up (review N6): five wrong codes end the half-open session.
+  const h = await headers();
+  const outcome = await verifySessionCode(s.userId, code, () => auth.api.verifyTOTP({ body: { code }, headers: h }));
+  if (outcome === 'locked') redirect('/sign-in?locked=1');
+  if (outcome === 'wrong') return fail(t('code.error'));
   redirect('/enrol');
 }
 
@@ -154,42 +159,62 @@ export async function stepUpAction(_prev: FormState, data: FormData): Promise<Fo
   if (s.state !== 'ok') redirect('/sign-in');
   const code = digits(text(data, 'code'));
   if (!/^\d{6}$/.test(code)) return fail(t('code.error'));
-  try {
-    await auth.api.verifyTOTP({ body: { code }, headers: await headers() });
-  } catch {
-    return fail(t('code.error'));
-  }
+  // Review B1 and S1: counted (five wrong codes end every session of the person) and used once.
+  const h = await headers();
+  const outcome = await verifySessionCode(s.userId, code, () => auth.api.verifyTOTP({ body: { code }, headers: h }));
+  if (outcome === 'locked') redirect('/sign-in?locked=1');
+  if (outcome === 'wrong') return fail(t('code.error'));
   await markSessionVerified(s.sessionId);
   return { ok: t('stepUp.done'), at: Date.now(), data: { verified: true } };
 }
 
-/** Called by the idle guard while the person is active: extends the 30-minute idle window. */
+/**
+ * Called by the idle guard while the person is active: extends the 30-minute idle window on the server.
+ * This and the other server actions are the only things that extend it (review S7); page loads and the
+ * automatic refresh never do.
+ */
 export async function keepAliveAction(): Promise<{ signedIn: boolean }> {
-  const session = await auth.api.getSession({ headers: await headers(), query: { disableRefresh: false } }).catch(() => null);
-  return { signedIn: !!session };
+  // `getSessionState()` extends the window for every server action, this one included.
+  const s = await getSessionState();
+  return { signedIn: s.state === 'ok' };
 }
 
-/** Theme and shortcuts are plain preference cookies (no personal data). */
+/** The theme is a plain preference cookie (no personal data). Single-key shortcuts are not built (ASSUMPTIONS.md). */
 export async function savePreferencesAction(_prev: FormState, data: FormData): Promise<FormState> {
   const theme = text(data, 'theme');
   const jar = await cookies();
-  const opts = { path: '/', sameSite: 'strict' as const, httpOnly: true, maxAge: 60 * 60 * 24 * 365 };
-  jar.set('bo_theme', theme === 'dark' || theme === 'system' ? theme : 'light', opts);
-  jar.set('bo_shortcuts', data.get('shortcuts') === 'on' ? 'on' : 'off', opts);
+  jar.set('bo_theme', theme === 'dark' || theme === 'system' ? theme : 'light', { path: '/', sameSite: 'strict', httpOnly: true, secure: cookieSecure, maxAge: 60 * 60 * 24 * 365 });
   return { ok: t('account.saved'), at: Date.now() };
 }
 
-/** Account: new recovery codes, behind the password (the library checks it). The old codes stop working. */
+/**
+ * Account: ten new recovery codes after a fresh authenticator code (DESIGN section 2, rule 7; review S9).
+ * The code is counted and used once like step-up. The library also needs the password to make codes, so the
+ * form asks for both; password failures count toward the sign-in limit. The old codes stop working.
+ */
 export async function newRecoveryCodesAction(_prev: FormState, data: FormData): Promise<FormState> {
   const s = await getSessionState();
   if (s.state !== 'ok') redirect('/sign-in');
+  const code = digits(text(data, 'code'));
   const password = String(data.get('password') ?? '');
-  if (!password) return { fieldErrors: { password: t('error.field.required') }, at: Date.now() };
+  const errors: Record<string, string> = {};
+  if (!/^\d{6}$/.test(code)) errors.code = t('code.error');
+  if (!password) errors.password = t('error.field.required');
+  if (Object.keys(errors).length) return { fieldErrors: errors, at: Date.now() };
+  const h = await headers();
+  const outcome = await verifySessionCode(s.userId, code, () => auth.api.verifyTOTP({ body: { code }, headers: h }));
+  if (outcome === 'locked') redirect('/sign-in?locked=1');
+  if (outcome === 'wrong') return { fieldErrors: { code: t('code.error') }, at: Date.now() };
+  await markSessionVerified(s.sessionId);
+  const key = passwordKey(s.email);
+  const slot = await reserveAttempt(key);
+  if (!slot.allowed) return { fieldErrors: { password: t('signIn.locked') }, at: Date.now() };
   try {
-    const r = await auth.api.generateBackupCodes({ body: { password }, headers: await headers() });
+    const r = await auth.api.generateBackupCodes({ body: { password }, headers: h });
+    await clearAttempts(key);
     return { ok: t('account.codes.shown'), at: Date.now(), data: { codes: r.backupCodes } };
   } catch {
-    return { fieldErrors: { password: t('signIn.error') }, at: Date.now() };
+    return { fieldErrors: { password: slot.last ? t('signIn.locked') : t('signIn.error') }, at: Date.now() };
   }
 }
 

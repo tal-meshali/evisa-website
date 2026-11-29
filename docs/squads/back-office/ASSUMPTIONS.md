@@ -11,7 +11,8 @@ All service calls go through `apps/backoffice/lib/services.ts`.
 | `queueQuery` | `queryQueue` | The app takes up to `QUEUE_ROW_CAP` rows and pages by order itself (an order never splits across pages). Past the cap, later pages may be incomplete; the page says so. |
 | `assignOrder` | `assignOrder` | As proposed. |
 | `listStaff` | `listStaff` | As proposed. |
-| `getOrderOverview` | `getOrderOverview` | Writes no access row; used by the redirect, the request-info preview and the refund page. |
+| `getOrderOverview` | `getOrderOverview` | Writes no access row; used by the redirect, the pop-out, the request-info preview and the refund page. |
+| (pop-out's first read) | `getFilingOrder` | Filing → order without an access row. |
 | `getApplicationDetail` | `getApplicationDetail` (`purpose: 'detail_view'`) | Writes `access_log` on every detail page view. |
 | `runChecks` | `runChecks` | `trigger` now comes from the actor (README "Changes after review" 11). |
 | `overrideCheck` | `overrideCheck` | Admin only in the UI and the service. |
@@ -28,10 +29,11 @@ All service calls go through `apps/backoffice/lib/services.ts`.
 | `registerDocument(... bytes, fileName)` | `registerDocument(... source 'government', kind 'decision', mime, content)` | No file name is stored. The service sniffs the type (README 7). |
 | `recordDecision(... reason?)` | `recordDecision(... govReference, decisionDate, documentId)` | **No reason field.** The refused variant of the dialog shows "no reason is stored" instead of a reason box. |
 | `reportFormChanged`, `listOpenFormReports`, `resolveFormReport` | `reportFormChanged`, `listFormReports`, `resolveFormReport` | Kinds mapped in `lib/mapping.ts` (`REPORT_KINDS`). |
-| `getCountryStates`, `setCountryState` | same | No open-order count before the switch: the confirmation counts open orders from the queue query (cap applies). |
+| `getCountryStates`, `setCountryState` | same, plus `countOpenOrders` | The confirmation shows the service's open-order count. |
 | `getOrderMoney`, `recordRefund` | same | `gatewayRef` → `providerRef`; reasons mapped in `REFUND_REASONS` (`other` → `goodwill`). |
 | Country resolver | `devCountries(versionedCountries)` outside production, `versionedCountries` in production | Paid orders use their own config version. `BO_COUNTRIES_AS_IS=1` serves the configs unverified (tests). |
-| Staff invite (no call proposed) | `createStaff` with a system actor, from the CLI only | Staff admin events (`staff.invited`, `staff.mfa_reset`) are written as `activity_log` rows through the exported schema because no service call records them. |
+| Staff invite (no call proposed) | `createStaff` with a system actor, from the CLI only | Staff admin events go through `recordStaffAdminEvent` (`staff.invited`, `staff.mfa_reset`). |
+| Attempt limits | `reserveAttempt`, `clearRateLimit` | Password (`bo:pw:<email>`) and in-session codes (`bo:code:<userId>`): 5 per 15 minutes, reserved before the check. |
 
 ## 2. DESIGN.md section 15: open questions for Tal, and what was built
 
@@ -66,26 +68,49 @@ All service calls go through `apps/backoffice/lib/services.ts`.
   passport data (they are posted, and shown in the address bar only after the service says what matched).
 - **Forms keep their input after a refusal.** React's automatic form reset is cancelled in `ActionForm`
   (successful actions navigate away anyway).
-- **Pop-out** (`/filings/[id]/assist`) reads the filing once with `getFiling` (logged) to find its order. A
-  locked filing therefore logs an `assist_view` in the pop-out, unlike the detail tab, which shows the lock
-  from the order overview.
+- **Pop-out** (`/filings/[id]/assist`) finds its order with `getFilingOrder` (no access row); the filing is read
+  (logged) only when it is open, as on the detail tab.
 - **Submission tab count.** The tab shows Open / Locked / Filed rather than "3 of 7 steps", because counting
   steps needs `getFiling`, which logs passport access on every page of the detail view.
 - **Decision date.** The form's lower bound is the filing date (or the payment date); the service enforces
   payment date to today.
-- **Single-key shortcuts** (j, k, n, p) in the assist panel follow the account preference; arrow keys always work.
+- **Keyboard shortcuts are not built** (review S10, open question for Tal). DESIGN lists `?`, `g a`, `/`,
+  `j`/`k` on the queue, `1`–`4`, `[ ]`, `c`, `r` and `s`; none exist. The account toggle and the half-built
+  `j`/`k`/`n`/`p` keys in the assist panel were removed. Arrow keys move between Copy buttons in the assist panel.
+- **Staff see paid orders only** (review S3). The Db is created with `staffReadsPaidOnly: true`, and every page
+  and order action also checks, before any logged read, that the order is paid and that every id in the
+  request belongs to that order (`isPaidPlace` in `lib/services.ts`). An unpaid order looks like a missing one.
+- **Server-side rules that used to be browser-only.** Whether a filing step is by hand comes from the filing's
+  step row (S4). "Record decision" is accepted only when this staff member was issued a `document_open` link
+  for the stored file after it was stored (S5).
+- **Sign-in limits** (B1, S1, S2, N6). Five wrong passwords per email, and five wrong codes typed inside a
+  session (step-up, the enrolment check, new recovery codes) per person, each per 15 minutes, reserved
+  atomically before the check. The fifth wrong in-session code deletes every session of the person; signing in
+  again is allowed (the library limits sign-in codes), step-up stays paused for the rest of the 15 minutes.
+  Every authenticator code is accepted once: the last accepted 30-second step per person is kept in
+  `bo_auth."rateLimit"` (`totp:<userId>`), and a code from that step or an earlier one is refused.
+- **New recovery codes** need a fresh authenticator code AND the password (the library requires the password to
+  make codes). The account page shows how many codes are left.
+- **Idle limit on the server** (S7). The library no longer slides sessions (`disableSessionRefresh`); a
+  session row's `expiresAt` is the idle deadline, 30 minutes after the last server action (any action, or the
+  idle guard's keep-alive, which runs at most every 5 minutes while the person types, clicks or scrolls).
+  Page loads and `router.refresh()` never extend it. The cookie lives up to the 8-hour absolute limit.
+- **No automatic refresh on logged pages** (S7). The detail page and the pop-out write access-log rows on every
+  load, so they no longer refresh themselves every 60 seconds or on focus (DESIGN 1.3 changed); the queue
+  still does. A service option to skip the access row on refresh would let it come back.
+- **Queue terms with a digit never reach the address bar** (S6, DESIGN D3 tightened). `proxy.ts` answers 303
+  without `?q=` for any term that is not an order number or a name; a government-reference match is shown from
+  the POST like a passport match.
 - **Status code of the 403 page.** `forbidden()` renders the 403 page, but once the shell's loading state
   has started streaming the HTTP status stays 200. The page content and every action refuse agents.
 
 ## 4. Gaps in other packages (requests)
 
 - `@evisa/db`
-  - `recordDecision` has no refusal reason.
-  - There is no call to discard a pending decision document that the agent rejects in the confirm step (it
-    stays stored, unlinked).
-  - There is no lookup from a filing to its order that writes no access row (see the pop-out above).
-  - There is no open-order count for the Live/Draft confirmation before the switch.
-  - Staff admin events have no service call.
+  - Now available but not wired yet: `recordDecision(..., { reason })` (refusal reason) and
+    `discardDecisionDocument` (a pending decision file the agent rejects in the confirm step stays stored, unlinked).
+  - Wanted: an access-read option that does not write a row on an automatic refresh (S7), the S4/S5 checks
+    inside `tickFilingStep` / `recordDecision` themselves, and `getFiling` without an access row after filing (N11).
 - Email: the back office sends no email itself. Info-request and decision emails are queued in the outbox
   by the service. There is no outbox worker in this app, and the invite link is printed by the CLI rather
   than emailed.

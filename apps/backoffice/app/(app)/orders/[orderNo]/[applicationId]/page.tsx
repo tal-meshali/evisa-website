@@ -11,7 +11,6 @@ import { FilingCard } from '@/components/detail/FilingCard';
 import { DecisionForm } from '@/components/dialogs/DecisionForm';
 import { RequestInfoForm } from '@/components/dialogs/RequestInfoForm';
 import { OverrideDialog, ReadyDialog, ReassignDialog, ReportFormDialog, SubmitConfirmDialog, ViewRequestDialog } from '@/components/dialogs/SimpleDialogs';
-import { Refresher } from '@/components/Refresher';
 import { RouteDialog } from '@/components/RouteDialog';
 import { BoStatusBadge } from '@/components/queue/QueueTable';
 import { SubmissionTab } from '@/components/submission/SubmissionTab';
@@ -20,7 +19,7 @@ import { buildDetailCtx, kindLabel, placeFields, travelerName, viewerLabels, typ
 import { formatIsoDate, israelDate } from '@/lib/format';
 import { isUuid } from '@/lib/mapping';
 import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
-import { activity, applicationDetail, staffList, type ActivityEntry } from '@/lib/services';
+import { activity, applicationDetail, isPaidPlace, staffList, type ActivityEntry } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { t, type MessageKey } from '@/messages/en';
 
@@ -45,6 +44,9 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
   const tab: Tab = isTab(one(sp.tab)) ? (one(sp.tab) as Tab) : 'details';
   const dialog = one(sp.dialog);
 
+  // Review S3: unpaid orders (and an application id that is not part of this order) answer 404 before the
+  // logged read, so a refused request writes no access-log row.
+  if (!(await isPaidPlace([{ orderNo }, { applicationId }]))) notFound();
   const r = await applicationDetail(s.actor, { orderNo, applicationId });
   if (!r.ok) {
     if (r.code === 'not_found') notFound();
@@ -136,7 +138,7 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
       <Tabs label={t('detail.tabs')} items={tabs} current={tab} linkAs={Link} />
       {body}
       {renderDialog(c, dialog, sp, staff, filing?.filingId ?? null)}
-      <Refresher />
+      {/* No automatic refresh here: every load of this page is an access-log row (review S7). */}
     </>
   );
 }

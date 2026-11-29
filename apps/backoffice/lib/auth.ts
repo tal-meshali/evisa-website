@@ -6,7 +6,11 @@
  *   server actions, so there is no public sign-up, no "trust this device" and no endpoint a browser can
  *   call with its own parameters.
  * - Tables live in the Postgres schema `bo_auth` (migration 0200_backoffice_auth.sql).
- * - Sessions: 30 minutes idle (sliding), 8 hours absolute (checked in `lib/session.ts`).
+ * - Sessions: 8 hours absolute (checked in `lib/session.ts`) and 30 minutes idle, enforced on the server
+ *   (review S7). The library never slides a session by itself (`disableSessionRefresh`): a session row is
+ *   created with `expiresAt` 30 minutes ahead, and only a person's own action moves it
+ *   (`extendIdleWindow` in `lib/session.ts`, called by server actions and the idle guard's keep-alive). Page
+ *   loads and the automatic refresh do not. The cookie itself lives up to the 8-hour limit.
  * - `session.mfaVerifiedAt` is set only when a session is created by a second-factor verification
  *   (sign-in code, recovery code, or the enrolment check), and by the step-up action.
  */
@@ -47,6 +51,8 @@ const hooks: { sendReset: ResetSender | null } = { sendReset: null };
 export const setResetSender = (fn: ResetSender | null): void => { hooks.sendReset = fn; };
 
 const secure = ENV.backofficeUrl.startsWith('https://');
+/** Every `bo_` cookie is Secure whenever the app is served over https (review N5). */
+export const cookieSecure = secure;
 const cookie = (name: string) => ({ name });
 
 export const auth = betterAuth({
@@ -75,8 +81,9 @@ export const auth = betterAuth({
     },
   },
   session: {
-    expiresIn: SESSION_IDLE_SECONDS,
-    updateAge: 60,
+    // The cookie's lifetime. The idle limit is the row's `expiresAt`, set below and moved only by actions.
+    expiresIn: SESSION_ABSOLUTE_SECONDS,
+    disableSessionRefresh: true,
     additionalFields: {
       mfaVerifiedAt: { type: 'date', required: false, input: false },
     },
@@ -88,7 +95,7 @@ export const auth = betterAuth({
           // Only a second-factor verification may mark a session as verified.
           const path = ctx?.path ?? '';
           const verified = path.startsWith('/two-factor/verify-');
-          return { data: { ...session, mfaVerifiedAt: verified ? new Date() : null } };
+          return { data: { ...session, expiresAt: new Date(Date.now() + SESSION_IDLE_SECONDS * 1000), mfaVerifiedAt: verified ? new Date() : null } };
         },
       },
     },

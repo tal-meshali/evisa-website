@@ -3,13 +3,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Notice } from '@evisa/ui';
 import { ReportFormDialog, SubmitConfirmDialog } from '@/components/dialogs/SimpleDialogs';
-import { Refresher } from '@/components/Refresher';
 import { SubmissionTab } from '@/components/submission/SubmissionTab';
 import { orderConfig } from '@/lib/countries';
 import { travelerName } from '@/lib/detail-context';
 import { isUuid } from '@/lib/mapping';
 import { detailHref } from '@/lib/paths';
-import { filingView, staffList } from '@/lib/services';
+import { filingOrder, orderOverview, staffList } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { t, type MessageKey } from '@/messages/en';
 
@@ -27,18 +26,25 @@ export default async function AssistPopout({ params, searchParams }: { params: P
   if (!isUuid(filingId)) notFound();
   const sp = await searchParams;
 
-  // The service has no lookup from a filing to its order that writes no access row, so the pop-out reads the filing
-  // once and hands it to the panel (ASSUMPTIONS.md).
-  const r = await filingView(s.actor, filingId);
-  if (!r.ok) {
-    if (r.code === 'not_found') notFound();
-    throw new Error(`filing_${r.code}`);
+  // The filing's order first, with no access-log row; an unpaid order is not_found (review S3). Then the order's
+  // names and statuses (no row either). The filing itself is read, and logged, by the panel only when it is open.
+  const ref = await filingOrder(s.actor, filingId);
+  if (!ref.ok) {
+    if (ref.code === 'not_found') notFound();
+    throw new Error(`filing_${ref.code}`);
   }
-  const f = r.value;
-  const order = f.order;
+  const ov = await orderOverview(s.actor, ref.value.orderNo);
+  if (!ov.ok) {
+    if (ov.code === 'not_found') notFound();
+    throw new Error(`order_${ov.code}`);
+  }
+  const order = ov.value;
   const config = orderConfig(order.countryCode, order.configVersion);
   if (!config) throw new Error('config_missing');
-  const first = f.travelers[0]?.applicationId ?? order.travelers[0]!.applicationId;
+  const summary = order.filings.find((x) => x.filingId === filingId);
+  if (!summary) notFound();
+  const memberIds = summary.applicationIds;
+  const first = [...order.travelers].sort((a, b) => a.position - b.position).find((x) => memberIds.includes(x.applicationId))?.applicationId ?? order.travelers[0]!.applicationId;
   const staff = await staffList(s.actor);
   const names = new Map(staff.map((x) => [x.staffId, x.displayName]));
   const self = `/filings/${filingId}/assist`;
@@ -58,15 +64,15 @@ export default async function AssistPopout({ params, searchParams }: { params: P
       </div>
       {done && DONE[done] ? <Notice tone="success" role="status" data-testid="done-notice">{t(DONE[done]!, { orderNo: order.orderNo, name: '' })}</Notice> : null}
       <SubmissionTab
-        s={s} order={order} applicationId={first} filingId={filingId} popout showSheet={one(sp.sheet) === '1'} prefetched={f}
+        s={s} order={order} applicationId={first} filingId={filingId} popout showSheet={one(sp.sheet) === '1'}
         staffName={(id) => (id ? names.get(id) ?? '' : '')} selfHref={selfHref}
       />
       {dialog === 'report-form' ? <ReportFormDialog closeHref={self} hidden={hidden} pages={config.portal.pages ?? []} /> : null}
-      {dialog === 'submit' && f.governmentReference && !f.submittedAt ? (
+      {dialog === 'submit' && summary.governmentReference && !summary.submittedAt ? (
         <SubmitConfirmDialog closeHref={self} hidden={hidden} country={config.content.name.en}
-          names={order.travelers.filter((x) => f.travelers.some((y) => y.applicationId === x.applicationId)).map(travelerName)} reference={f.governmentReference} />
+          names={order.travelers.filter((x) => memberIds.includes(x.applicationId)).map(travelerName)} reference={summary.governmentReference} />
       ) : null}
-      <Refresher />
+      {/* No automatic refresh: every load writes access-log rows (review S7). */}
     </>
   );
 }

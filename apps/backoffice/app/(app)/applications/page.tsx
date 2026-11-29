@@ -7,7 +7,7 @@ import { Refresher } from '@/components/Refresher';
 import { offeredCountries } from '@/lib/countries';
 import { parseQueueFilters, queueQueryString, STATUSES, type QueueFilters } from '@/lib/mapping';
 import { buildQueueView, queueChrome, type QueueView } from '@/lib/queue-view';
-import { classifySearch, mayShowTermAfterLookup } from '@/lib/search';
+import { classifySearch } from '@/lib/search';
 import { requireStaff } from '@/lib/session';
 import { t } from '@/messages/en';
 import { assignToMeAction, searchAction } from './actions';
@@ -32,11 +32,12 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   const codes = offeredCountries().map((c) => c.code);
   const f = parseQueueFilters(raw, codes);
 
-  // A `?q=` that is not safe to show (typed by hand, or an old link) is dropped before anything is searched.
+  // A `?q=` that is not safe to show (typed by hand, or an old link) never gets here: `proxy.ts` answers 303
+  // without it before rendering (review S6). This second check only makes sure such a term is never searched.
   let term: string | undefined;
   if (f.q) {
     const c = classifySearch(f.q);
-    if (c.kind === 'empty') redirect(href({ ...f, q: undefined }));
+    if (c.kind === 'empty' || !c.urlSafe) redirect(href({ ...f, q: undefined }));
     term = c.term;
   }
 
@@ -46,10 +47,6 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
     [view, chrome] = await Promise.all([buildQueueView(actor, f, term, new Date()), queueChrome(actor)]);
   } catch {
     view = null;
-  }
-  if (view && f.q) {
-    const c = classifySearch(f.q);
-    if (!c.urlSafe && !mayShowTermAfterLookup(c.kind, view.matchedBy)) redirect(href({ ...f, q: undefined }));
   }
 
   const header = <h1 className="dv-app__title">{t('queue.title')}</h1>;

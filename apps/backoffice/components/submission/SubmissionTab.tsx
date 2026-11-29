@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import { AssistSheetError, buildAssistSheet, type AssistSheet } from '@evisa/filler';
 import { Checklist, ChecklistItem, Notice, type ChecklistState } from '@evisa/ui';
 import type { OfferedCountry } from '@evisa/countries';
@@ -32,8 +31,6 @@ export interface SubmissionProps {
   staffName: (id: string | null | undefined) => string;
   /** Path of this page with extra parameters (the detail tab or the pop-out). */
   selfHref: (extra: Record<string, string | undefined>) => string;
-  /** The pop-out has already read the filing (to find its order); reuse it instead of logging a second view. */
-  prefetched?: FilingView;
 }
 
 const HINTS: Record<string, MessageKey> = {
@@ -116,7 +113,7 @@ export async function SubmissionTab(p: SubmissionProps) {
     );
   }
 
-  const r = p.prefetched ? { ok: true as const, value: p.prefetched } : await filingView(p.s.actor, p.filingId);
+  const r = await filingView(p.s.actor, p.filingId);
   if (!r.ok) return <Notice tone="danger" icon="alert" role="alert">{t('error.generic')}</Notice>;
   const f = r.value;
   const submitted = !!f.submittedAt;
@@ -212,7 +209,7 @@ export async function SubmissionTab(p: SubmissionProps) {
     } else if (state === 'current') {
       control = (
         <ActionForm action={tickStepAction}>
-          <Hidden values={{ ...place, stepKey: step.stepKey, byHand: step.byHand ? '1' : '0' }} />
+          <Hidden values={{ ...place, stepKey: step.stepKey }} />
           <label className="dv-check">
             <input type="checkbox" className="dv-check__input" name="statement" value="yes" required aria-describedby={`statement-${step.stepKey}-error`} data-testid={`tick-${step.stepKey}`} />
             <span className="dv-check__label">{t(text.tick)}</span>
@@ -328,8 +325,7 @@ export async function SubmissionTab(p: SubmissionProps) {
     );
   } else if (wantSheet) {
     const reports = await openFormReports(p.s.actor, order.countryCode).catch(() => []);
-    const shortcuts = (await cookies()).get('bo_shortcuts')?.value !== 'off';
-    assist = sheet ? <AssistPanel {...assistProps(sheet, f, config, order.orderNo, p, reports.filter((x) => !x.resolvedAt).map((x) => `${x.reportedByName ?? ''} · ${formatDate(x.createdAt, { year: false })}: ${x.portalPage ?? t('report.page.whole')}`), shortcuts)} />
+    assist = sheet ? <AssistPanel {...assistProps(sheet, f, config, order.orderNo, p, reports.filter((x) => !x.resolvedAt).map((x) => `${x.reportedByName ?? ''} · ${formatDate(x.createdAt, { year: false })}: ${x.portalPage ?? t('report.page.whole')}`))} />
       : (
         <Notice tone="danger" icon="alert" role="alert" action={<Link className="dv-btn dv-btn--secondary dv-btn--sm" href={p.selfHref({})}>{t('common.tryAgain')}</Link>}>
           {sheetError === 'travelerEmailMapped' ? t('assist.error.travelerEmail') : sheetError === 'tooManyTravelers' ? t('assist.error.tooMany') : t('assist.error')}
@@ -347,7 +343,7 @@ export async function SubmissionTab(p: SubmissionProps) {
   );
 }
 
-function assistProps(sheet: AssistSheet, f: FilingView, config: OfferedCountry, orderNo: string, p: SubmissionProps, reports: string[], shortcuts: boolean) {
+function assistProps(sheet: AssistSheet, f: FilingView, config: OfferedCountry, orderNo: string, p: SubmissionProps, reports: string[]) {
   const flat = assistRows(sheet);
   const pages: AssistPageView[] = sheet.pages.map((page, pi) => ({
     id: `portal-page-${pi + 1}`,
@@ -390,7 +386,6 @@ function assistProps(sheet: AssistSheet, f: FilingView, config: OfferedCountry, 
     verified: sheet.fieldsVerified && sheet.verifiedAt ? { ok: true, text: t('assist.verified', { date: sheet.verifiedAt }) } : { ok: false, text: t('assist.unverified') },
     portalUrl: portalUrlOf(config),
     popoutHref: p.popout ? null : `/filings/${f.filingId}/assist`,
-    shortcuts,
     reportHref: p.selfHref({ dialog: 'report-form' }),
     reports,
     pages,

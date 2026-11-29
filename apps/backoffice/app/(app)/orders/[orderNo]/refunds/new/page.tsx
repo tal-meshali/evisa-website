@@ -7,7 +7,7 @@ import { travelerName } from '@/lib/detail-context';
 import { formatDate, formatIsoDate, formatMoney, israelDate } from '@/lib/format';
 import { REFUND_REASONS, refundReasonKeyOf } from '@/lib/mapping';
 import { detailHref, ORDER_NO } from '@/lib/paths';
-import { orderMoney, orderOverview } from '@/lib/services';
+import { isPaidPlace, orderMoney, orderOverview } from '@/lib/services';
 import { requireAdmin } from '@/lib/session';
 import { t, type MessageKey } from '@/messages/en';
 
@@ -23,6 +23,8 @@ export default async function RefundPage({ params, searchParams }: { params: Pro
   const s = await requireAdmin(valid ? `/orders/${orderNo}/refunds/new` : '/applications');
   if (!valid) notFound();
   const sp = await searchParams;
+  // Staff see paid orders only (review S3).
+  if (!(await isPaidPlace([{ orderNo }]))) notFound();
   const [o, m] = await Promise.all([orderOverview(s.actor, orderNo), orderMoney(s.actor, orderNo)]);
   if (!o.ok) { if (o.code === 'not_found') notFound(); throw new Error(`order_${o.code}`); }
   const order = o.value;

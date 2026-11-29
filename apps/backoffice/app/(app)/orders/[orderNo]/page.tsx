@@ -11,7 +11,8 @@ export default async function OrderRedirect({ params }: { params: Promise<{ orde
   const s = await requireStaff(`/orders/${ORDER_NO.test(orderNo) ? orderNo : ''}`);
   if (!ORDER_NO.test(orderNo)) notFound();
   const r = await orderOverview(s.actor, orderNo);
-  if (!r.ok) notFound();
+  // Staff see paid orders only (review S3); an unpaid order looks like one that does not exist.
+  if (!r.ok || !r.value.paidAt) notFound();
   const travelers = [...r.value.travelers].sort((a, b) => a.position - b.position);
   const pick = travelers.find((x) => x.status !== 'approved' && x.status !== 'rejected') ?? travelers[0];
   if (!pick) notFound();

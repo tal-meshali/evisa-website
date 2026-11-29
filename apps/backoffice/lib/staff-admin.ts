@@ -52,7 +52,7 @@ export async function inviteStaff(input: { email: string; role: 'agent' | 'admin
   const expiresAt = new Date(Date.now() + INVITE_SECONDS * 1000);
   // Same record the library's own password-reset link uses, with the invite's longer life. Single use.
   await ctx.internalAdapter.createVerificationValue({ value: found.user.id, identifier: `reset-password:${token}`, expiresAt });
-  await logStaffAdminEvent('staff.invited', staff.id);
+  await logStaffAdminEvent('invited', staff.id);
   return { url: `${ENV.backofficeUrl}/invite/${token}`, email, role: staff.role, staffId: staff.id, createdStaff, note, expiresAt };
 }
 
@@ -67,7 +67,7 @@ export async function resetSecondFactor(emailRaw: string): Promise<{ email: stri
   await authPool.query('UPDATE "user" SET "twoFactorEnabled" = false, "enrolledAt" = NULL WHERE "id" = $1', [id]);
   await authPool.query('DELETE FROM "session" WHERE "userId" = $1', [id]);
   const staff = await findStaffByEmail(email);
-  if (staff) await logStaffAdminEvent('staff.mfa_reset', staff.id);
+  if (staff) await logStaffAdminEvent('mfa_reset', staff.id);
   return { email, found: true };
 }
 

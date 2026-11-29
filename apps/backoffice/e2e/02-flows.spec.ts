@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { axe, recordUrls, signIn } from './helpers';
+import { axe, postAction, recordUrls, signIn, sql } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -96,7 +96,7 @@ async function submitFiling(page: Page, reference: string) {
   await expect(page.getByTestId('filed-notice')).toBeVisible();
 }
 
-async function recordDecision(page: Page, path: string, outcome: 'approved' | 'rejected', reference: string) {
+async function recordDecision(page: Page, path: string, outcome: 'approved' | 'rejected', reference: string, opts: { tryWithoutOpening?: boolean } = {}) {
   await page.goto(`${path}?dialog=record-decision`);
   await expect(page.getByTestId('decision-form')).toBeVisible();
   await axe(page, 'record decision dialog');
@@ -109,6 +109,18 @@ async function recordDecision(page: Page, path: string, outcome: 'approved' | 'r
   await page.getByTestId('decision-continue').click();
   await expect(page.getByTestId('decision-confirm')).toBeVisible();
   await expect(page.getByTestId('decision-checked')).toBeDisabled();
+  if (opts.tryWithoutOpening) {
+    // Review S5: a direct POST that claims the box was ticked, without the file ever being opened, is refused
+    // by the server (it looks for this person's `document_open` access row for the stored file).
+    const [, , orderNo, applicationId] = path.split('/');
+    const documentId = await page.getByTestId('decision-confirm').locator('input[name="documentId"]').inputValue();
+    const today = await page.getByTestId('decision-confirm').locator('input[name="decisionDate"]').inputValue();
+    const fields = { orderNo: orderNo!, applicationId: applicationId!, documentId, outcome, reference, decisionDate: today, checked: 'yes' };
+    const r = await postAction(page, path, 'recordDecisionAction', fields);
+    expect(r.redirect).toBeNull();
+    expect(r.body).toContain('Open the stored file first.');
+    expect((await sql<{ status: string }>('SELECT status FROM applications WHERE id = $1', [applicationId]))[0]!.status).toBe('submitted');
+  }
   await page.getByTestId('open-stored-file').click();
   await expect(page.getByTestId('viewer')).toBeVisible();
   await expect(page.getByTestId('viewer-frame').or(page.getByTestId('viewer').getByRole('alert'))).toBeVisible();
@@ -151,7 +163,7 @@ test('Sri Lanka group order: Draft → Ready → Submitted → decisions', async
   await page.goto(`${people[0]}?tab=submission`);
   await submitFiling(page, 'LK-ETA-E2E-0001');
 
-  await recordDecision(page, people[0]!, 'approved', 'LK-ETA-E2E-0001');
+  await recordDecision(page, people[0]!, 'approved', 'LK-ETA-E2E-0001', { tryWithoutOpening: true });
   await recordDecision(page, people[1]!, 'rejected', 'LK-ETA-E2E-0001');
   expect(urls.filter((u) => PASSPORT_IN_URL.test(u))).toEqual([]);
 });
@@ -162,6 +174,20 @@ test('Vietnam one-filing-per-person order: each filing submitted and decided', a
   const people = await travelerLinks(page, 'DV-20004');
   expect(people).toHaveLength(2);
   for (const p of people) await markReady(page, p);
+
+  // Review S4: a direct POST of a by-hand step without the first-person statement (and with the old
+  // `byHand=0` field) is refused: the server reads whether the step is by hand from the filing itself.
+  const [, , orderNo, firstApp] = people[0]!.split('/');
+  const [step] = await sql<{ filing_id: string; step_key: string }>(
+    `SELECT fs.filing_id, fs.step_key FROM filing_steps fs JOIN applications a ON a.filing_id = fs.filing_id
+      WHERE a.id = $1 AND fs.by_hand AND fs.done_at IS NULL AND fs.kind <> 'payment' ORDER BY fs.position LIMIT 1`, [firstApp]);
+  expect(step).toBeTruthy();
+  await page.goto(`${people[0]}?tab=submission`);
+  const tick = await postAction(page, people[0]!, 'tickStepAction', { orderNo: orderNo!, applicationId: firstApp!, filingId: step!.filing_id, stepKey: step!.step_key, byHand: '0' });
+  expect(tick.redirect).toBeNull();
+  expect(tick.body).toContain('Tick the box to confirm you did this yourself.');
+  expect((await sql('SELECT 1 FROM filing_steps WHERE filing_id = $1 AND step_key = $2 AND done_at IS NOT NULL', [step!.filing_id, step!.step_key]))).toHaveLength(0);
+
   for (const [i, p] of people.entries()) {
     await page.goto(`${p}?tab=submission`);
     await submitFiling(page, `VN-E2E-000${i + 1}`);
@@ -170,16 +196,37 @@ test('Vietnam one-filing-per-person order: each filing submitted and decided', a
   expect(urls.filter((u) => PASSPORT_IN_URL.test(u))).toEqual([]);
 });
 
+const passportSearches = async () => Number((await sql<{ n: number }>("SELECT count(*)::int AS n FROM access_log WHERE purpose = 'passport_search'"))[0]!.n);
+
 test('a passport-number search never reaches the address bar', async ({ page }) => {
   const urls = recordUrls(page);
   await signIn(page, 'agent@staff.test');
+  const before = await passportSearches();
   const search = page.locator('form[role="search"] input[name="term"]');
-  await search.fill('ZZ1000001');
+  // The seeded fake passport of DV-20002's lead traveler.
+  await search.fill('ZZ1000020');
   await search.press('Enter');
-  await expect(page.getByTestId('passport-notice').or(page.locator('main'))).toBeVisible();
+  await expect(page.getByTestId('passport-notice')).toBeVisible();
+  await expect(page.locator('main')).toContainText('DV-20002');
+  await expect(search).toHaveValue('');
   await page.waitForLoadState('networkidle');
   expect(page.url()).not.toMatch(PASSPORT_IN_URL);
   expect(urls.filter((u) => PASSPORT_IN_URL.test(u))).toEqual([]);
+  expect(await page.content()).not.toMatch(PASSPORT_IN_URL);
+  expect(await passportSearches()).toBe(before + 1);
+});
+
+test('a passport number typed into ?q= is dropped with 303 before any search (review S6)', async ({ page }) => {
+  await signIn(page, 'agent@staff.test');
+  const before = await passportSearches();
+  const r = await page.request.get('/applications?status=ready_to_submit&q=ZZ1000020', { maxRedirects: 0, failOnStatusCode: false });
+  expect(r.status()).toBe(303);
+  expect(r.headers().location).not.toMatch(PASSPORT_IN_URL);
+  expect(r.headers().location).toContain('status=ready_to_submit');
+  expect(await r.text()).not.toMatch(PASSPORT_IN_URL);
+  await page.goto('/applications?q=ZZ1000020');
+  expect(page.url()).not.toMatch(PASSPORT_IN_URL);
+  expect(await passportSearches()).toBe(before);
 });
 
 test('an agent cannot use admin actions', async ({ page }) => {
@@ -202,6 +249,15 @@ test('admin: countries, Live refused for an unverified config, refund recorded, 
   await signIn(page, 'admin@staff.test');
   await page.goto('/countries');
   await axe(page, 'countries (admin)');
+  // Review S8: the whole table, the switch included, fits at 1440 px without sideways scrolling.
+  const fits = await page.getByTestId('countries-table').evaluate((table) => {
+    let box: HTMLElement | null = table as HTMLElement;
+    while (box && box.scrollWidth <= box.clientWidth && box.tagName !== 'MAIN') box = box.parentElement;
+    return { table: (table as HTMLElement).getBoundingClientRect().right, view: window.innerWidth, scrolls: !!box && box.tagName !== 'MAIN' && box.scrollWidth > box.clientWidth };
+  });
+  expect(fits.scrolls).toBe(false);
+  expect(fits.table).toBeLessThanOrEqual(fits.view);
+  await expect(page.getByTestId('switch-LK')).toBeInViewport();
   await page.goto('/countries/LK');
   await axe(page, 'country detail');
 

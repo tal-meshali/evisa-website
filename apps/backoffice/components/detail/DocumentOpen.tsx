@@ -5,8 +5,11 @@
  * press asks the server for a 60-second link (the service logs who and when); the link is used at once as
  * the source of the viewer and is kept in component state only: never in the address bar or in storage.
  * Closing the viewer removes the image or frame from the page.
+ * The viewer is rendered into `document.body` through a portal: the open button often sits inside another
+ * form (the decision confirm step), and the dialog's own close controls are forms (review N1).
  */
 import { useActionState, useEffect, useState, startTransition } from 'react';
+import { createPortal } from 'react-dom';
 import { Button, DialogBody, DialogFooter, DialogHeader, ModalDialog, Notice } from '@evisa/ui';
 import type { FormAction, FormState } from '../forms';
 
@@ -40,7 +43,7 @@ export function DocumentOpen({ documentId, action, labels, variant = 'secondary'
       <Button type="button" size="sm" variant={variant} onClick={ask}
         // The accessible name must start with the visible words (WCAG 2.5.3); otherwise the visible text is the name.
         aria-label={labels.openName.toLowerCase().startsWith(labels.open.toLowerCase()) ? labels.openName : undefined} data-testid={testId ?? 'doc-open'}>{labels.open}</Button>
-      {open ? (
+      {open ? createPortal(
         <ModalDialog titleId={titleId} wide className="bo-viewer" onClose={((e?: { stopPropagation?: () => void }) => { e?.stopPropagation?.(); setOpen(false); }) as () => void} data-testid="viewer">
           <DialogHeader titleId={titleId} title={labels.title} closeLabel={labels.close} />
           <DialogBody>
@@ -69,9 +72,10 @@ export function DocumentOpen({ documentId, action, labels, variant = 'secondary'
             <p className="bo-small">{labels.footer}</p>
           </DialogBody>
           <DialogFooter>
-            <form method="dialog"><Button type="submit" variant="secondary" size="sm">{labels.close}</Button></form>
+            <Button variant="secondary" size="sm" onClick={() => setOpen(false)}>{labels.close}</Button>
           </DialogFooter>
-        </ModalDialog>
+        </ModalDialog>,
+        document.body,
       ) : null}
     </>
   );

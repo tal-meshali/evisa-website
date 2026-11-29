@@ -33,8 +33,6 @@ export interface AssistPanelProps {
   verified: { ok: boolean; text: string };
   portalUrl: string;
   popoutHref: string | null;
-  /** Single-letter keys (j, k, n, p), from the account preference. Arrow keys always work. */
-  shortcuts: boolean;
   reportHref: string;
   reports: string[];
   pages: AssistPageView[];
@@ -85,16 +83,10 @@ export function AssistPanel(p: AssistPanelProps) {
     const target = e.target as HTMLElement;
     const id = target.dataset.copy;
     if (!id || e.altKey || e.ctrlKey || e.metaKey) return;
+    // Arrow keys move between Copy buttons. Single-letter shortcuts are not built (ASSUMPTIONS.md, review S10).
     const i = copyable.findIndex((r) => r.id === id);
-    const letters = p.shortcuts;
-    if ((letters && e.key === 'j') || e.key === 'ArrowDown') { e.preventDefault(); focusRow(copyable[i + 1]?.id); }
-    if ((letters && e.key === 'k') || e.key === 'ArrowUp') { e.preventDefault(); focusRow(copyable[i - 1]?.id); }
-    if (letters && (e.key === 'n' || e.key === 'p')) {
-      const page = p.pages.findIndex((pg) => pg.sections.some((s) => s.rows.some((r) => r.id === id)));
-      const to = p.pages[page + (e.key === 'n' ? 1 : -1)];
-      const first = to?.sections.flatMap((s) => s.rows).find((r) => r.state === 'value');
-      if (first) { e.preventDefault(); focusRow(first.id); }
-    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); focusRow(copyable[i + 1]?.id); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); focusRow(copyable[i - 1]?.id); }
   };
 
   return (

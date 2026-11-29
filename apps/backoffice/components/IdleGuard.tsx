@@ -2,8 +2,10 @@
 
 /**
  * Sessions end after 30 minutes without input (DESIGN.md section 2, rule 5). At 28 minutes a dialog offers
- * "Stay signed in". While the person is active the server-side idle window is extended at most once every
- * five minutes; a tab that only refreshes itself does not keep the session alive.
+ * "Stay signed in". The limit itself is enforced on the server (`lib/session.ts`): only server actions move
+ * the idle deadline, page loads and `router.refresh()` do not. While the person types, clicks or scrolls,
+ * this guard calls the keep-alive action at most once every five minutes so that reading and navigating
+ * count as activity too.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@evisa/ui';
@@ -15,7 +17,8 @@ const TOUCH_MS = 5 * 60 * 1000;
 export function IdleGuard({ keepAlive, signOut, labels }: { keepAlive: () => Promise<{ signedIn: boolean }>; signOut: () => Promise<void>; labels: { title: string; body: string; stay: string } }) {
   const [warn, setWarn] = useState(false);
   const last = useRef(Date.now());
-  const touched = useRef(Date.now());
+  // Zero: the first check after a page load reports activity at once (a full page load restarts this component).
+  const touched = useRef(0);
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {

@@ -77,7 +77,8 @@ export function formatBytes(bytes: number): string {
 
 const MIME_NAMES: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/heic': 'HEIC', 'application/pdf': 'PDF' };
 export const formatMime = (mime: string): string => MIME_NAMES[mime] ?? mime;
-export const extensionOf = (mime: string): string => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'application/pdf': 'pdf' })[mime] ?? 'bin';
+/** Same map as `fileExtensionFor` of @evisa/db (kept here because client code imports this module). */
+export const extensionOf = (mime: string): string => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heic', 'image/webp': 'webp', 'application/pdf': 'pdf' })[mime] ?? 'bin';
 
 /** "Surname, Given names" for lists; "Given Surname" for headings. Null parts are left out. */
 export function listName(surname: string | null, givenNames: string | null): string {

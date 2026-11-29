@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { deadlineView } from '@/lib/deadline';
 import { formatMoney, israelDate, parseAmount } from '@/lib/format';
-import { classifySearch, mayShowTermAfterLookup } from '@/lib/search';
+import { NextRequest } from 'next/server';
+import { proxy } from '@/proxy';
+import { classifySearch } from '@/lib/search';
 import { decisionRefusal, genericRefusal, readyRefusal, submitRefusal } from '@/lib/refusals';
 import { t } from '@/messages/en';
 
@@ -29,10 +31,27 @@ describe('search terms in the address bar', () => {
     expect(classifySearch('ZZ1234567')).toMatchObject({ kind: 'sensitive', urlSafe: false });
     expect(classifySearch(' dv10001 ')).toMatchObject({ kind: 'order', term: 'DV-10001', urlSafe: true });
     expect(classifySearch('Tester')).toMatchObject({ kind: 'name', urlSafe: true });
-    expect(mayShowTermAfterLookup('sensitive', ['passport'])).toBe(false);
-    expect(mayShowTermAfterLookup('sensitive', ['reference', 'passport'])).toBe(false);
-    expect(mayShowTermAfterLookup('sensitive', [])).toBe(false);
-    expect(mayShowTermAfterLookup('sensitive', ['reference'])).toBe(true);
+    // A government reference has digits too: it is searched by POST and never shown in the address bar.
+    expect(classifySearch('LK-ETA-0001')).toMatchObject({ kind: 'sensitive', urlSafe: false });
+  });
+  it('the proxy drops a passport-shaped ?q= with 303 before anything renders (review S6)', () => {
+    for (const cookie of ['', 'bo_session=x']) {
+      const req = new NextRequest('http://localhost:3001/applications?status=draft&q=ZZ1000020', { headers: cookie ? { cookie } : {} });
+      const res = proxy(req);
+      expect(res.status).toBe(303);
+      const to = new URL(res.headers.get('location')!);
+      expect(to.pathname).toBe('/applications');
+      expect(to.search).toBe('?status=draft');
+      expect(res.headers.get('location')).not.toMatch(/ZZ\d/);
+      // The breadcrumb's return cookie never stores it either.
+      expect(res.headers.get('set-cookie') ?? '').not.toMatch(/ZZ\d/);
+    }
+  });
+  it('the proxy lets an order number or a name through', () => {
+    for (const q of ['DV-20001', 'TESTER']) {
+      const res = proxy(new NextRequest(`http://localhost:3001/applications?q=${q}`, { headers: { cookie: 'bo_session=x' } }));
+      expect(res.status).toBe(200);
+    }
   });
 });
 

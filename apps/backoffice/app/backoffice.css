@@ -136,6 +136,7 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-danger { color: var(--danger, var(--ink)); }
 .bo-inline-form { display: inline-flex; align-items: center; gap: var(--space-2); }
 .bo-stack--sm { gap: var(--space-2); }
+.bo-stack--start { align-items: flex-start; }
 .bo-h4 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); }
 .bo-more { align-self: flex-start; }
 .bo-doc__tile { display: flex; flex-direction: column; gap: var(--space-2); }

@@ -8,10 +8,13 @@
  *    session has a verified authenticator code.
  */
 import { NextResponse, type NextRequest } from 'next/server';
+import { classifySearch } from './lib/search';
 
 const PUBLIC = [/^\/sign-in(\/.*)?$/, /^\/invite\/[^/]+$/, /^\/forgot-password$/, /^\/reset-password\/[^/]+$/, /^\/robots\.txt$/];
 const SESSION_COOKIES = ['bo_session', '__Secure-bo_session'];
 const TWO_FACTOR_COOKIES = ['bo_two_factor', '__Secure-bo_two_factor'];
+/** Same rule as `lib/auth.ts`: every `bo_` cookie is Secure when the app is served over https (review N5). */
+const SECURE = (process.env.BACKOFFICE_URL ?? '').startsWith('https://');
 
 export function proxy(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
@@ -33,8 +36,16 @@ export function proxy(request: NextRequest): NextResponse {
 
   const hasSession = SESSION_COOKIES.some((n) => request.cookies.has(n));
   const isPublic = PUBLIC.some((re) => re.test(pathname));
+  const q = pathname === '/applications' ? request.nextUrl.searchParams.get('q') : null;
+  const unsafeQ = q !== null && !classifySearch(q).urlSafe;
   let response: NextResponse;
-  if (!hasSession && !isPublic) {
+  if (unsafeQ) {
+    // Review S6: a queue term that could be passport data (anything with a digit that is not an order number)
+    // is dropped before anything renders or searches. Nothing of it is logged here.
+    const url = request.nextUrl.clone();
+    url.searchParams.delete('q');
+    response = NextResponse.redirect(url, 303);
+  } else if (!hasSession && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = '/sign-in';
     url.search = '';
@@ -52,9 +63,9 @@ export function proxy(request: NextRequest): NextResponse {
     headers.set('content-security-policy', csp);
     response = NextResponse.next({ request: { headers } });
   }
-  if (hasSession && pathname === '/applications' && request.method === 'GET') {
+  if (hasSession && pathname === '/applications' && request.method === 'GET' && !unsafeQ) {
     // Where "Applications" in the breadcrumb returns to: the query string only. A passport term is never in a URL.
-    response.cookies.set('bo_queue_return', request.nextUrl.search.slice(0, 300), { path: '/', sameSite: 'strict', httpOnly: true });
+    response.cookies.set('bo_queue_return', request.nextUrl.search.slice(0, 300), { path: '/', sameSite: 'strict', httpOnly: true, secure: SECURE });
   }
   response.headers.set('Content-Security-Policy', csp);
   response.headers.set('Cache-Control', 'no-store, max-age=0');

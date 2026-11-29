@@ -7,7 +7,7 @@ import 'server-only';
 import { cache } from 'react';
 import { headers } from 'next/headers';
 import { forbidden, notFound, redirect } from 'next/navigation';
-import { auth, authPool, SESSION_ABSOLUTE_SECONDS } from './auth';
+import { auth, authPool, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS } from './auth';
 import { findStaffByEmail, type StaffActor, type StaffRow } from './services';
 
 export const STEP_UP_SECONDS = 15 * 60;
@@ -20,11 +20,29 @@ export type SessionState =
   | { state: 'no_staff' }
   | { state: 'ok'; staff: StaffRow; actor: StaffActor; sessionId: string; userId: string; email: string; mfaFresh: boolean };
 
-/** Reads the session once per request. Never throws for "not signed in". */
+/**
+ * Moves the 30-minute idle deadline (the session row's `expiresAt`) to 30 minutes from now. At most once a
+ * minute per session, and never for a session that has already expired.
+ */
+export async function extendIdleWindow(sessionId: string): Promise<void> {
+  await authPool.query(
+    `UPDATE "session" SET "expiresAt" = now() + make_interval(secs => $2), "updatedAt" = now()
+     WHERE "id" = $1 AND "expiresAt" > now() AND "expiresAt" < now() + make_interval(secs => $2 - 60)`,
+    [sessionId, SESSION_IDLE_SECONDS],
+  );
+}
+
+/**
+ * Reads the session once per request. Never throws for "not signed in".
+ * A server action (a person pressed something) extends the idle window; a page load or an automatic refresh
+ * does not (review S7).
+ */
 export const getSessionState = cache(async (): Promise<SessionState> => {
-  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const h = await headers();
+  const session = await auth.api.getSession({ headers: h }).catch(() => null);
   if (!session) return { state: 'none' };
   const { user, session: s } = session;
+  if (h.has('next-action')) await extendIdleWindow(s.id).catch(() => undefined);
   const created = new Date(s.createdAt).getTime();
   if (Date.now() - created > SESSION_ABSOLUTE_SECONDS * 1000) {
     // 8 hours absolute: the row is removed so the cookie is worthless everywhere.

@@ -15,7 +15,8 @@
  */
 import 'server-only';
 import {
-  assignOrder, attempt, createDbFromEnv, createStaff, getApplicationDetail, getCountryStates, getFiling, getOrderMoney, getOrderOverview,
+  assignOrder, attempt, clearRateLimit, countOpenOrders, createDbFromEnv, createStaff, getApplicationDetail, getCountryStates, getFiling, getFilingOrder, getOrderMoney, getOrderOverview,
+  recordStaffAdminEvent, reserveAttempt, type FilingOrderRef, type RateLimitResult,
   issueDocumentLink, listActivity, listFormReports, listStaff, markReady, markSubmitted, overrideCheck, previewInfoRequest, queryQueue,
   recordDecision, recordGovFeePayment, recordRefund, registerDocument, reportFormChanged, requestInfo, resolveFormReport, runChecks, schema,
   setCountryState, setGovernmentReference, tickFilingStep,
@@ -43,6 +44,8 @@ const g = globalThis as unknown as { __boDb?: FullDb };
 export function db(): FullDb {
   return (g.__boDb ??= createDbFromEnv({
     countries: resolveCountry,
+    // Review S3: every staff read of an unpaid order is `not_found` before anything is decrypted or logged.
+    staffReadsPaidOnly: true,
     fileBaseUrl: `${ENV.backofficeUrl}/files`,
     env: { ...process.env, DATABASE_URL: ENV.databaseUrl, FILE_STORE_DIR: ENV.fileStoreDir },
   }));
@@ -74,6 +77,69 @@ export function createStaffRow(input: { email: string; displayName: string; role
 }
 
 export const closeDb = async (): Promise<void> => { await g.__boDb?.close(); g.__boDb = undefined; };
+
+// ---------------------------------------------------------------- guards read before any logged call
+//
+// Metadata reads (ids, order number, whether the order is paid, step flags, access-log rows of this staff
+// member). No answers, no documents, so they write no access row. They exist because the service layer
+// does not yet refuse these cases itself for staff actors (requests in the squad's final report); the
+// service checks stay authoritative where they exist.
+
+export interface OrderScope { orderId: string; orderNo: string; paid: boolean }
+export type ScopeRef = { orderNo: string } | { orderId: string } | { applicationId: string } | { filingId: string } | { documentId: string };
+
+const SCOPE_SQL = {
+  orderNo: 'SELECT o.id, o.public_no, o.paid_at IS NOT NULL AS paid FROM orders o WHERE o.public_no = $1',
+  orderId: 'SELECT o.id, o.public_no, o.paid_at IS NOT NULL AS paid FROM orders o WHERE o.id = $1::uuid',
+  applicationId: 'SELECT o.id, o.public_no, o.paid_at IS NOT NULL AS paid FROM orders o JOIN applications a ON a.order_id = o.id WHERE a.id = $1::uuid',
+  filingId: 'SELECT o.id, o.public_no, o.paid_at IS NOT NULL AS paid FROM orders o JOIN filings f ON f.order_id = o.id WHERE f.id = $1::uuid',
+  documentId: 'SELECT o.id, o.public_no, o.paid_at IS NOT NULL AS paid FROM orders o JOIN documents d ON d.order_id = o.id WHERE d.id = $1::uuid',
+} as const;
+
+/** The order something belongs to, and whether it is paid. Null when it does not exist. */
+export async function orderScope(ref: ScopeRef): Promise<OrderScope | null> {
+  const [kind, value] = Object.entries(ref)[0] as [keyof typeof SCOPE_SQL, string];
+  const r = await db().pool.query<{ id: string; public_no: string; paid: boolean }>(SCOPE_SQL[kind], [value]);
+  const row = r.rows[0];
+  return row ? { orderId: row.id, orderNo: row.public_no, paid: row.paid } : null;
+}
+
+/**
+ * Staff see paid orders only (DESIGN section 3, review S3). True when every reference given exists, belongs
+ * to one and the same order, and that order is paid. Used by pages (answer 404 otherwise) and by every order
+ * action (refuse otherwise) BEFORE any call that writes an access-log row.
+ */
+export async function isPaidPlace(refs: ScopeRef[]): Promise<boolean> {
+  if (refs.length === 0) return false;
+  const scopes = await Promise.all(refs.map(orderScope));
+  const first = scopes[0];
+  return !!first && first.paid && scopes.every((x) => x !== null && x.orderId === first.orderId);
+}
+
+/**
+ * Whether a step of a filing is done by a person, from the filing's own step row (copied from the country
+ * config when the filing was made). Null when there is no such step. Never taken from the browser (review S4).
+ */
+export async function stepIsByHand(filingId: string, stepKey: string): Promise<boolean | null> {
+  const r = await db().pool.query<{ by_hand: boolean }>('SELECT by_hand FROM filing_steps WHERE filing_id = $1::uuid AND step_key = $2', [filingId, stepKey]);
+  return r.rows[0] ? r.rows[0].by_hand : null;
+}
+
+/**
+ * True when this staff member was issued a viewing link (`document_open` in the access log) for this
+ * decision document of this application after it was stored (review S5): the confirm step of "Record
+ * decision" requires that the person opened the file they are confirming.
+ */
+export async function decisionFileOpenedBy(staffId: string, input: { documentId: string; applicationId: string }): Promise<boolean> {
+  const r = await db().pool.query(
+    `SELECT 1 FROM documents d JOIN access_log l ON l.document_id = d.id
+      WHERE d.id = $1::uuid AND d.application_id = $2::uuid AND d.kind = 'decision'
+        AND l.actor_kind = 'staff' AND l.actor_id = $3 AND l.purpose = 'document_open' AND l.at >= d.created_at
+      LIMIT 1`,
+    [input.documentId, input.applicationId, staffId],
+  );
+  return (r.rowCount ?? 0) > 0;
+}
 
 // ---------------------------------------------------------------- reads
 
@@ -168,11 +234,18 @@ export const saveRefund = (actor: StaffActor, input: { orderId: string; traveler
 /** Serves a signed file link (the route `app/files/[token]`). */
 export const readSignedFile = (token: string) => db().fileStore.readSigned(token);
 
-/**
- * Staff administration events of the CLI commands (invite again, reset second factor). The service layer
- * has no call that records them, so this writes one insert-only `activity_log` row through the exported
- * schema: action and ids only.
- */
-export async function logStaffAdminEvent(action: 'staff.invited' | 'staff.mfa_reset', staffId: string): Promise<void> {
-  await db().orm.insert(schema.activityLog).values({ actorKind: 'system', actorId: 'backoffice-cli', action, meta: { staffId } });
+/** Staff administration events of the CLI commands (invite again, reset second factor): `staff.<event>` in the activity log. */
+export async function logStaffAdminEvent(event: 'invited' | 'mfa_reset', staffId: string): Promise<void> {
+  await recordStaffAdminEvent(db(), SYSTEM_ACTOR('backoffice-cli'), { event, staffId });
 }
+
+// ---------------------------------------------------------------- attempt counters (lib/lockout.ts)
+
+/** One attempt on the shared atomic counter, reserved before a secret is checked. */
+export const limitAttempt = (key: string, max: number, windowSeconds: number): Promise<RateLimitResult> => reserveAttempt(db(), key, { max, windowSeconds });
+export const limitClear = (key: string): Promise<void> => clearRateLimit(db(), key);
+
+/** The order of a filing; writes no access row; unpaid orders are `not_found` (the pop-out's first read). */
+export const filingOrder = (actor: StaffActor, filingId: string): Promise<Result<FilingOrderRef>> => run((d) => getFilingOrder(d, actor, { filingId }));
+/** Open paid orders of a country, for the Live/Draft confirmation. */
+export const openOrderCount = (actor: StaffActor, countryCode: string): Promise<Result<{ countryCode: string; openOrders: number }>> => run((d) => countOpenOrders(d, actor, { countryCode }));

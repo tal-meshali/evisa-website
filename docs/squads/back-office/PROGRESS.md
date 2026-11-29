@@ -40,11 +40,38 @@ Backend review changes applied (packages/db README "Changes after review"):
 
 Filler changes applied: sheet mailbox and its `problem`, `split`, `filing`, `AssistSheetError` codes.
 
+## Done: fixes for `docs/reviews/backoffice.md` (fixer pass, 2026-11-29)
+
+
+Plan (packages/db is NOT edited in this pass; the db squad's new calls are wired in where they fit):
+- [x] B1/N6 step-up, enrolment and new-recovery-code attempts counted (`lib/lockout.ts` on db `reserveAttempt`, key `bo:code:<userId>`), lock after 5, every session deleted
+- [x] S1 TOTP step replay refused (`lib/totp-guard.ts`, `bo_auth."rateLimit"` key `totp:<userId>` holds the last accepted step)
+- [x] S2 password attempt reserved atomically before the password is checked (db `reserveAttempt`, key `bo:pw:<email>`)
+- [x] S3 unpaid orders: Db `staffReadsPaidOnly: true` + app guards (`isPaidPlace`, `orderScope`) before any logged read; pop-out uses `getFilingOrder`
+- [x] S4 by-hand decided from the filing step row (`stepIsByHand`), never the client
+- [x] S5 decision confirm needs a `document_open` access row by this staff member (`decisionFileOpenedBy`)
+- [x] S6 proxy drops a non-URL-safe `?q=` with 303; reference matches stay out of the URL too
+- [x] S7 no auto refresh on logged pages; server-side idle (row `expiresAt` = idle deadline, only server actions extend it)
+- [x] S8 countries table 5 columns; S9 recovery codes need a fresh code + password, count shown; S10 toggle and j/k/n/p removed
+- [x] N1 (viewer in a portal) N2 N5 N7 (partly) N9; countOpenOrders in the switch dialog; recordStaffAdminEvent
+- [x] unit tests (`tests/auth-limits.test.ts`, proxy test in `tests/views.test.ts`)
+- [x] e2e tests for the above (`e2e/03-attacks.spec.ts`, additions to `02-flows`); full run 13 passed
+- [x] docs: ASSUMPTIONS.md, README
+
+Result: typecheck pass; `test` 4 files / 38 tests pass; `build` pass; `test:e2e` 13 passed (about 7 minutes).
+Left from the review: N3 (sandboxed PDF iframe; unsure Chrome's viewer renders in a sandbox, not tested),
+N4 (page titles), N8 (messages in client chunks), N10 (duplicate buttons), N11 (filing read after filing needs
+an unlogged db read), N7 partly (`nextCopyRow`, `reportKindKeyOf` still test-only).
+
 ## In progress
 
 Nothing.
 
 ## Next
+
+- Wire the new db calls not used yet: `recordDecision(..., { reason })` (a reason box for refusals) and
+  `discardDecisionDocument` on "Back" in the decision confirm step.
+- Nits N3, N4, N8, N10, N11 (see above).
 
 - Compare with the passport page on the details tab (DESIGN 5.4).
 - Government fee receipt upload and "paid at" on the payment step.

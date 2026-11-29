@@ -93,7 +93,7 @@ export function DecisionForm({ hidden, name, context, defaultReference, minDate,
 
   const notice = outcome ? boldParts(t(outcome === 'approved' ? 'rd.notice.approved' : 'rd.notice.refused')) : null;
   return (
-    <ActionForm action={store} encType="multipart/form-data" data-testid="decision-form" onDone={(s: FormState) => { if (s.data?.stored) setStored(s.data as unknown as Stored); }}>
+    <ActionForm action={store} data-testid="decision-form" onDone={(s: FormState) => { if (s.data?.stored) setStored(s.data as unknown as Stored); }}>
       <DialogBody>
         <p className="bo-p bo-muted">{context}</p>
         <Hidden values={{ ...hidden, sha256: hash }} />

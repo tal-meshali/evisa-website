@@ -5,8 +5,8 @@ import { redirect } from 'next/navigation';
 import { offeredCountries } from '@/lib/countries';
 import { isUuid, parseQueueFilters, queueQueryString } from '@/lib/mapping';
 import { buildQueueView, type QueueView } from '@/lib/queue-view';
-import { classifySearch, mayShowTermAfterLookup } from '@/lib/search';
-import { assignToStaff } from '@/lib/services';
+import { classifySearch } from '@/lib/search';
+import { assignToStaff, orderScope } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { genericRefusal } from '@/lib/refusals';
 import { t } from '@/messages/en';
@@ -19,9 +19,11 @@ export interface SearchState {
 }
 
 /**
- * Queue search (DESIGN.md 4.4). The term arrives by POST and is never logged here. Only an order number, a
- * name, or a term that matched a government reference is written to `?q=`; a passport-number match (or no
- * match for a term with a digit) answers with the rows and leaves the address bar alone.
+ * Queue search (DESIGN.md 4.4). The term arrives by POST and is never logged here. Only an order number or a
+ * name is written to `?q=`. Any other term (anything with a digit: a passport number, a government
+ * reference, or no match) answers with the rows and leaves the address bar alone. A reference match no
+ * longer goes to the address bar either, because `proxy.ts` drops every `?q=` that is not URL-safe before
+ * the page renders (review S6).
  */
 export async function searchAction(_prev: SearchState, data: FormData): Promise<SearchState> {
   const { actor } = await requireStaff('/applications');
@@ -33,7 +35,6 @@ export async function searchAction(_prev: SearchState, data: FormData): Promise<
   if (c.urlSafe) redirect(`/applications${queueQueryString({ ...withoutQ, q: c.term })}`);
 
   const view = await buildQueueView(actor, withoutQ, c.term, new Date());
-  if (mayShowTermAfterLookup(c.kind, view.matchedBy)) redirect(`/applications${queueQueryString({ ...withoutQ, q: c.term })}`);
   return { view, at: Date.now() };
 }
 
@@ -43,6 +44,7 @@ export async function assignToMeAction(_prev: FormState, data: FormData): Promis
   const orderId = String(data.get('orderId') ?? '');
   const orderNo = String(data.get('orderNo') ?? '');
   if (!isUuid(orderId)) return { error: t('error.generic'), at: Date.now() };
+  if (!(await orderScope({ orderId }))?.paid) return { error: t('error.notFound.title'), at: Date.now() };
   const r = await assignToStaff(actor, { orderId, toStaffId: actor.id, onlyIfUnassigned: true });
   revalidatePath('/applications');
   if (!r.ok) return { error: genericRefusal(r), at: Date.now() };

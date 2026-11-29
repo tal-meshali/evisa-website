@@ -20,6 +20,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
     <AuthCard title={t('signIn.title')}>
       {sp.invited || sp.reset ? <Notice tone="success" role="status">{t('reset.done')}</Notice> : null}
       {sp.expired ? <Notice tone="warning" role="status">{t('code.expired')}</Notice> : null}
+      {sp.locked ? <Notice tone="warning" role="status" data-testid="code-locked">{t('code.lockedSignedOut')}</Notice> : null}
       <ActionForm action={signInAction}>
         <input type="hidden" name="next" value={next} />
         <TextInput name="email" type="email" label={t('signIn.email')} autoComplete="username" autoFocus required spellCheck={false} />

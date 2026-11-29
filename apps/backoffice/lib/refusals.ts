@@ -4,6 +4,7 @@
  * Pure: unit-tested.
  */
 import { t, type MessageKey } from '../messages/en';
+import { formatMoney } from './format';
 
 export interface Refusal {
   code: string;
@@ -119,7 +120,8 @@ export function genericRefusal(r: Refusal, passportDataKey: MessageKey = 'error.
     case 'mfa_required': return t('sub.refused.mfa');
     case 'info_request_open': return t('ri.refused.open');
     case 'already_assigned': return t('queue.assign.taken', { name: str(r.details.assignedToName, t('activity.someone')) });
-    case 'refund_exceeds_line': return t('refund.tooMuch', { left: str(r.details.refundableText, String(r.details.refundableMinor ?? '')) });
+    // The service sends the amount left in minor units of the charge currency (ILS); review N9.
+    case 'refund_exceeds_line': return t('refund.tooMuch', { left: formatMoney(Number(r.details.refundableMinor ?? 0), 'ILS') });
     case 'order_not_paid': return t('refund.unpaid');
     case 'cannot_go_live': return t('countries.cannotLive', { reason: str(r.details.reason) });
     case 'not_overridable': return t('override.refused');
