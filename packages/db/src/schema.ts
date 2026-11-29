@@ -132,6 +132,7 @@ export const decisions = pgTable('decisions', {
 
 export const checkRuns = pgTable('check_runs', {
   id: id(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
   applicationId: uuid('application_id').notNull(),
   trigger: text('trigger').$type<'payment' | 'traveler_edit' | 'info_resolved' | 'staff'>().notNull(),
   answersVersion: integer('answers_version').notNull(),
@@ -196,6 +197,8 @@ export const payments = pgTable('payments', {
   orderId: uuid('order_id').notNull(),
   provider: text('provider').notNull(),
   providerRef: text('provider_ref').notNull(),
+  eventId: text('event_id').notNull(),
+  occurredAt: ts('occurred_at'),
   amountMinor: money('amount_minor').notNull(),
   currency: text('currency').notNull(),
   status: text('status').notNull(),
@@ -232,6 +235,7 @@ export const govFeePayments = pgTable('gov_fee_payments', {
 
 export const activityLog = pgTable('activity_log', {
   id: id(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
   at: ts('at').notNull().defaultNow(),
   actorKind: text('actor_kind').$type<'traveler' | 'staff' | 'system'>().notNull(),
   actorId: text('actor_id').notNull(),
@@ -279,6 +283,7 @@ export const countryState = pgTable('country_state', {
 
 export const outbox = pgTable('outbox', {
   id: id(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
   topic: text('topic').notNull(),
   orderId: uuid('order_id'),
   payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),

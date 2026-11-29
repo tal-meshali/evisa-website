@@ -4,13 +4,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import {
-  compileValidator, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
+  compileValidator, hardDeadline, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
   type Actor, type Answers, type AnswerValue, type ApplicationStatus, type FxRate, type Quote, type ValidationIssue,
 } from '@evisa/core';
 import { blindIndex, generateDataKey, sha256Hex } from '@evisa/core/server';
+import { tripDateKeys, type OfferedCountry } from '@evisa/countries';
 import type { Db } from '../client';
 import { refuse } from '../errors';
-import { applications, consents, countryState, infoRequests, orderLines, orders, priceSnapshots, staff, users } from '../schema';
+import { applications, checkResults, checkRuns, consents, countryState, documents, infoRequests, orderLines, orders, priceSnapshots, staff, users } from '../schema';
 import { runChecksIn } from './checks';
 import {
   configFor, dataKey, inTx, loadApplication, loadOrder, logActivity, orderApplications, purgeAfter, readAnswers, readTripAnswers,
@@ -129,7 +130,7 @@ export async function activePrice(ctx: Ctx, orderId: string): Promise<PriceSnaps
   };
 }
 
-async function orderView(ctx: Ctx, order: OrderRow): Promise<OrderView> {
+export async function orderView(ctx: Ctx, order: OrderRow): Promise<OrderView> {
   const apps = await orderApplications(ctx, order.id);
   const purged = !!order.purgedAt || !order.wrappedDek;
   const key = purged ? null : await dataKey(ctx, order);
@@ -156,6 +157,29 @@ async function orderView(ctx: Ctx, order: OrderRow): Promise<OrderView> {
     paidAt: order.paidAt, purged, tripAnswers: key ? await readTripAnswers(ctx, order, key) : {}, tripAnswersVersion: order.tripAnswersVersion,
     applications: views, missingConsents, price: await activePrice(ctx, order.id),
   };
+}
+
+/** The config's trip-level arrival and exit date fields, when it has them (the real configs do). */
+function dateKeys(config: OfferedCountry): { arrival: string; exit: string } | null {
+  try {
+    return tripDateKeys(config);
+  } catch {
+    return null;
+  }
+}
+
+/** Copy `orders.arrival_date` / `exit_date` into the encrypted trip answers under the config's date keys. */
+async function mirrorDatesToAnswers(ctx: Ctx, order: OrderRow, config: OfferedCountry): Promise<void> {
+  const keys = dateKeys(config);
+  if (!keys || !order.wrappedDek) return;
+  const key = await dataKey(ctx, order);
+  const answers = { ...(await readTripAnswers(ctx, order, key)) };
+  if (order.arrivalDate) answers[keys.arrival] = order.arrivalDate; else delete answers[keys.arrival];
+  if (order.exitDate) answers[keys.exit] = order.exitDate; else delete answers[keys.exit];
+  const enc = sealTripAnswers(key, order.id, answers);
+  await ctx.tx.update(orders).set({ tripAnswersEnc: enc, tripAnswersVersion: order.tripAnswersVersion + 1 }).where(eq(orders.id, order.id));
+  order.tripAnswersEnc = enc;
+  order.tripAnswersVersion += 1;
 }
 
 async function isLive(ctx: Ctx, code: string): Promise<boolean> {
@@ -202,6 +226,7 @@ export function createDraftOrder(db: Db, actor: Actor, input: {
     }).returning();
     await ctx.tx.insert(applications).values(Array.from({ length: input.travelerCount }, (_, position) => ({ orderId, position, createdAt: ctx.now, updatedAt: ctx.now })));
     await logActivity(ctx, actor, { action: 'order.created', orderId, meta: { countryCode: config.code, productCode: product.code, configVersion: config.version, travelers: input.travelerCount } });
+    await mirrorDatesToAnswers(ctx, order!, config);
     return orderView(ctx, order!);
   });
 }
@@ -252,7 +277,7 @@ function editableUnpaid(actor: Actor, order: OrderRow): void {
   if (order.paidAt) refuse('order_paid');
 }
 
-async function dropPrice(ctx: Ctx, orderId: string): Promise<void> {
+export async function dropPrice(ctx: Ctx, orderId: string): Promise<void> {
   await ctx.tx.update(priceSnapshots).set({ supersededAt: ctx.now }).where(and(eq(priceSnapshots.orderId, orderId), isNull(priceSnapshots.supersededAt)));
 }
 
@@ -270,8 +295,10 @@ export function updateTrip(db: Db, actor: Actor, input: { orderId: string; arriv
       productCode: input.productCode ?? order.productCode,
     };
     checkTrip(next);
-    if (!configFor(ctx, order.countryCode).products.some((p) => p.code === next.productCode)) refuse('unknown_product');
+    const config = configFor(ctx, order.countryCode);
+    if (!config.products.some((p) => p.code === next.productCode)) refuse('unknown_product');
     const [updated] = await ctx.tx.update(orders).set(next).where(eq(orders.id, order.id)).returning();
+    await mirrorDatesToAnswers(ctx, updated!, config);
     await dropPrice(ctx, order.id);
     await logActivity(ctx, actor, { action: 'order.trip_updated', orderId: order.id, fields: Object.keys(input).filter((k) => k !== 'orderId') });
     return orderView(ctx, updated!);
@@ -301,7 +328,13 @@ export function removeTraveler(db: Db, actor: Actor, input: { applicationId: str
     if (apps.length <= 1) refuse('last_traveler');
     await dropPrice(ctx, order.id);
     await ctx.tx.delete(orderLines).where(eq(orderLines.applicationId, app.id));
-    await logActivity(ctx, actor, { action: 'traveler.removed', orderId: order.id, meta: { position: app.position } });
+    const runs = await ctx.tx.select({ id: checkRuns.id }).from(checkRuns).where(eq(checkRuns.applicationId, app.id));
+    for (const r of runs) await ctx.tx.delete(checkResults).where(eq(checkResults.runId, r.id));
+    await ctx.tx.delete(checkRuns).where(eq(checkRuns.applicationId, app.id));
+    const docs = await ctx.tx.select().from(documents).where(eq(documents.applicationId, app.id));
+    for (const d of docs) if (d.storageKey) await ctx.deps.fileStore.delete(d.storageKey);
+    await ctx.tx.delete(documents).where(eq(documents.applicationId, app.id));
+    await logActivity(ctx, actor, { action: 'traveler.removed', orderId: order.id, applicationId: app.id, meta: { position: app.position, documents: docs.length } });
     await ctx.tx.delete(applications).where(eq(applications.id, app.id));
     let position = 0;
     for (const a of apps) if (a.id !== app.id) await ctx.tx.update(applications).set({ position: position++ }).where(eq(applications.id, a.id));
@@ -359,8 +392,10 @@ export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string
     }
     const passport = strOrNull(answers[WELL_KNOWN_KEYS.passportNumber]);
     const version = app.answersVersion + 1;
+    const sealed = sealAnswers(key, app.id, answers);
+    app.answersEnc = sealed; // the checks below read from this row object
     await ctx.tx.update(applications).set({
-      answersEnc: sealAnswers(key, app.id, answers), answersVersion: version, updatedAt: ctx.now,
+      answersEnc: sealed, answersVersion: version, updatedAt: ctx.now,
       surname: strOrNull(answers[WELL_KNOWN_KEYS.surname]), givenNames: strOrNull(answers[WELL_KNOWN_KEYS.givenNames]),
       passportHmac: passport ? blindIndex(ctx.deps.passportHmacKey, passport) : null,
     }).where(eq(applications.id, app.id));
@@ -406,8 +441,23 @@ export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; 
       else answers[k] = typeof v === 'string' ? v.trim() : v;
     }
     const version = order.tripAnswersVersion + 1;
-    await ctx.tx.update(orders).set({ tripAnswersEnc: sealTripAnswers(key, order.id, answers), tripAnswersVersion: version }).where(eq(orders.id, order.id));
-    order.tripAnswersEnc = sealTripAnswers(key, order.id, answers);
+    const patch: Partial<typeof orders.$inferInsert> = { tripAnswersEnc: sealTripAnswers(key, order.id, answers), tripAnswersVersion: version };
+    // The config's arrival and exit date fields also drive the deadline, the apply window and the price.
+    const config = configFor(ctx, order.countryCode);
+    const dk = dateKeys(config);
+    if (dk && (keys.includes(dk.arrival) || keys.includes(dk.exit))) {
+      const arrival = strOrNull(answers[dk.arrival]), exit = strOrNull(answers[dk.exit]);
+      patch.arrivalDate = arrival && isIsoDate(arrival) ? arrival : null;
+      patch.exitDate = exit && isIsoDate(exit) && (!patch.arrivalDate || exit >= patch.arrivalDate) ? exit : null;
+      if (order.paidAt) {
+        if (!patch.arrivalDate) refuse('invalid_input', { field: dk.arrival });
+        const hard = hardDeadline(config.timing, patch.arrivalDate!);
+        patch.hardDeadlineAt = hard;
+        patch.filingDeadlineAt = order.promisePausedAt || !order.promiseDeadlineAt || hard < order.promiseDeadlineAt ? hard : order.promiseDeadlineAt;
+      } else await dropPrice(ctx, order.id);
+    }
+    await ctx.tx.update(orders).set(patch).where(eq(orders.id, order.id));
+    Object.assign(order, patch);
     await logActivity(ctx, actor, { action: 'trip_answers.saved', orderId: order.id, fields: keys, meta: { version } });
     if (order.paidAt) for (const a of apps) if (TRAVELER_EDITABLE.includes(a.status)) {
       await markInfoItems(ctx, a.id, 'field', keys);
@@ -444,7 +494,7 @@ export function recordConsents(db: Db, actor: Actor, input: { orderId: string; c
   });
 }
 
-async function buildQuote(ctx: Ctx, order: OrderRow, apps: ApplicationRow[], fx: readonly FxRate[]): Promise<Quote> {
+export async function buildQuote(ctx: Ctx, order: OrderRow, apps: ApplicationRow[], fx: readonly FxRate[]): Promise<Quote> {
   const config = configFor(ctx, order.countryCode);
   const key = order.wrappedDek ? await dataKey(ctx, order) : null;
   const travelers = [];

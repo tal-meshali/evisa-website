@@ -1,11 +1,12 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs } from '../props';
 import { Icon } from './Icon';
 
 export type ChecklistState = 'done' | 'current' | 'upcoming' | 'blocked';
 
-export function Checklist({ className, ...rest }: HTMLAttributes<HTMLOListElement>) {
-  return <ol className={cx('dv-checklist', className)} {...rest} />;
+export function Checklist({ className, ...rest }: Attrs<HTMLAttributes<HTMLOListElement>>) {
+  return <ol className={cx('dv-checklist', className)} {...noStyle(rest)} />;
 }
 
 export interface ChecklistItemProps {

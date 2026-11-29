@@ -1,9 +1,10 @@
-import type { ButtonHTMLAttributes, ElementType, HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react';
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ElementType, HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs, type LinkExtraProps } from '../props';
 import type { LinkComponent } from './Button';
 import { Icon, type IconName } from './Icon';
 
-export interface TableProps extends HTMLAttributes<HTMLTableElement> {
+export interface TableProps extends Attrs<HTMLAttributes<HTMLTableElement>> {
   /** Accessible name of the scrollable region around the table. */
   label: string;
   wrapClassName?: string;
@@ -13,38 +14,39 @@ export interface TableProps extends HTMLAttributes<HTMLTableElement> {
 export function Table({ label, wrapClassName, className, children, ...rest }: TableProps) {
   return (
     <div className={cx('dv-table-wrap', wrapClassName)} role="region" aria-label={label} tabIndex={0}>
-      <table className={cx('dv-table', className)} {...rest}>
+      <table className={cx('dv-table', className)} {...noStyle(rest)}>
         {children}
       </table>
     </div>
   );
 }
 
-export function THead(props: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead {...props} />;
+export function THead(props: Attrs<HTMLAttributes<HTMLTableSectionElement>>) {
+  return <thead {...noStyle(props)} />;
 }
-export function TBody(props: HTMLAttributes<HTMLTableSectionElement>) {
-  return <tbody {...props} />;
+export function TBody(props: Attrs<HTMLAttributes<HTMLTableSectionElement>>) {
+  return <tbody {...noStyle(props)} />;
 }
 
-export interface TrProps extends HTMLAttributes<HTMLTableRowElement> {
+export interface TrProps extends Attrs<HTMLAttributes<HTMLTableRowElement>> {
   selected?: boolean;
 }
 export function Tr({ selected, ...rest }: TrProps) {
-  return <tr aria-selected={selected ? 'true' : undefined} {...rest} />;
+  return <tr aria-selected={selected ? 'true' : undefined} {...noStyle(rest)} />;
 }
 
-export interface ThProps extends ThHTMLAttributes<HTMLTableCellElement> {
+export interface ThProps extends Attrs<ThHTMLAttributes<HTMLTableCellElement>> {
   /** Current sort of this column. Sets aria-sort. */
   sort?: 'ascending' | 'descending' | 'none';
   /** Makes the header a sort control: a link (server-rendered sorting through the URL)... */
   sortHref?: string;
   /** ...or a button (pass onClick from a client component, or name/value inside a GET form). */
-  sortButton?: ButtonHTMLAttributes<HTMLButtonElement>;
+  sortButton?: Attrs<ButtonHTMLAttributes<HTMLButtonElement>>;
   linkAs?: LinkComponent;
+  linkProps?: LinkExtraProps;
 }
 
-export function Th({ sort, sortHref, sortButton, linkAs, scope = 'col', children, ...rest }: ThProps) {
+export function Th({ sort, sortHref, sortButton, linkAs, linkProps, scope = 'col', children, ...rest }: ThProps) {
   const Link: ElementType = linkAs ?? 'a';
   const inner = (
     <>
@@ -53,13 +55,13 @@ export function Th({ sort, sortHref, sortButton, linkAs, scope = 'col', children
     </>
   );
   return (
-    <th scope={scope} aria-sort={sort && sort !== 'none' ? sort : undefined} {...rest}>
+    <th scope={scope} aria-sort={sort && sort !== 'none' ? sort : undefined} {...noStyle(rest)}>
       {sortHref ? (
-        <Link className="dv-table__sort" href={sortHref}>
+        <Link className="dv-table__sort" href={sortHref} {...noStyle(linkProps)}>
           {inner}
         </Link>
       ) : sortButton ? (
-        <button type="button" {...sortButton} className={cx('dv-table__sort', sortButton.className)}>
+        <button type="button" {...noStyle(sortButton)} className={cx('dv-table__sort', sortButton.className)}>
           {inner}
         </button>
       ) : (
@@ -69,13 +71,13 @@ export function Th({ sort, sortHref, sortButton, linkAs, scope = 'col', children
   );
 }
 
-export function Td(props: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td {...props} />;
+export function Td(props: Attrs<TdHTMLAttributes<HTMLTableCellElement>>) {
+  return <td {...noStyle(props)} />;
 }
 
 /** Secondary text inside a cell: "+1", "Unassigned". */
-export function TableMuted({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
-  return <span className={cx('dv-table__muted', className)} {...rest} />;
+export function TableMuted({ className, ...rest }: Attrs<HTMLAttributes<HTMLSpanElement>>) {
+  return <span className={cx('dv-table__muted', className)} {...noStyle(rest)} />;
 }
 
 export interface TableEmptyProps {
@@ -97,7 +99,7 @@ export function TableEmpty({ colSpan, children }: TableEmptyProps) {
   );
 }
 
-export interface DueProps extends HTMLAttributes<HTMLSpanElement> {
+export interface DueProps extends Attrs<HTMLAttributes<HTMLSpanElement>> {
   /** 'overdue' and 'today' add colour and an icon; 'later' is plain text. */
   urgency?: 'overdue' | 'today' | 'later';
   children: ReactNode;
@@ -107,46 +109,60 @@ const dueIcon: Record<'overdue' | 'today', IconName> = { overdue: 'alert', today
 
 /** A filing deadline. */
 export function Due({ urgency = 'later', className, children, ...rest }: DueProps) {
-  if (urgency === 'later') return <span className={className} {...rest}>{children}</span>;
+  if (urgency === 'later') return <span className={className} {...noStyle(rest)}>{children}</span>;
   return (
-    <span className={cx('dv-due', `dv-due--${urgency}`, className)} {...rest}>
+    <span className={cx('dv-due', `dv-due--${urgency}`, className)} {...noStyle(rest)}>
       <Icon name={dueIcon[urgency]} />
       {children}
     </span>
   );
 }
 
-export interface ChipProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+interface ChipOwnProps {
   children: ReactNode;
   count?: ReactNode;
   icon?: IconName;
-  /** Toggle state (aria-pressed) when rendered as a button. */
-  pressed?: boolean;
-  /** Render a link instead of a button (filters kept in the URL). `current` marks the active one. */
-  href?: string;
-  current?: boolean;
-  linkAs?: LinkComponent;
 }
 
-/** A filter with an optional count. */
-export function Chip({ children, count, icon, pressed, href, current, linkAs, className, type = 'button', ...rest }: ChipProps) {
+/** A chip that toggles: a <button> with aria-pressed. */
+export interface ChipButtonProps extends ChipOwnProps, Omit<Attrs<ButtonHTMLAttributes<HTMLButtonElement>>, 'children'> {
+  href?: undefined;
+  /** Toggle state (aria-pressed). */
+  pressed?: boolean;
+}
+
+/** A chip that navigates (filters kept in the URL): an <a>, with `current` marking the active one. */
+export interface ChipLinkProps extends ChipOwnProps, Omit<Attrs<AnchorHTMLAttributes<HTMLAnchorElement>>, 'children' | 'href'> {
+  href: string;
+  current?: boolean;
+  linkAs?: LinkComponent;
+  /** Extra props for the linkAs component (next/link: prefetch, replace, scroll). */
+  linkProps?: LinkExtraProps;
+}
+
+export type ChipProps = ChipButtonProps | ChipLinkProps;
+
+/** A filter with an optional count: a toggle button, or a link when `href` is given. */
+export function Chip(props: ChipProps) {
   const inner = (
     <>
-      {icon ? <Icon name={icon} /> : null}
-      {children}
-      {count !== undefined ? <span className="dv-chip__count">{count}</span> : null}
+      {props.icon ? <Icon name={props.icon} /> : null}
+      {props.children}
+      {props.count !== undefined ? <span className="dv-chip__count">{props.count}</span> : null}
     </>
   );
-  if (href !== undefined) {
+  if (props.href !== undefined) {
+    const { children: _c, count: _n, icon: _i, href, current, linkAs, linkProps, className, ...rest } = props;
     const Link: ElementType = linkAs ?? 'a';
     return (
-      <Link className={cx('dv-chip', className)} href={href} aria-current={current ? 'true' : undefined}>
+      <Link className={cx('dv-chip', className)} href={href} aria-current={current ? 'true' : undefined} {...noStyle(rest)} {...noStyle(linkProps)}>
         {inner}
       </Link>
     );
   }
+  const { children: _c, count: _n, icon: _i, href: _h, pressed, className, type = 'button', ...rest } = props;
   return (
-    <button type={type} className={cx('dv-chip', className)} aria-pressed={pressed === undefined ? undefined : pressed ? 'true' : 'false'} {...rest}>
+    <button type={type} className={cx('dv-chip', className)} aria-pressed={pressed === undefined ? undefined : pressed ? 'true' : 'false'} {...noStyle(rest)}>
       {inner}
     </button>
   );

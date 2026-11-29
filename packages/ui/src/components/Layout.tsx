@@ -1,18 +1,19 @@
 import type { ElementType, HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs } from '../props';
 
 type Gap = 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10;
 
-interface BoxProps extends HTMLAttributes<HTMLElement> {
+/** Standard HTML attributes (id, role, aria-*, data-*, event handlers) plus the element to render. No style. */
+export interface BoxProps extends Attrs<HTMLAttributes<HTMLElement>> {
   /** Element to render. */
   as?: ElementType;
   children?: ReactNode;
-  [prop: string]: unknown;
 }
 
-function box(base: string, { as, className, ...rest }: BoxProps, extra?: string | false) {
+function box(base: string, { as, className, ...rest }: BoxProps & { 'data-theme'?: string }, extra?: string | false) {
   const Comp: ElementType = as ?? 'div';
-  return <Comp className={cx(base, extra, className as string | undefined)} {...rest} />;
+  return <Comp className={cx(base, extra, className)} {...noStyle(rest)} />;
 }
 
 export interface PageShellProps extends BoxProps {
@@ -110,9 +111,14 @@ export function RowBetween({ align = 'center', wrap, gap, ...rest }: RowBetweenP
   return box('dv-row-between', rest, cx(align !== 'center' && `dv-row-between--${align}`, wrap && 'dv-row-between--wrap', gap && gap !== 3 && `dv-gap-${gap}`));
 }
 
+export interface ActionsProps extends BoxProps {
+  /** On narrow pages: full-width buttons in a column, the primary (last) one on top. */
+  stack?: boolean;
+}
+
 /** Back / Continue row at the end of an apply step. With one child, put an empty <span /> first. */
-export function Actions(props: BoxProps) {
-  return box('dv-actions', props);
+export function Actions({ stack, ...rest }: ActionsProps) {
+  return box('dv-actions', rest, stack && 'dv-actions--stack');
 }
 
 export interface TilesProps extends BoxProps {
@@ -130,7 +136,7 @@ export function GridAuto(props: BoxProps) {
   return box('dv-grid-auto', props);
 }
 
-export interface HeadingProps extends HTMLAttributes<HTMLHeadingElement> {
+export interface HeadingProps extends Attrs<HTMLAttributes<HTMLHeadingElement>> {
   /** The tag: document outline. */
   level: 1 | 2 | 3 | 4;
   /** The look. Default: same as the level. 'display' is the home page hero. */
@@ -141,7 +147,7 @@ export interface HeadingProps extends HTMLAttributes<HTMLHeadingElement> {
 export function Heading({ level, look, className, ...rest }: HeadingProps) {
   const Comp = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4';
   const appearance = look ?? level;
-  return <Comp className={cx(appearance === 'display' ? 'dv-display' : `dv-h${appearance}`, className)} {...rest} />;
+  return <Comp className={cx(appearance === 'display' ? 'dv-display' : `dv-h${appearance}`, className)} {...noStyle(rest)} />;
 }
 
 export interface TextProps extends BoxProps {

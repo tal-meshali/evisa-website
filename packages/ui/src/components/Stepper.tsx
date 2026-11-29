@@ -1,5 +1,6 @@
 import type { ElementType, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type LinkExtraProps } from '../props';
 import type { LinkComponent } from './Button';
 import { Icon } from './Icon';
 
@@ -29,6 +30,8 @@ export interface StepperProps {
   /** Centered, 720px wide, darker labels: how every apply screen places it. */
   page?: boolean;
   linkAs?: LinkComponent;
+  /** Extra props for the linkAs component (next/link: prefetch, replace, scroll). */
+  linkProps?: LinkExtraProps;
   className?: string;
 }
 
@@ -39,6 +42,7 @@ export function Stepper({
   stepOfLabel = (step, total) => `Step ${step} of ${total}`,
   page = true,
   linkAs,
+  linkProps,
   className,
 }: StepperProps) {
   const Link: ElementType = linkAs ?? 'a';
@@ -56,7 +60,7 @@ export function Stepper({
           );
           return (
             <li key={step.key} className="dv-step" data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
-              {state === 'done' && step.href ? <Link href={step.href}>{inner}</Link> : inner}
+              {state === 'done' && step.href ? <Link href={step.href} {...noStyle(linkProps)}>{inner}</Link> : inner}
             </li>
           );
         })}

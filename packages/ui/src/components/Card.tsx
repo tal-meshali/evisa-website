@@ -1,7 +1,14 @@
-import type { ElementType, HTMLAttributes, ReactNode } from 'react';
+import type { ElementType, FormHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs } from '../props';
 
-export interface CardProps extends HTMLAttributes<HTMLElement> {
+/** Attributes a card needs when it is a form or a link. */
+type CardElementProps = Pick<FormHTMLAttributes<HTMLFormElement>, 'action' | 'method' | 'encType' | 'noValidate' | 'autoComplete'> & {
+  /** For a card rendered as a link (as="a" or as={Link}). */
+  href?: string;
+};
+
+export interface CardProps extends Attrs<HTMLAttributes<HTMLElement>>, CardElementProps {
   /** Element to render: section, article, form, aside, div (default) or a link component. */
   as?: ElementType;
   /** 'raised' (traveler site: 24px padding, soft shadow), 'flat' (back office: 20px padding, no shadow). */
@@ -13,8 +20,6 @@ export interface CardProps extends HTMLAttributes<HTMLElement> {
   /** Vertical gap between children, on the space scale. Default 4 (16px). 0 turns the stack off. */
   gap?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 8;
   children?: ReactNode;
-  /** Forwarded to the element (href for links, action for forms, and so on). */
-  [prop: string]: unknown;
 }
 
 /** A surface with a border. Children stack vertically. */
@@ -29,9 +34,9 @@ export function Card({ as, variant = 'raised', compact, floating, gap = 4, class
         floating && 'dv-card--floating',
         gap !== 0 && 'dv-stack',
         gap !== 0 && gap !== 4 && `dv-gap-${gap}`,
-        className as string | undefined,
+        className,
       )}
-      {...rest}
+      {...noStyle(rest)}
     >
       {children}
     </Comp>

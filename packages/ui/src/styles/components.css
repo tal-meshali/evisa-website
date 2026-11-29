@@ -484,15 +484,42 @@ textarea.dv-input { padding-block: var(--space-3); min-height: 96px; resize: ver
 /* Sub-line under an amount: the government's price in its own currency. It may wrap; the amounts never do. */
 .dv-fees dd .dv-fees__sub { max-inline-size: 16ch; margin-inline-start: auto; white-space: normal; text-align: end; }
 .dv-fees__amount { direction: ltr; unicode-bidi: isolate; }
+/* Footnote slot under the rows: rate note, VAT line */
+.dv-fees-block { display: grid; gap: var(--space-2); }
+.dv-fees__footnote { margin: 0; }
 
 /* ---------- Upload additions ---------- */
 .dv-upload--compact { padding: var(--space-4); }
 .dv-upload--compact .dv-upload__thumb { width: 48px; height: 60px; }
 /* Decorative preview hook: the app may set a background image on this class from its own stylesheet */
 .dv-upload__thumb, .dv-doc__thumb { background-position: center; background-size: cover; }
+/* In-between states: checking, uploading, processing */
+.dv-upload--busy { border-style: solid; border-color: var(--border); }
+.dv-upload__status { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
+.dv-upload__status .dv-spinner { flex: none; width: 16px; height: 16px; color: var(--brand); }
+/* Asked for again by the agent */
+.dv-upload--requested { border-style: solid; border-color: var(--warning); }
+.dv-msg--action { color: var(--warning); }
+/* Native progress bar: needs no inline style. Without a value it shows activity only. */
+progress.dv-progress { display: block; width: 100%; height: 6px; border: 0; appearance: none; -webkit-appearance: none; background: var(--surface-tint); color: var(--brand); }
+progress.dv-progress::-webkit-progress-bar { background: var(--surface-tint); border-radius: var(--radius-full); }
+progress.dv-progress::-webkit-progress-value { background: var(--brand); border-radius: var(--radius-full); transition: inline-size var(--duration-base) linear; }
+progress.dv-progress::-moz-progress-bar { background: var(--brand); border-radius: var(--radius-full); }
+progress.dv-progress:indeterminate { background: linear-gradient(90deg, var(--surface-tint) 0%, var(--surface-tint) 30%, var(--brand) 50%, var(--surface-tint) 70%, var(--surface-tint) 100%) 0 0 / 200% 100%; animation: dv-progress-slide 1400ms linear infinite; }
+progress.dv-progress:indeterminate::-webkit-progress-bar { background: transparent; }
+progress.dv-progress:indeterminate::-moz-progress-bar { background: transparent; }
+@keyframes dv-progress-slide { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  progress.dv-progress:indeterminate { animation: dv-pulse 1400ms ease infinite; background: var(--brand); }
+}
 
 /* ---------- Stepper on apply pages ---------- */
 .dv-stepper--page { width: 100%; max-width: 720px; margin-inline: auto; --ink-muted: var(--ink); }
+/* Compact stepper: only the 28px dot is left of a finished step's link. Give it a 44px hit area;
+   the negative margin keeps the row height and the connector line where they were. */
+@container (max-width: 479px) {
+  .dv-step a { min-width: var(--tap-min); min-height: var(--tap-min); align-content: center; margin-block: calc((28px - var(--tap-min)) / 2); }
+}
 
 /* ---------- Timeline, dense (back office activity log) ---------- */
 .dv-timeline--dense .dv-timeline__title { line-height: 20px; }
@@ -503,6 +530,8 @@ textarea.dv-input { padding-block: var(--space-3); min-height: 96px; resize: ver
 .dv-kv--plain .dv-kv__row { grid-template-columns: 96px minmax(0, 1fr); }
 
 /* Second line under a value */
+/* The check result is a second <dd>, so the row stays valid definition-list markup */
+.dv-kv__check { justify-self: end; }
 .dv-kv__sub { display: block; font-size: 12px; line-height: 16px; color: var(--ink-muted); white-space: normal; }
 .dv-kv__row:has(.dv-kv__sub) { align-items: start; }
 
@@ -514,6 +543,10 @@ textarea.dv-input { padding-block: var(--space-3); min-height: 96px; resize: ver
 a.dv-chip { text-decoration: none; }
 .dv-chip[aria-current="page"], .dv-chip[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .dv-chip[aria-current] .dv-chip__count { color: inherit; }
+/* The bundle's hover fill matches link chips (they have no aria-pressed); keep the current one readable */
+@media (hover: hover) and (pointer: fine) {
+  .dv-chip[aria-current]:not([aria-pressed="true"]):hover { background: var(--ink); }
+}
 .dv-chip .dv-icon { width: 16px; height: 16px; }
 .dv-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 
@@ -524,6 +557,8 @@ a.dv-table__sort { text-decoration: none; font-weight: inherit; }
 dialog.dv-dialog { padding: 0; border: 0; margin: var(--space-16) auto auto; max-width: min(560px, calc(100% - 2 * var(--space-4))); max-height: calc(100dvh - 2 * var(--space-16)); overflow: auto; }
 dialog.dv-dialog:not([open]) { display: none; }
 dialog.dv-dialog::backdrop { background: var(--scrim); }
+/* The page behind a modal dialog does not scroll */
+:root:has(dialog.dv-dialog:modal) { overflow: hidden; }
 .dv-dialog__close { margin: 0; }
 .dv-dialog--wide { max-width: 880px; }
 dialog.dv-dialog--wide { max-width: min(880px, calc(100% - 2 * var(--space-4))); }
@@ -563,14 +598,16 @@ dialog.dv-dialog--wide { max-width: min(880px, calc(100% - 2 * var(--space-4)));
 .dv-doc__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* ---------- Questions (details / summary) ---------- */
-.dv-faq { border-top: 1px solid var(--border); padding-block: var(--space-3); }
-.dv-faq > summary { cursor: pointer; font-weight: 500; min-height: 32px; }
-.dv-faq > p { margin: 0; padding-block-start: var(--space-2); color: var(--ink-muted); max-width: 64ch; }
+.dv-faq { border-top: 1px solid var(--border); padding-block: var(--space-1); }
+/* 44px tap target (the design has 32px); the summary keeps its disclosure marker */
+.dv-faq > summary { cursor: pointer; font-weight: 500; min-height: var(--tap-min); padding-block: calc((var(--tap-min) - 24px) / 2); }
+.dv-faq[open] { padding-block-end: var(--space-3); }
+.dv-faq > p { margin: 0; color: var(--ink-muted); max-width: 64ch; }
 
 /* ---------- Site header ---------- */
 .dv-site-header { background: var(--surface); border-bottom: 1px solid var(--border); }
 .dv-site-header__bar { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; }
-.dv-site-header__brand { color: var(--ink); text-decoration: none; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+.dv-site-header__brand { display: inline-flex; align-items: center; min-height: var(--tap-min); color: var(--ink); text-decoration: none; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
 .dv-site-header__nav { display: flex; gap: var(--space-6); margin-inline-start: var(--space-4); font-size: 14px; line-height: 20px; font-weight: 500; }
 .dv-site-header__nav a { color: var(--ink-muted); text-decoration: none; }
 .dv-site-header__nav a[aria-current="page"] { color: var(--ink); }
@@ -599,6 +636,11 @@ dialog.dv-dialog--wide { max-width: min(880px, calc(100% - 2 * var(--space-4)));
 
 /* ---------- Back office additions ---------- */
 .dv-app { min-height: 100dvh; }
+/* The bundle switches transitions off through :root[data-product="backoffice"]; this does the same
+   when the attribute is on the shell element, as BackofficeShell renders it */
+:root:has(.dv-app[data-product="backoffice"])::view-transition-group(*),
+:root:has(.dv-app[data-product="backoffice"])::view-transition-old(*),
+:root:has(.dv-app[data-product="backoffice"])::view-transition-new(*) { animation: none; }
 .dv-sidenav__end { margin-block-end: 0; }
 .dv-app__header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .dv-app__header--between { justify-content: space-between; gap: var(--space-4); }
@@ -610,9 +652,11 @@ dialog.dv-dialog--wide { max-width: min(880px, calc(100% - 2 * var(--space-4)));
 .dv-copy { display: grid; grid-template-columns: minmax(96px, 180px) minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; min-height: 44px; padding-block: var(--space-2); border-top: 1px solid var(--border); }
 .dv-copy:first-child { border-top: 0; }
 .dv-copy__label { color: var(--ink-muted); }
-.dv-copy__value { min-width: 0; overflow-x: auto; white-space: nowrap; }
+.dv-copy__value { min-width: 0; white-space: normal; overflow-wrap: anywhere; user-select: all; }
 .dv-copy__value--text { font-family: inherit; font-size: inherit; line-height: inherit; }
 .dv-copy[data-copied="true"] .dv-copy__btn { border-color: var(--success); color: var(--success); }
+.dv-copy[data-copied="error"] .dv-copy__btn { border-color: var(--danger); color: var(--danger); white-space: normal; text-align: start; }
+.dv-copy[data-copied="error"] { grid-template-columns: minmax(96px, 180px) minmax(0, 1fr) minmax(0, auto); }
 
 /* ---------- Empty state ---------- */
 .dv-empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-12) var(--space-4); text-align: center; color: var(--ink-muted); }

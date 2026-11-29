@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, type DialogHTMLAttributes, type ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs } from '../props';
 
-export interface ModalDialogProps extends Omit<DialogHTMLAttributes<HTMLDialogElement>, 'title' | 'open' | 'onClose'> {
+export interface ModalDialogProps extends Omit<Attrs<DialogHTMLAttributes<HTMLDialogElement>>, 'title' | 'open' | 'onClose'> {
   titleId: string;
   /** 880px instead of 560px. */
   wide?: boolean;
@@ -27,7 +28,7 @@ export function ModalDialog({ titleId, wide, open = true, onClose, className, ch
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (
-    <dialog ref={ref} className={cx('dv-dialog', wide && 'dv-dialog--wide', className)} aria-labelledby={titleId} onClose={onClose} {...rest}>
+    <dialog ref={ref} className={cx('dv-dialog', wide && 'dv-dialog--wide', className)} aria-labelledby={titleId} onClose={onClose} {...noStyle(rest)}>
       {children}
     </dialog>
   );

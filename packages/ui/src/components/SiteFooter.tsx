@@ -1,5 +1,6 @@
 import type { ElementType, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type LinkExtraProps } from '../props';
 import type { LinkComponent } from './Button';
 import type { NavLink } from './SiteHeader';
 
@@ -23,10 +24,12 @@ export interface SiteFooterProps {
   links: readonly NavLink[];
   navLabel?: string;
   linkAs?: LinkComponent;
+  /** Extra props for the linkAs component (next/link: prefetch, replace, scroll). */
+  linkProps?: LinkExtraProps;
   className?: string;
 }
 
-export function SiteFooter({ brand, tagline, notGovernmentNotice, company, links, navLabel = 'Footer', linkAs, className }: SiteFooterProps) {
+export function SiteFooter({ brand, tagline, notGovernmentNotice, company, links, navLabel = 'Footer', linkAs, linkProps, className }: SiteFooterProps) {
   const Link: ElementType = linkAs ?? 'a';
   return (
     <footer className={cx('dv-site-footer', className)}>
@@ -42,8 +45,8 @@ export function SiteFooter({ brand, tagline, notGovernmentNotice, company, links
           </p>
         </div>
         <nav aria-label={navLabel} className="dv-site-footer__nav">
-          {links.map((link) => (
-            <Link key={link.href + String(link.label)} href={link.href} aria-current={link.current ? 'page' : undefined}>
+          {links.map((link, index) => (
+            <Link key={index} href={link.href} aria-current={link.current ? 'page' : undefined} {...noStyle(linkProps)}>
               {link.label}
             </Link>
           ))}

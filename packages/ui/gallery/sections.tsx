@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import {
   Actions, Avatar, Backdrop, BackofficeHeader, BackofficeNav, BackofficeShell, Badge, Button, Card, Checkbox, Checklist,
-  ChecklistItem, Chip, Cluster, CopyField, Data, DefinitionList, Dialog, DialogBody, DialogFooter, DialogHeader, DocPreview,
+  ChecklistItem, Chip, FieldGroup, GroupLabel, Cluster, CopyField, Data, DefinitionList, Dialog, DialogBody, DialogFooter, DialogHeader, DocPreview,
   Due, EmptyState, Faq, FeeSummary, Field, FieldMessage, FieldsGrid, Fieldset, FileButton, GridAuto, Heading, Icon,
   InlineStatus, Input, KeyValueList, Label, LinkButton, Main, Narrow, Notice, PageShell, PersonPick, RowBetween,
   SearchInput, Select, SelectField, SiteFooter, SiteHeader, Split, SplitAside, SplitMain, Stack, StatTile, StatusBadge,
@@ -120,6 +120,15 @@ export function ComponentSections({ p }: { p: string }) {
           <Checkbox>I agree to how my data is stored and deleted, as described in <a href="#privacy">Privacy and your data</a>.</Checkbox>
           <Checkbox size="sm" defaultChecked>Small checkbox (back office)</Checkbox>
         </div>
+        <FieldGroup labelledBy={`${p}-dob-label`} aria-describedby={`${p}-dob-hint`}>
+          <GroupLabel id={`${p}-dob-label`}>Date of birth (FieldGroup with dv-dateparts)</GroupLabel>
+          <FieldMessage tone="hint" id={`${p}-dob-hint`}>Day, month, year.</FieldMessage>
+          <div className="dv-dateparts">
+            <Input aria-label="Day" inputMode="numeric" defaultValue="3" />
+            <Select aria-label="Month"><option>March</option></Select>
+            <Input aria-label="Year" inputMode="numeric" defaultValue="2015" />
+          </div>
+        </FieldGroup>
         <Fieldset legend="Daniel Levi · passport details">
           <Cluster>
             <InlineStatus tone="ok">Complete</InlineStatus>
@@ -142,6 +151,9 @@ export function ComponentSections({ p }: { p: string }) {
         <Cluster>
           {applicationStatuses.map((status) => <StatusBadge key={status} status={status} />)}
           <Badge>By hand</Badge>
+        </Cluster>
+        <Cluster>
+          {applicationStatuses.map((status) => <StatusBadge key={status} status={status} labels={{ draft: 'Not finished', needs_info: 'We need something from you', ready_to_submit: 'We are checking', submitted: 'Filed with the government' }} />)}
         </Cluster>
       </Section>
 
@@ -185,7 +197,7 @@ export function ComponentSections({ p }: { p: string }) {
       <Section title="FeeSummary">
         <Card gap={3}>
           <Heading level={3}>Morocco eVisa</Heading>
-          <FeeSummary governmentFee={gov} serviceFee={service} total={total} />
+          <FeeSummary governmentFee={gov} serviceFee={service} total={total} footnote="Government fee converted at the rate of 3 May 2027. Prices include VAT where it applies." />
         </Card>
         <Card gap={3}>
           <Heading level={3}>Compact, no total (destination card)</Heading>
@@ -201,6 +213,12 @@ export function ComponentSections({ p }: { p: string }) {
           </>} />
           <UploadTile state="done" thumb="person" title="Face photo" message="Looks good. Background, brightness and face position all pass." actions={<Button variant="ghost" size="sm" tap>Replace</Button>} />
           <UploadTile state="error" thumb="person" title="Face photo" message="The photo is too dark. Face a window or turn on a light, then try again." actions={<FileButton icon="camera" variant="secondary" size="sm" tap accept="image/*" capture="user">Retake</FileButton>} />
+          <UploadTile state="checking" title="Face photo" message="Checking the photo…" />
+          <UploadTile state="uploading" title="passport-page.jpg" progress={60} progressLabel="Uploading passport-page.jpg" message="Uploading, 60%" actions={<Button variant="ghost" size="sm" tap>Cancel</Button>} />
+          <UploadTile state="uploading" title="invitation.pdf" progressLabel="Uploading invitation.pdf" message="Uploading…" actions={<Button variant="ghost" size="sm" tap>Cancel</Button>} />
+          <UploadTile state="processing" title="Passport page" message="Reading the passport page…" />
+          <UploadTile state="failed" title="Passport page" message="The upload did not finish. Check your connection and try again." actions={<><Button variant="secondary" size="sm" tap>Try again</Button><FileButton variant="ghost" size="sm" tap accept="image/*">Choose another file</FileButton></>} />
+          <UploadTile state="requested" title="Face photo" message="We need a new photo: the background is not plain white." hint="Stand in front of a white wall, facing the light." actions={<FileButton icon="camera" accept="image/*" capture="user">Take a photo</FileButton>} />
           <UploadTile state="done" compact title="eVisa-MA-2027-0048812.pdf" message="Stored exactly as downloaded from the portal" />
         </GridAuto>
       </Section>
@@ -261,6 +279,20 @@ export function ComponentSections({ p }: { p: string }) {
         <Card gap={0}>
           <EmptyState icon="globe" title="No trips yet" action={<LinkButton href="#destinations">See destinations</LinkButton>}>When you apply, your orders and the government’s documents appear here.</EmptyState>
         </Card>
+      </Section>
+
+      <Section title="Site layout classes: dv-prose, dv-country, dv-sticky, dv-only-wide / dv-only-narrow, dv-actions--stack">
+        <div className="dv-prose">
+          <h2 className="dv-h2">Refund policy</h2>
+          <p>If the government refuses, see which fees are returned in <a href="#refunds">the table below</a>.</p>
+          <ul><li>The government fee follows the government’s own rules.</li><li>Our service fee is returned if we made a mistake.</li></ul>
+        </div>
+        <div className="dv-country">
+          <Card gap={2}><Heading level={3}>Top block</Heading><Text size="sm" muted>First in the DOM.</Text></Card>
+          <Card gap={2} className="dv-sticky"><Heading level={3}>Aside</Heading><Text size="sm" muted>Second in the DOM; column 2 across both rows when wide.</Text></Card>
+          <Card gap={2}><Heading level={3}>Rest</Heading><Text size="sm" muted>Third in the DOM.</Text><Text size="sm" className="dv-only-wide">Only when wide.</Text><Text size="sm" className="dv-only-narrow">Only when narrow.</Text></Card>
+        </div>
+        <Actions stack><LinkButton href="#back" variant="secondary">Back</LinkButton><LinkButton href="#next">Continue</LinkButton></Actions>
       </Section>
 
       <Section title="Icon set">

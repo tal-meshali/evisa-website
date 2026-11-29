@@ -1,36 +1,48 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { WebhookVerificationError, readHeader, type WebhookHeaders } from './gateway';
+import { WebhookVerificationError, readSingleHeader, type WebhookHeaders } from './gateway';
 
 export const STUB_SIGNATURE_HEADER = 'x-evisa-stub-signature';
 export const DEFAULT_TOLERANCE_SECONDS = 300;
 
-function hmacHex(secret: string, timestamp: number, rawBody: string): string {
-  return createHmac('sha256', secret).update(`${timestamp}.${rawBody}`, 'utf8').digest('hex');
+function toBytes(rawBody: string | Uint8Array): Uint8Array {
+  return typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : rawBody;
+}
+
+/** HMAC over the exact bytes received: `"<t>."` followed by the body bytes. */
+function hmac(secret: string, timestamp: number, body: Uint8Array): Buffer {
+  return createHmac('sha256', secret).update(`${timestamp}.`, 'utf8').update(body).digest();
 }
 
 /** Builds the header value `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<rawBody>">`. */
-export function signWebhook(secret: string, rawBody: string, at: Date): string {
+export function signWebhook(secret: string, rawBody: string | Uint8Array, at: Date): string {
   const t = Math.floor(at.getTime() / 1000);
-  return `t=${t},v1=${hmacHex(secret, t, rawBody)}`;
+  return `t=${t},v1=${hmac(secret, t, toBytes(rawBody)).toString('hex')}`;
 }
 
+/** Decodes a body strictly: invalid UTF-8 is refused instead of being replaced. */
 export function bodyToString(rawBody: string | Uint8Array): string {
-  return typeof rawBody === 'string' ? rawBody : new TextDecoder('utf-8').decode(rawBody);
+  if (typeof rawBody === 'string') return rawBody;
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rawBody);
+  } catch {
+    throw new WebhookVerificationError('malformed_payload', 'webhook body is not valid UTF-8');
+  }
 }
 
 /**
- * Checks presence, timestamp window (both directions) and signature, in that order.
- * Returns the signed timestamp in unix seconds. Throws `WebhookVerificationError` otherwise.
+ * Checks presence (exactly one header), timestamp window (both directions) and signature, in that order.
+ * The signature is computed over the raw bytes. Returns the signed timestamp in unix seconds.
  */
 export function verifyWebhookSignature(opts: {
   secret: string;
-  rawBody: string;
+  rawBody: string | Uint8Array;
   headers: WebhookHeaders;
   now: Date;
   toleranceSeconds?: number;
 }): number {
-  const header = readHeader(opts.headers, STUB_SIGNATURE_HEADER);
+  const header = readSingleHeader(opts.headers, STUB_SIGNATURE_HEADER);
   if (!header) throw new WebhookVerificationError('missing_signature', 'webhook has no signature header');
+  if (header === 'multiple') throw new WebhookVerificationError('malformed_signature', 'webhook has more than one signature header');
   const match = /^t=(\d{1,12}),v1=([0-9a-f]{64})$/.exec(header.trim());
   if (!match) throw new WebhookVerificationError('malformed_signature', 'webhook signature header is malformed');
   const timestamp = Number(match[1]);
@@ -39,7 +51,7 @@ export function verifyWebhookSignature(opts: {
   if (Math.abs(nowSeconds - timestamp) > tolerance) {
     throw new WebhookVerificationError('stale_timestamp', 'webhook timestamp is outside the accepted window');
   }
-  const expected = Buffer.from(hmacHex(opts.secret, timestamp, opts.rawBody), 'hex');
+  const expected = hmac(opts.secret, timestamp, toBytes(opts.rawBody));
   const given = Buffer.from(match[2]!, 'hex');
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
     throw new WebhookVerificationError('bad_signature', 'webhook signature does not match');

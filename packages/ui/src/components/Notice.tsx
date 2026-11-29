@@ -1,5 +1,6 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs } from '../props';
 import { Icon, type IconName } from './Icon';
 
 export type NoticeTone = 'neutral' | 'info' | 'warning' | 'success' | 'danger';
@@ -21,7 +22,7 @@ const toneIcon: Record<NoticeTone, IconName> = {
   danger: 'alert',
 };
 
-export interface NoticeProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+export interface NoticeProps extends Omit<Attrs<HTMLAttributes<HTMLDivElement>>, 'title'> {
   tone?: NoticeTone;
   /** Bold first line. */
   title?: ReactNode;
@@ -48,7 +49,7 @@ export function Notice({ tone = 'neutral', title, icon, action, className, child
       <p>{children}</p>
     );
   return (
-    <div className={cx('dv-notice', toneClass[tone], action ? 'dv-notice--wrap' : undefined, className)} {...rest}>
+    <div className={cx('dv-notice', toneClass[tone], action ? 'dv-notice--wrap' : undefined, className)} {...noStyle(rest)}>
       <Icon name={icon ?? toneIcon[tone]} />
       {body}
       {action}

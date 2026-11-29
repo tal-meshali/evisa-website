@@ -24,6 +24,7 @@ body { background: transparent; }
 .g-top h1 { margin: 0 0 4px; font-size: 20px; line-height: 28px; }
 .g-top p { margin: 0; }
 .g-themes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 16px 16px; align-items: start; }
+@media (max-width: 900px) { .g-themes { grid-template-columns: minmax(0, 1fr); padding: 0 0 16px; } .g-pane { padding: 16px; border-radius: 0; } .g-screens { padding: 0 0 32px; } }
 .g-pane { padding: 24px; border-radius: 12px; min-width: 0; }
 .g-pane > .g-label, .g-screens .g-label { margin: 0 0 16px; font: 600 12px/16px system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-muted); }
 .g-section { padding-block: 24px; border-top: 1px solid var(--border); }

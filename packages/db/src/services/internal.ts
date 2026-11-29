@@ -165,7 +165,7 @@ export async function enqueue(ctx: Ctx, topic: OutboxTopic, orderId: string, pay
 // ---- checks ----
 
 export async function latestRun(ctx: Ctx, applicationId: string) {
-  const [run] = await ctx.tx.select().from(checkRuns).where(eq(checkRuns.applicationId, applicationId)).orderBy(desc(checkRuns.createdAt), desc(checkRuns.id)).limit(1);
+  const [run] = await ctx.tx.select().from(checkRuns).where(eq(checkRuns.applicationId, applicationId)).orderBy(desc(checkRuns.seq)).limit(1);
   if (!run) return null;
   const results = await ctx.tx.select().from(checkResults).where(eq(checkResults.runId, run.id));
   return { run, results, failuresWithoutOverride: results.filter((r) => r.result === 'fail' && !r.overrideAt).length };

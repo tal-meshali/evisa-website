@@ -1,5 +1,6 @@
 import type { ReactNode, SVGProps } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs } from '../props';
 
 /** The inline SVGs the design uses: 24 x 24 viewBox, stroke only, colour from currentColor. */
 const paths = {
@@ -94,7 +95,7 @@ const paths = {
 export type IconName = keyof typeof paths;
 export const iconNames = Object.keys(paths) as IconName[];
 
-export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
+export interface IconProps extends Omit<Attrs<SVGProps<SVGSVGElement>>, 'name'> {
   name: IconName;
   /** 'sm' is 16px; default is 20px (badges, steps and tables size their own icons). */
   size?: 'sm' | 'md';
@@ -103,7 +104,7 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
 /** Decorative icon: always aria-hidden. Put the meaning in the text next to it or in an aria-label. */
 export function Icon({ name, size = 'md', className, ...rest }: IconProps) {
   return (
-    <svg className={cx('dv-icon', size === 'sm' && 'dv-icon--sm', className)} viewBox="0 0 24 24" aria-hidden="true" {...rest}>
+    <svg className={cx('dv-icon', size === 'sm' && 'dv-icon--sm', className)} viewBox="0 0 24 24" aria-hidden="true" {...noStyle(rest)}>
       {paths[name]}
     </svg>
   );

@@ -1,9 +1,10 @@
 import type { ElementType, HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs, type LinkExtraProps } from '../props';
 import type { LinkComponent } from './Button';
 import { Icon, type IconName } from './Icon';
 
-export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
+export interface AvatarProps extends Attrs<HTMLAttributes<HTMLSpanElement>> {
   tone?: 'neutral' | 'brand' | 'success';
   size?: 'md' | 'lg';
   icon?: IconName;
@@ -14,7 +15,7 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
 /** Round marker: a person, a step number, the success mark on the confirmation page. */
 export function Avatar({ tone = 'neutral', size = 'md', icon, className, children, ...rest }: AvatarProps) {
   return (
-    <span className={cx('dv-avatar', tone !== 'neutral' && `dv-avatar--${tone}`, size === 'lg' && 'dv-avatar--lg', className)} {...rest}>
+    <span className={cx('dv-avatar', tone !== 'neutral' && `dv-avatar--${tone}`, size === 'lg' && 'dv-avatar--lg', className)} {...noStyle(rest)}>
       {icon ? <Icon name={icon} /> : children}
     </span>
   );
@@ -32,14 +33,16 @@ export interface PersonPickProps {
   /** 'list' is the traveler picker of the apply flow; 'boxed' is the bordered card of the back office. */
   variant?: 'list' | 'boxed';
   linkAs?: LinkComponent;
+  /** Extra props for the linkAs component (next/link: prefetch, replace, scroll). */
+  linkProps?: LinkExtraProps;
   className?: string;
 }
 
 /** A link to one traveler on the order. */
-export function PersonPick({ href, name, meta, current, end, variant = 'list', linkAs, className }: PersonPickProps) {
+export function PersonPick({ href, name, meta, current, end, variant = 'list', linkAs, linkProps, className }: PersonPickProps) {
   const Link: ElementType = linkAs ?? 'a';
   return (
-    <Link className={cx('dv-pick', variant === 'boxed' && 'dv-pick--boxed', className)} href={href} aria-current={current ? 'true' : undefined}>
+    <Link className={cx('dv-pick', variant === 'boxed' && 'dv-pick--boxed', className)} href={href} aria-current={current ? 'true' : undefined} {...noStyle(linkProps)}>
       {variant === 'list' ? <Avatar icon="person" /> : null}
       <span className="dv-pick__body">
         <span className="dv-pick__name">{name}</span>
@@ -78,6 +81,7 @@ export function DocPreview({ title, icon = 'document', status, actions, classNam
 
 export interface FaqProps {
   question: ReactNode;
+  /** The answer: text and inline elements only (it renders inside one <p>). */
   children: ReactNode;
   open?: boolean;
 }

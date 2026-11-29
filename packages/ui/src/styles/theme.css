@@ -27,6 +27,8 @@
   --shadow-sm: 0 1px 2px rgba(30, 42, 32, 0.08);
   --shadow-md: 0 4px 12px rgba(30, 42, 32, 0.1), 0 1px 2px rgba(30, 42, 32, 0.06);
   --shadow-lg: 0 16px 40px rgba(30, 42, 32, 0.16), 0 2px 6px rgba(30, 42, 32, 0.08);
+  /* Not in the design file: keeps native controls light inside a light subtree on a dark device */
+  color-scheme: light;
 }
 [data-theme="dark"] {
   --bg: #0a0c0a;

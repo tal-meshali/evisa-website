@@ -70,7 +70,7 @@ export async function createTestDatabase(opts: { countries?: CountryResolver; ad
     setNow: (d) => { fixed = d; },
     async staffActor(role = 'agent', label) {
       const id = randomUUID();
-      await db.orm.insert(staff).values({ id, email: `${label ?? role}-${id.slice(0, 8)}@staff.test`, displayName: label ?? `Test ${role}`, role });
+      await db.orm.insert(staff).values({ id, email: `${(label ?? role).toLowerCase()}-${id.slice(0, 8)}@staff.test`, displayName: label ?? `Test ${role}`, role });
       return { kind: 'staff', id, role, mfaVerifiedAt: new Date() };
     },
     async drop() {

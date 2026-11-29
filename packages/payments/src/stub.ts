@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  GatewayNotConfiguredError,
   WebhookVerificationError,
   type CreateChargeResult,
   type GatewayDescription,
@@ -17,6 +18,7 @@ import {
   verifyWebhookSignature,
 } from './signature';
 import {
+  isSingleLine,
   parseChargeRequest,
   paymentEventSchema,
   totalMinor,
@@ -59,6 +61,7 @@ export class MemoryChargeStore implements ChargeStore {
  * reliably share module memory. The files hold the payer email and fee lines, nothing else personal.
  */
 export class FileChargeStore implements ChargeStore {
+  private static seq = 0;
   constructor(private readonly dir: string) {}
   private path(providerRef: string) {
     if (!/^[A-Za-z0-9_-]+$/.test(providerRef)) throw new StubChargeError('unknown_charge', 'invalid provider reference');
@@ -74,12 +77,16 @@ export class FileChargeStore implements ChargeStore {
   }
   async put(charge: StoredCharge) {
     await mkdir(this.dir, { recursive: true });
-    await writeFile(this.path(charge.providerRef), JSON.stringify(charge, null, 2), 'utf8');
+    const target = this.path(charge.providerRef);
+    // Write beside the target and rename, so a reader never sees a half-written file.
+    const temp = `${target}.${process.pid}.${(FileChargeStore.seq += 1)}.tmp`;
+    await writeFile(temp, JSON.stringify(charge, null, 2), 'utf8');
+    await rename(temp, target);
   }
 }
 
 export class StubChargeError extends Error {
-  readonly code: 'unknown_charge' | 'already_completed' | 'invalid_outcome';
+  readonly code: 'unknown_charge' | 'already_completed' | 'invalid_outcome' | 'invalid_action_url';
   constructor(code: StubChargeError['code'], message: string) {
     super(message);
     this.name = 'StubChargeError';
@@ -94,8 +101,32 @@ export interface StubGatewayOptions {
   checkoutUrl: string;
   store?: ChargeStore;
   now?: () => Date;
-  /** Accepted clock difference and replay window, in seconds. Default 300. */
+  /** Accepted clock difference, in seconds, either side of the signed timestamp. Default 300. */
   toleranceSeconds?: number;
+  /** The runtime environment name. Default `process.env.NODE_ENV`. The stub runs only in `development` or `test`. */
+  nodeEnv?: string;
+  /**
+   * Explicit override to run the stub anywhere else (a staging demo with fake data). Never on a live site:
+   * anyone who opens the checkout link can mark an order paid without paying. Needs a secret of 32+ characters.
+   */
+  allowOutsideDevelopment?: boolean;
+}
+
+export const STUB_ALLOWED_NODE_ENVS = ['development', 'test'] as const;
+
+/** Fail closed: the stub is allowed only when the environment is exactly `development` or `test`, or on explicit override. */
+export function assertStubAllowed(nodeEnv: string | undefined, allowOutsideDevelopment: boolean | undefined, secretLength: number): void {
+  if ((STUB_ALLOWED_NODE_ENVS as readonly string[]).includes(nodeEnv ?? '')) return;
+  if (!allowOutsideDevelopment) {
+    throw new GatewayNotConfiguredError(
+      'stub',
+      `The stub payment gateway is refused: NODE_ENV is ${nodeEnv === undefined ? 'not set' : `"${nodeEnv}"`}, and the stub runs only when it is exactly "development" or "test". ` +
+        'It marks orders paid without taking money. For a staging demo with fake data set PAYMENT_STUB_ALLOW_IN_PRODUCTION=1.',
+    );
+  }
+  if (secretLength < 32) {
+    throw new GatewayNotConfiguredError('stub', 'Running the stub outside development needs a webhook secret of 32 or more characters.');
+  }
 }
 
 /** What `completeStubCharge` hands back: POST `rawBody` with `headers` to `url`, then send the browser to `redirectTo`. */
@@ -119,7 +150,14 @@ function toEventLines(lines: readonly ChargeLine[]): EventLine[] {
 
 /**
  * A fake ILS redirect gateway for development and tests. No money moves and no card is ever asked for.
- * Deterministic: the same request gives the same `providerRef` while that charge is pending.
+ * Deterministic: the same request gives the same `providerRef` while that charge is pending, so the
+ * reference is predictable. That is fine for a stub and wrong for anything real.
+ *
+ * The instance keeps no state of its own. Everything lives in the `ChargeStore`, so two instances that
+ * share a store (as separate Next.js route handlers do) behave as one.
+ *
+ * Known limit: `completeStubCharge` reads the charge and then writes it. Two different outcomes sent at
+ * the same instant can both pass. Acceptable for a stub; a real gateway decides this on its side.
  */
 export class StubGateway implements PaymentGateway {
   private readonly secret: string;
@@ -127,13 +165,16 @@ export class StubGateway implements PaymentGateway {
   private readonly store: ChargeStore;
   private readonly now: () => Date;
   private readonly tolerance: number;
-  /** event id -> unix seconds after which the entry can be forgotten */
-  private readonly seenEvents = new Map<string, number>();
 
   constructor(options: StubGatewayOptions) {
     if (!options.webhookSecret || options.webhookSecret.length < 8) {
       throw new Error('StubGateway needs a webhookSecret of at least 8 characters');
     }
+    assertStubAllowed(
+      'nodeEnv' in options ? options.nodeEnv : process.env.NODE_ENV,
+      options.allowOutsideDevelopment,
+      options.webhookSecret.length,
+    );
     this.secret = options.webhookSecret;
     this.checkoutUrl = options.checkoutUrl;
     this.store = options.store ?? new MemoryChargeStore();
@@ -191,7 +232,7 @@ export class StubGateway implements PaymentGateway {
   /**
    * Finishes a pending stub charge and builds the signed webhook for the app to POST to its own webhook
    * route. Makes no network call itself. Calling again with the same outcome returns a fresh signature for
-   * the same event id (the receiver's replay guard and the service layer's idempotency then apply).
+   * the same event id, like a gateway retrying a delivery; the service layer's idempotency then applies.
    */
   async completeStubCharge(providerRef: string, outcome: StubOutcome): Promise<StubWebhookDelivery> {
     if (!STUB_OUTCOMES.includes(outcome)) throw new StubChargeError('invalid_outcome', `unknown outcome ${String(outcome)}`);
@@ -229,7 +270,10 @@ export class StubGateway implements PaymentGateway {
     };
   }
 
-  /** Signs any event with the stub secret (for tests and for a hand-recorded refund in development). */
+  /**
+   * Signs any event with the stub secret. For tests, and for a hand-recorded `refund.recorded` in
+   * development. `verifyWebhook` still checks the event against the stored charge.
+   */
   signEvent(event: PaymentEvent): { rawBody: string; headers: Record<string, string> } {
     const rawBody = JSON.stringify(paymentEventSchema.parse(event));
     return {
@@ -238,10 +282,14 @@ export class StubGateway implements PaymentGateway {
     };
   }
 
+  /**
+   * Signature and timestamp window first, then the payload schema, then the event is checked against the
+   * stored charge: unknown reference, another order number or different lines are refused. No duplicate
+   * detection happens here (see `PaymentGateway.verifyWebhook`).
+   */
   async verifyWebhook(rawBody: string | Uint8Array, headers: WebhookHeaders): Promise<PaymentEvent> {
+    verifyWebhookSignature({ secret: this.secret, rawBody, headers, now: this.now(), toleranceSeconds: this.tolerance });
     const body = bodyToString(rawBody);
-    const now = this.now();
-    verifyWebhookSignature({ secret: this.secret, rawBody: body, headers, now, toleranceSeconds: this.tolerance });
 
     let json: unknown;
     try {
@@ -254,20 +302,32 @@ export class StubGateway implements PaymentGateway {
       const where = parsed.error.issues.map((i) => i.path.join('.') || '(root)').join(', ');
       throw new WebhookVerificationError('malformed_payload', `webhook payload is not a valid payment event (at ${where})`);
     }
+    const event = parsed.data;
 
-    const nowSeconds = Math.floor(now.getTime() / 1000);
-    for (const [id, forgetAt] of this.seenEvents) if (forgetAt < nowSeconds) this.seenEvents.delete(id);
-    if (this.seenEvents.has(parsed.data.id)) {
-      throw new WebhookVerificationError('replayed', `webhook event ${parsed.data.id} was already received`);
+    const charge = /^[A-Za-z0-9_-]+$/.test(event.providerRef) ? await this.store.get(event.providerRef) : undefined;
+    if (!charge) throw new WebhookVerificationError('unknown_charge', 'webhook names a charge this gateway did not create');
+    if (charge.request.orderPublicNo !== event.orderPublicNo) {
+      throw new WebhookVerificationError('charge_mismatch', 'webhook order number differs from the charge');
     }
-    // Keep for twice the window: a signature is accepted up to one window either side of its timestamp.
-    this.seenEvents.set(parsed.data.id, nowSeconds + this.tolerance * 2);
-    return parsed.data;
+    const canonical = (lines: readonly EventLine[]) =>
+      lines.map((l) => `${l.travelerRef}|${l.kind}|${l.amountMinor}`).sort().join(',');
+    if (event.type === 'refund.recorded') {
+      const charged = new Map(charge.request.lines.map((l) => [`${l.travelerRef}|${l.kind}`, l.amountMinor]));
+      for (const line of event.lines) {
+        const paid = charged.get(`${line.travelerRef}|${line.kind}`);
+        if (paid === undefined || line.amountMinor > paid) {
+          throw new WebhookVerificationError('charge_mismatch', 'refund line is not on the charge or is more than was charged');
+        }
+      }
+    } else if (canonical(event.lines) !== canonical(toEventLines(charge.request.lines))) {
+      throw new WebhookVerificationError('charge_mismatch', 'webhook lines differ from the charge');
+    }
+    return event;
   }
 }
 
 export interface StubCheckoutPageOptions {
-  /** Where the three buttons POST `ref` and `outcome` (pay | decline | cancel). An app route. */
+  /** Where the three buttons POST `ref` and `outcome` (pay | decline | cancel). An app route: a path starting with `/`, or an http(s) URL. */
   actionUrl: string;
   /** Hidden fields to add to the form, for example a CSRF token. */
   hiddenFields?: Record<string, string>;
@@ -294,6 +354,9 @@ function feeSectionHtml(title: string, lines: readonly ChargeLine[], travelerNo:
  * The two fees are shown as two sections. Mount it on the route given as `checkoutUrl`.
  */
 export function renderStubCheckoutPage(charge: StoredCharge, options: StubCheckoutPageOptions): string {
+  if (!/^(\/(?!\/)|https?:\/\/)/i.test(options.actionUrl) || !isSingleLine(options.actionUrl)) {
+    throw new StubChargeError('invalid_action_url', 'actionUrl must be a path starting with "/" or an http(s) URL');
+  }
   const { request } = charge;
   const travelerNo = new Map<string, number>();
   for (const line of request.lines) if (!travelerNo.has(line.travelerRef)) travelerNo.set(line.travelerRef, travelerNo.size + 1);

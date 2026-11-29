@@ -123,3 +123,40 @@
 .dv-facts__item { flex: 1 1 140px; display: flex; flex-direction: column; gap: var(--space-1); }
 .dv-facts dt { font-size: 14px; line-height: 20px; color: var(--ink-muted); }
 .dv-facts dd { margin: 0; font-weight: 500; }
+
+/* ---------- Part 6: requested by the traveler site (docs/squads/traveler-frontend/DESIGN.md, 7.1) ---------- */
+/* 29. Help and legal text */
+.dv-prose { max-width: var(--container-form); }
+.dv-prose > * { margin-block: 0; }
+.dv-prose > * + * { margin-block-start: var(--space-4); }
+.dv-prose > h2, .dv-prose > h3 { margin-block-start: var(--space-8); }
+.dv-prose ul, .dv-prose ol { padding-inline-start: var(--space-5); }
+.dv-prose li + li { margin-block-start: var(--space-2); }
+.dv-prose a { text-decoration: underline; }
+/* 30. Date control: day, month, year on the control row of a field */
+.dv-dateparts { display: flex; gap: var(--space-2); min-width: 0; }
+.dv-dateparts > * { min-width: 0; }
+.dv-dateparts > :nth-child(1) { flex: 0 0 4.5em; }
+.dv-dateparts > :nth-child(2) { flex: 1 1 0; }
+.dv-dateparts > :nth-child(3) { flex: 0 0 6em; }
+.dv-fields > .dv-field > .dv-dateparts, .dv-fields > .dv-field > .dv-field__controls { grid-row: 3; }
+/* 31. Country page: top block, aside, rest, in that DOM order. Wide: the aside is column 2 across both rows. */
+.dv-country { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-8); align-items: start; }
+.dv-country > :nth-child(1) { grid-column: 1; grid-row: 1; }
+.dv-country > :nth-child(2) { grid-column: 2; grid-row: 1 / span 2; }
+.dv-country > :nth-child(3) { grid-column: 1; grid-row: 2; }
+/* 34. Sticky aside */
+.dv-sticky { position: sticky; inset-block-start: var(--space-6); }
+/* 32. Show a block at one width only */
+.dv-only-narrow { display: none !important; }
+@container (max-width: 700px) {
+  .dv-only-wide { display: none !important; }
+  .dv-only-narrow { display: revert !important; }
+  .dv-country { grid-template-columns: minmax(0, 1fr); }
+  .dv-country > :nth-child(n) { grid-column: 1; grid-row: auto; }
+  .dv-sticky { position: static; }
+  /* 33. Back / Continue stacked, primary on top */
+  .dv-actions--stack { flex-direction: column-reverse; }
+  .dv-actions--stack > * { width: 100%; }
+  .dv-actions--stack > :empty { display: none; }
+}

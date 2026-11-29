@@ -1,6 +1,17 @@
 import type { z } from 'zod';
-import { PassportDataInEmailError, findPassportData, type PassportDataFinding } from './guard';
-import { emailBrandSchema, emailSchemas, type EmailBrand, type EmailKind, type EmailPayload, type RenderedEmail } from './types';
+import {
+  DATE_VALUE_SHAPE,
+  DOB_LABEL_SHAPE,
+  EmailContentNotAllowedError,
+  PassportDataInEmailError,
+  findPassportData,
+  isEmailSafeGovernmentReference,
+  linkProblem,
+  normaliseForScan,
+  parseAllowedOrigin,
+  type PassportDataFinding,
+} from './guard';
+import { emailBrandSchema, emailSchemas, type EmailBrand, type EmailContext, type EmailKind, type EmailPayload, type RenderedEmail } from './types';
 
 type Parsed<K extends EmailKind> = z.output<(typeof emailSchemas)[K]>;
 
@@ -42,7 +53,8 @@ export function formatMinor(amountMinor: number, currency: string): string {
   const abs = Math.abs(amountMinor).toString().padStart(digits + 1, '0');
   const whole = (digits ? abs.slice(0, -digits) : abs).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const body = `${whole}${digits ? `.${abs.slice(-digits)}` : ''}`;
-  return currency === 'ILS' ? `₪${body}` : `${currency} ${body}`;
+  const text = currency === 'ILS' ? `₪${body}` : `${currency} ${body}`;
+  return amountMinor < 0 ? `-${text}` : text;
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -125,7 +137,7 @@ const builders: { [K in EmailKind]: (p: Parsed<K>, brand: EmailBrand) => EmailDo
     ];
     if (refs.length) {
       blocks.push({ type: 'p', text: `${plural(refs.length, 'Government reference', 'Government references')}:` });
-      blocks.push({ type: 'list', items: refs });
+      blocks.push({ type: 'list', items: refs.map((r) => r.reference) });
     }
     blocks.push(
       { type: 'p', text: 'The government now reviews the application and makes the decision. We cannot speed it up or influence it. We will email you as soon as a decision is ready.' },
@@ -174,14 +186,49 @@ const builders: { [K in EmailKind]: (p: Parsed<K>, brand: EmailBrand) => EmailDo
   },
 };
 
-/** Free-text payload fields that are scanned at render time. URLs, codes and government references are not. */
-function scanFreeText(kind: EmailKind, payload: Record<string, unknown>): PassportDataFinding[] {
-  const findings: PassportDataFinding[] = [];
-  if (typeof payload.destinationName === 'string') findings.push(...findPassportData(payload.destinationName, `${kind}.destinationName`));
-  if (Array.isArray(payload.items)) {
-    payload.items.forEach((item: { fieldLabel: string }, i) => findings.push(...findPassportData(item.fieldLabel, `${kind}.items[${i}].fieldLabel`)));
+const LINK_FIELDS = ['orderUrl', 'fixUrl', 'signInUrl', 'resumeUrl'] as const;
+
+/**
+ * Closes the channels through which text could reach an email. Destination names and field labels must be
+ * on the caller's allow-lists, links must be on an allowed origin, and government references must be safe.
+ * Errors name the field and never echo the value.
+ */
+function checkContent(kind: EmailKind, payload: Record<string, unknown>, context: EmailContext): void {
+  const origins = context.allowedOrigins.map(parseAllowedOrigin);
+  for (const field of LINK_FIELDS) {
+    const value = payload[field];
+    if (typeof value !== 'string') continue;
+    const problem = linkProblem(value, origins);
+    if (problem) throw new EmailContentNotAllowedError(`${kind}.${field}`, problem);
   }
-  return findings;
+
+  const findings: PassportDataFinding[] = [];
+  if (typeof payload.destinationName === 'string') {
+    if (!context.destinationNames.includes(payload.destinationName)) {
+      throw new EmailContentNotAllowedError(`${kind}.destinationName`, 'not one of context.destinationNames');
+    }
+    findings.push(...findPassportData(payload.destinationName, `${kind}.destinationName`));
+  }
+  if (Array.isArray(payload.items)) {
+    const labels = context.fieldLabels ?? [];
+    if (labels.length === 0) throw new EmailContentNotAllowedError(`${kind}.items`, 'context.fieldLabels is required for this email');
+    (payload.items as { fieldLabel: string }[]).forEach((item, i) => {
+      const where = `${kind}.items[${i}].fieldLabel`;
+      if (!labels.includes(item.fieldLabel)) throw new EmailContentNotAllowedError(where, 'not one of context.fieldLabels');
+      findings.push(...findPassportData(item.fieldLabel, where));
+    });
+  }
+  if (Array.isArray(payload.governmentReferences)) {
+    (payload.governmentReferences as { reference: string }[]).forEach((item, i) => {
+      const where = `${kind}.governmentReferences[${i}]`;
+      const found = findPassportData(item.reference, where);
+      if (found.length) findings.push(...found);
+      else if (DATE_VALUE_SHAPE.test(item.reference) || DATE_VALUE_SHAPE.test(normaliseForScan(item.reference)) || DOB_LABEL_SHAPE.test(item.reference)) {
+        findings.push({ kind: 'date_of_birth', where });
+      } else if (!isEmailSafeGovernmentReference(item.reference)) findings.push({ kind: 'passport_number', where });
+    });
+  }
+  if (findings.length) throw new PassportDataInEmailError(findings);
 }
 
 const S = {
@@ -259,24 +306,46 @@ function footerLines(brand: EmailBrand): string[] {
   ];
 }
 
+function checkContext(context: EmailContext): void {
+  const lists = context && typeof context === 'object' ? context : ({} as Partial<EmailContext>);
+  if (!Array.isArray(lists.allowedOrigins) || lists.allowedOrigins.length === 0 || !Array.isArray(lists.destinationNames)) {
+    throw new Error('renderEmail needs the context parameter: { allowedOrigins: [...], destinationNames: [...], fieldLabels?: [...] }');
+  }
+}
+
 /**
- * Renders one transactional email. Validates the payload with a strict schema (unknown keys are refused)
- * and refuses free-text fields that look like passport data. Throws on either.
+ * Renders one transactional email.
+ *
+ * - The payload is validated with a strict schema (unknown keys are refused).
+ * - `context` is required. Links must be https on one of `allowedOrigins`; `destinationName` must be one of
+ *   `destinationNames`; every `fieldLabel` must be one of `fieldLabels`. Nothing is free text.
+ * - Government references and the finished body are scanned for passport-number, MRZ and date-of-birth shapes.
+ *
+ * Throws `Error` (invalid payload), `EmailContentNotAllowedError` or `PassportDataInEmailError`. No error
+ * message contains a payload value.
  */
-export function renderEmail<K extends EmailKind>(kind: K, payload: EmailPayload<K>, brand: EmailBrand): RenderedEmail {
+export function renderEmail<K extends EmailKind>(kind: K, payload: EmailPayload<K>, brand: EmailBrand, context: EmailContext): RenderedEmail {
   const schema = emailSchemas[kind];
   if (!schema) throw new Error(`Unknown email kind "${String(kind)}"`);
   const parsedBrand = emailBrandSchema.safeParse(brand);
-  if (!parsedBrand.success) throw new Error('renderEmail needs the brand parameter (name, legalName, companyNumber, address, supportEmail)');
+  if (!parsedBrand.success) {
+    throw new Error('renderEmail needs the brand parameter (name, legalName, companyNumber, address, supportEmail), each one line of text');
+  }
+  brand = parsedBrand.data;
+  checkContext(context);
   const parsed = schema.safeParse(payload);
   if (!parsed.success) {
     // Paths and messages only: never echo payload values into an error.
     throw new Error(`Invalid ${kind} email payload: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.code}`).join('; ')}`);
   }
-  const findings = scanFreeText(kind, parsed.data as Record<string, unknown>);
-  if (findings.length) throw new PassportDataInEmailError(findings);
+  checkContent(kind, parsed.data as Record<string, unknown>, context);
 
   const doc = (builders[kind] as (p: unknown, b: EmailBrand) => EmailDoc)(parsed.data, brand);
+  // Last line of defence: scan the finished body. Links and the sign-in code are left out (a random token
+  // can look like anything; links were checked above). The footer is left out too: a company number is digits.
+  const bodyText = [doc.subject, doc.heading, ...doc.blocks.filter((b) => b.type !== 'link' && b.type !== 'code').map(blockText)].join('\n');
+  const leaked = findPassportData(bodyText, `${kind} body`);
+  if (leaked.length) throw new PassportDataInEmailError(leaked);
   const footer = footerLines(brand);
 
   const html = `<!doctype html>
