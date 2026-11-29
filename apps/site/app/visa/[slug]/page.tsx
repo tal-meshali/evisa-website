@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 function days(n: number): string {
-  return n % 30 === 0 && n >= 60 ? `${n / 30} months` : `${n} days`;
+  return n % 30 === 0 && n >= 60 ? plural('time.months', n / 30) : plural('time.days', n);
 }
 
 export default async function CountryPage({ params, searchParams }: Props) {
@@ -141,7 +141,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
   if (timing.passportValidDays > 0 && !illustrative.has('passportValidDays')) {
     needs.push(t(timing.passportValidFrom === 'arrival' ? 'country.need.passport.arrival' : 'country.need.passport.exit', { period: days(timing.passportValidDays), country }));
   }
-  if (photo) needs.push(t('country.need.photo', { background: photo.photo?.background ?? 'white' }));
+  if (photo) needs.push(photo.photo?.background ? t('country.need.photo', { background: photo.photo.background }) : t('country.need.photo.plain'));
   if (passportPage) needs.push(t(passportPage.sentToGovernment ? 'country.need.passportPage.gov' : 'country.need.passportPage.checkOnly'));
   needs.push(t('country.need.answers'));
 
@@ -180,7 +180,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
               </Suspense>
             ) : (
               <Notice tone="neutral" title={t('country.draft.title')}>
-                <Rich k="country.draft.body" params={{ country, adjective }} tags={{ official: official ?? '' }} />
+                <Rich k="country.draft.body" params={{ country, adjective }} tags={official ? { official } : {}} />
               </Notice>
             )}
           </Card>
@@ -215,7 +215,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
               {t('country.faq.title')}
             </Heading>
             <Faq question={t('faq.official.q')} open>
-              <Rich k="faq.official.a" params={{ brand, adjective, product: product.name.en }} tags={{ official: official ?? '' }} />
+              <Rich k="faq.official.a" params={{ brand, adjective, product: product.name.en }} tags={official ? { official } : {}} />
             </Faq>
             {faqs.map((f) => (
               <Faq key={f.q.en} question={f.q.en}>

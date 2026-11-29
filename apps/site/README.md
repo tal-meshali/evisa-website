@@ -28,8 +28,8 @@ code arrives as a file in `.data/outbox/*.eml` (file mailer, development only).
 
 | Variable | Meaning |
 |---|---|
-| `SITE_URL` | Public origin, e.g. `http://localhost:3000`. POST handlers refuse any other `Origin`; emails may link only here |
-| `DATABASE_URL` | Application role (member of `evisa_app`); used by the service layer and by better-auth (schema `site_auth`) |
+| `SITE_URL` | Public origin, e.g. `http://localhost:3000`. POST handlers refuse any other `Origin`; emails may link only here. Production refuses to start unless it is https |
+| `DATABASE_URL` | Application role (member of `evisa_app`); used by the service layer and by better-auth (schema `site_auth`). Production refuses to start without it, or when it is a superuser or the tables' owner (`instrumentation.ts`) |
 | `ANSWERS_MASTER_KEY`, `PASSPORT_HMAC_KEY`, `FILE_LINK_SIGNING_KEY`, `FILE_STORE_DIR` | Same values as the back office (see `packages/db/README.md`) |
 | `SITE_AUTH_SECRET` | better-auth secret; required in production |
 | `PAYMENT_GATEWAY`, `PAYMENT_WEBHOOK_SECRET`, `PAYMENT_STUB_STORE_DIR`, `PAYMENT_STUB_CHECKOUT_URL` | `@evisa/payments`; only `stub` exists |
@@ -37,13 +37,15 @@ code arrives as a file in `.data/outbox/*.eml` (file mailer, development only).
 | `MAIL_TRANSPORT`, `MAIL_OUTBOX_DIR`, `MAIL_FROM` | `@evisa/emails` dev transports (development/test only) |
 | `FX_RATES_JSON` | `[{"from":"USD","to":"ILS","rate":"3.70","source":"…","asOf":"YYYY-MM-DD"}]`. Outside production, missing currencies use rates labelled "FAKE development rate". Production has no fallback |
 | `JOBS_SECRET` | Enables `POST /api/jobs/outbox` (Bearer) for a scheduler that sends the order emails |
-| `RATE_LIMIT_EMAIL`, `RATE_LIMIT_IP` | Raise the code-email limits outside production (tests) |
+| `TRUSTED_PROXY_HOPS` | Number of proxies in front of the site that append to `X-Forwarded-For` (default 0: no client address is believed and the per-IP limit is off). Set it in production |
+| `RATE_LIMIT_EMAIL`, `RATE_LIMIT_IP`, `RATE_LIMIT_GLOBAL`, `RATE_LIMIT_CODE_FAILURES` | Change the limits outside production (tests): 5 code emails per address and 10 per IP per hour, 300 per process per hour, 10 failed codes per address per 24 hours |
 
 ## Structure
 
 ```
 app/                       routes (DESIGN 1.2); every POST handler checks Origin and the session
-  apply/new                step one before an order exists (form action = src/actions/start.ts)
+  apply/new                step one before an order exists (form action = src/actions/start.ts); no database
+                           write before the code: the order is created in sign-in/verify (DESIGN 11.1)
   apply/[orderId]/…        trip, travelers, documents, review, pay (POST), pay/return, confirmation
   api/payments/webhook     gateway event -> markPaidFromPaymentEvent (400 / 200 / 500, see below)
   stub-gateway/…           the payments package's fake page; 404 unless stub + not live + NODE_ENV dev/test

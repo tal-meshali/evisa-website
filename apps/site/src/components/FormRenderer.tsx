@@ -63,6 +63,8 @@ export interface FormRendererProps {
   supportEmail: string;
   /** Rendered inside the first section's grid, before its fields (the read-only rows of the Trip step). */
   lead?: ReactNode;
+  /** Hints with markup (links) that replace a field's plain config hint, by field key. */
+  richHints?: Record<string, ReactNode>;
 }
 
 const EMAIL_FIXES: Record<string, string> = { 'gmial.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmai.com': 'gmail.com', 'hotmial.com': 'hotmail.com', 'yaho.com': 'yahoo.com', 'walla.co': 'walla.co.il' };
@@ -388,7 +390,8 @@ export function FormRenderer(props: FormRendererProps) {
     const conflict = field.key in conflicts ? conflicts[field.key]! : undefined;
     const note = error ? null : (notes[field.key] ?? extra(field));
     const extraError = !error && note?.tone === 'error';
-    const hint = loc(field.hint);
+    const richHint = props.richHints?.[field.key];
+    const hint: ReactNode = richHint ?? loc(field.hint);
     const label = field.required ? fieldLabel(field) : t('form.optional', { label: fieldLabel(field) });
     const describedBy = [hint ? `${id}-hint` : null, error || note || conflict !== undefined ? `${id}-msg` : null].filter(Boolean).join(' ') || undefined;
     const invalid = !!error || extraError;

@@ -2,7 +2,9 @@
  * My trips with the seeded orders (packages/db seed, fake data): the fix flow for an info request, the
  * decision download through an owner-only POST, and the payment routes' guards.
  */
+import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import pg from 'pg';
 import { expectAccessible, signIn } from './helpers';
 
 // Seed order: traveler3 has a Morocco order whose first traveler needs_info (given names);
@@ -24,7 +26,22 @@ for (const width of [390, 1440]) {
     const file = await download;
     const path = await file.path();
     const { readFileSync } = await import('node:fs');
-    expect(readFileSync(path!, 'utf8').startsWith('%PDF')).toBe(true);
+    const bytes = readFileSync(path!);
+    expect(bytes.subarray(0, 4).toString('latin1')).toBe('%PDF');
+    // DESIGN 8.11: the file is exactly the government's document as stored (review S12).
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const client = new pg.Client({ connectionString: process.env.E2E_DATABASE_URL });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ sha256: string }>(
+        `SELECT d.sha256 FROM decisions x JOIN documents d ON d.id = x.document_id JOIN orders o ON o.id = d.order_id
+           JOIN users u ON u.id = o.user_id WHERE u.email = $1`,
+        [APPROVED],
+      );
+      expect(rows.map((r) => r.sha256.toLowerCase())).toContain(sha256);
+    } finally {
+      await client.end();
+    }
   });
 }
 

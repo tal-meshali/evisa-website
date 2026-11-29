@@ -91,8 +91,11 @@ async function main() {
       PAYMENT_GATEWAY: 'stub',
       PAYMENT_STUB_STORE_DIR: dirs.stub,
       PAYMENT_STUB_CHECKOUT_URL: `${BASE}/stub-gateway/checkout`,
-      RATE_LIMIT_IP: '200',
-      RATE_LIMIT_EMAIL: '50',
+      // The production defaults for addresses and failed codes; a per-IP limit the browser tests stay under.
+      // One trusted proxy hop lets the security tests choose their client address (review S1, S12).
+      RATE_LIMIT_IP: '20',
+      RATE_LIMIT_EMAIL: '5',
+      TRUSTED_PROXY_HOPS: '1',
     };
     server = spawn(join(siteDir, 'node_modules/.bin/next'), ['dev', '--webpack', '-p', String(PORT)], { cwd: siteDir, env: serverEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     server.stdout?.on('data', (d: Buffer) => process.env.E2E_SERVER_LOG && process.stdout.write(d));
@@ -107,7 +110,7 @@ async function main() {
     // 4. Playwright.
     code = await run(join(siteDir, 'node_modules/.bin/playwright'), ['test', '--trace', 'off', ...process.argv.slice(2)], {
       cwd: siteDir,
-      env: { ...process.env, E2E_BASE_URL: BASE, E2E_OUTBOX_DIR: dirs.outbox, E2E_COUNTRIES: fixtureFile },
+      env: { ...process.env, E2E_BASE_URL: BASE, E2E_OUTBOX_DIR: dirs.outbox, E2E_COUNTRIES: fixtureFile, E2E_DATABASE_URL: t.ownerConnectionString },
     });
   } finally {
     if (server?.pid) {

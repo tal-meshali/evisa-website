@@ -29,7 +29,7 @@ export function Footer() {
     <SiteFooter
       brand={brand.name}
       tagline={t('footer.tagline')}
-      notGovernmentNotice={`${t('footer.private', { brand: brand.name })} ${notGovernmentLine(brand.name)}`}
+      notGovernmentNotice={notGovernmentLine(brand.name)}
       company={{ legalName: brand.legalName, registrationNumber: brand.companyNumber, address: brand.address }}
       navLabel={t('footer.nav.label')}
       linkAs={Link}

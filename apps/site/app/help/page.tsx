@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { POLICY } from '@evisa/core';
 import { Heading, Main, Narrow } from '@evisa/ui';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
-import { t } from '@/messages';
+import { t, workDays } from '@/messages';
 
 const { brand, workWeek } = POLICY;
 export const metadata: Metadata = { title: t('meta.help', { brand: brand.name }) };
@@ -23,7 +23,7 @@ export default function HelpPage() {
       <Narrow className="dv-prose dv-stack dv-gap-4">
         <Heading level={1}>{t('help.title')}</Heading>
         <Heading level={2}>{t('help.contact.title')}</Heading>
-        <p>{mail(t('help.contact.body', { supportEmail: brand.supportEmail, start: String(workWeek.startHour).padStart(2, '0'), end: workWeek.cutoffHour }))}</p>
+        <p>{mail(t('help.contact.body', { supportEmail: brand.supportEmail, start: String(workWeek.startHour).padStart(2, '0'), end: workWeek.cutoffHour, days: workDays(workWeek.days) }))}</p>
         <Heading level={2}>{t('help.private.title')}</Heading>
         <p>{t('help.private.body', { brand: brand.name })}</p>
         <Heading level={2}>{t('help.q.title')}</Heading>

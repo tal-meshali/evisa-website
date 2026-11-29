@@ -10,6 +10,7 @@ import { LEGAL_LINKS, Rich } from '@/components/Rich';
 import { SubmitButton } from '@/components/SubmitButton';
 import { displayValue } from '@/lib/display';
 import { gateway } from '@/lib/gateway';
+import { officialUrl } from '@/lib/data';
 import { applyContext, orderDocuments } from '@/lib/order';
 import { requirement } from '@/lib/requirements';
 import { groupFields, RESERVED_KEYS } from '@/lib/sections';
@@ -37,6 +38,10 @@ export default async function ReviewPage({ params, searchParams }: Props) {
   const describe = gw?.describe();
   const total = fees ? formatMoney(fees.total.amountMinor, 'ILS') : '';
   const early = window?.kind === 'too_early' ? window : null;
+  const late = window?.kind === 'too_late' ? window : null;
+  const notServed = window?.kind === 'not_served';
+  const official = officialUrl(config);
+  const officialTags: Record<string, string> = official ? { official } : {};
   const canPay = !!fees && !!gw && ctx.countryLive && window?.kind === 'needed';
 
   const rows = (fields: readonly PublicField[], answers: Record<string, unknown>, tripAnswers: Record<string, unknown>): DefinitionItem[] =>
@@ -130,7 +135,15 @@ export default async function ReviewPage({ params, searchParams }: Props) {
         );
       })}
 
-      {early ? (
+      {late ? (
+        <Notice tone="danger" role="alert" title={t('review.late.title', { arrival: order.arrivalDate ? formatDate(order.arrivalDate) : '' })}>
+          <Rich k="review.late.body" params={{ applyBy: formatDate(late.applyBy), adjective }} tags={officialTags} />
+        </Notice>
+      ) : notServed ? (
+        <Notice tone="danger" role="alert" title={t('check.notServed.title')}>
+          <Rich k="check.notServed.body" params={{ adjective }} tags={officialTags} />
+        </Notice>
+      ) : early ? (
         <Notice tone="info" title={t('review.early.title', { opensOn: formatDate(early.opensOn) })}>
           {t('review.early.body', { adjective, opensOn: formatDate(early.opensOn) })}
         </Notice>

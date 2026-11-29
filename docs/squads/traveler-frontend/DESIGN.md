@@ -142,6 +142,8 @@ Consequences the coder must keep:
 - Sessions last 30 days on a device; "Sign out" is in the apply aside and on My trips. That is the
   shared-computer control.
 - Rate limits: code emails 5 per address per hour and 10 per IP per hour; `/apply/start` shares them.
+  Changed after review (section 11): the IP is read only behind trusted proxies, a per-process ceiling
+  bounds a spray, and 10 failed codes per address in 24 hours stop codes for that address.
 
 ### 1.5 Service-layer and package calls
 
@@ -374,6 +376,9 @@ and absent from the sitemap.
 Unknown or Draft country, or a coming-soon one: redirect to the country page with `?start=unavailable`.
 Nothing is saved while the traveler types here, and the save line says so (`save.notYet`). The page needs
 no JavaScript; with it, fields validate on blur as in 4.5.
+
+> **Changed after review (B1, section 11.1).** No `ensureUser`, no `createDraftOrder` and no answers in the
+> database before the code is verified. The steps below are kept for history; what the site does now is in 11.1.
 
 Continue posts the whole form to `/apply/start`. Steps: Origin check; rate limit; validate email, dates and
 required trip fields with the country's validator (failure: re-render `/apply/new` with the values, the
@@ -2228,3 +2233,65 @@ config change unless noted.
 | 12 | Marketing emails opt-in at step one? | None. The email is used for the order only, and the hint says "No marketing" | Adding it later needs a separate unticked checkbox and the lawyer's wording |
 | 13 | Working-hours wording on Help and in the filing promise (Sunday to Thursday, 09:00 to 17:00 Israel time)? | Taken from `POLICY.workWeek` | Policy change only |
 | 14 | Is "Discovery Visas" allowed to appear as the sender and page title while it is a placeholder? | Yes, from `POLICY.brand`; nothing is indexed until a country is Live | Decision 7 replaces it everywhere at once |
+
+
+## 11. Changes after review (`docs/reviews/site.md`)
+
+### 11.1 B1: the order is created only after the code is verified
+
+Choice: the reviewer's "better still" option, recorded as Q1 for Tal in ASSUMPTIONS.md. Before the code, the
+site writes nothing to its database for the typed address: no `users` row, no order, no answers. The only
+write is better-auth's hashed code row in `site_auth.verification`, and that happens after the rate limit.
+
+Flow without a session (`src/actions/start.ts`, `src/lib/pendingStart.ts`, `app/sign-in/verify/route.ts`):
+
+1. Origin check (Next's Server Action check), country live, validation with the country's rules, requirement
+   not `too_late` / `not_served`. A refusal answers with the values in the POST response, as before.
+2. `sendSignInCode`: the rate limits first (address, client IP, process ceiling, failed codes); refused:
+   `country.start.limit`, nothing written. Then the code is created and mailed.
+3. The trip-level answers (`tripOnly`: only keys of the Trip step's fields, never a traveler-level key) plus
+   country, product and traveler count go into a sealed cookie `dv_site_pending_start`: AES-256-GCM, key
+   derived from the auth secret, HttpOnly, SameSite=Lax, `Path=/sign-in`, 15 minutes. A sealed value over
+   3 500 characters is refused (`country.start.tooLong`) rather than truncated. The browser cannot read or
+   change it; a changed, foreign or expired value is ignored.
+4. 303 to `/sign-in/code?next=/apply/new?country=…&product=…&n=…`.
+5. `/sign-in/verify`: after the code is accepted, and only when `next` is that `/apply/new?…` path and the
+   sealed start belongs to the address just verified, `createStartedOrder` runs (`ensureUser`,
+   `createDraftOrder`, `saveTripAnswers`) and answers 303 to `/apply/[orderId]/travelers`. The cookie is
+   cleared on every successful verify. If the order cannot be created, the traveler lands on `/apply/new`
+   signed in with `trip.start.failed`; if the cookie expired, on `/apply/new` signed in (answers retyped).
+
+With a session the order is created at once, as before. Unverified drafts can therefore never appear in
+anyone's My trips. Cost: trip answers wait in a cookie for up to 15 minutes, and a traveler who takes longer
+retypes them.
+
+### 11.2 Rate limits (S1, S2)
+
+`src/lib/ratelimit.ts`. The client IP is the `X-Forwarded-For` entry appended by the outermost trusted proxy:
+`TRUSTED_PROXY_HOPS` (default 0). With 0 nothing a client sends is believed; Next.js keeps a client-supplied
+header unchanged and does not expose the socket address to route handlers, so the per-IP limit is skipped and
+the address limits plus a per-process ceiling (300 code emails an hour) apply; production logs a warning when
+the variable is unset. The store prunes a key whenever it is read, sweeps expired keys at most every ten
+minutes, and drops the oldest keys above 20 000. It is per process (ASSUMPTIONS, Q7). A refused request takes
+no slot from the other rules. Failed codes (wrong or locked) count per address: 10 in 24 hours stop both
+sending and checking codes for that address; tries while locked are not counted, so an attacker cannot extend
+the owner's lockout. A code locked by better-auth stays "locked" until a new one is sent (N6).
+
+### 11.3 Other fixes
+
+- S3: the fix page sends only the requested answers plus what their rules read (`src/lib/fixAnswers.ts`);
+  the passport number and date of birth are never sent, and start empty when requested. Its conflict reload
+  is a separate action (`loadFixAnswersAction`) that recomputes the allowed keys on the server.
+- S4: the step guard lets Review open when the dates are too late or the passport is not served; Review shows
+  `review.late.*` or `check.notServed.*` with the official link and no pay button.
+- S5: `app/apply/[orderId]/error.tsx` shows `error.apply.saved`.
+- S6: uploads check `Content-Length` against the country's largest document before reading, and a body that
+  cannot be parsed answers `size` instead of a 500.
+- S7: copy says what the code does (documents prepared by a person; private storage, not "encrypted"; the
+  photo's done message mentions brightness only when the browser check ran; the receipt "is being emailed").
+- S8: production refuses to start (`instrumentation.ts`) without an https `SITE_URL`, a `DATABASE_URL` that
+  is a non-owner, non-superuser member of `evisa_app`, and an auth secret; the auth pool has no owner fallback;
+  the placeholder fee note shows whenever the fee or `POLICY.brand` is a placeholder, in every environment.
+- S9: drop a file on a tile; a "Take a photo" button with `capture` on narrow screens.
+- S10: the email hint renders its privacy link; a config label's own "(optional)" is not doubled.
+- S11: `/files` keeps `Referrer-Policy: no-referrer`; HSTS is left out when `SITE_URL` is plain http (N13).

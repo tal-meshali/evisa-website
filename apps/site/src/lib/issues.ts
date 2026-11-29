@@ -10,8 +10,9 @@ import { RESERVED_KEYS } from './sections';
 
 const CHOOSE_TYPES = new Set(['select', 'date', 'country', 'boolean']);
 
+/** The config label without a trailing "(optional)": the renderer adds its own (review S10). */
 export function fieldLabel(field: Pick<PublicField, 'label'>): string {
-  return loc(field.label);
+  return loc(field.label).replace(/\s*\(optional\)\s*$/i, '');
 }
 const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 

@@ -81,7 +81,7 @@ export function ApplyShell(props: {
   return (
     <Backdrop>
       <Main id="main">
-        <Stepper steps={steps} current={current} page label={t('apply.stepper.label')} stepOfLabel={(n) => plain('apply.stepper.compact', { n, step: t(STEP_LABEL[props.step]) })} />
+        <Stepper steps={steps} current={current} page label={t('apply.stepper.label')} stepOfLabel={(n) => plain('apply.stepper.compact', { n })} />
         <Split>
           {props.asideFirst ? aside : null}
           <SplitMain gap={6}>

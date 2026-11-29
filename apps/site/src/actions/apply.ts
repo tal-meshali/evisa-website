@@ -7,12 +7,13 @@
  */
 import { headers } from 'next/headers';
 import type { Answers } from '@evisa/core';
-import { attempt, resumeOrder, saveAnswers, saveTripAnswers, updateTrip } from '@evisa/db';
+import { attempt, listMyInfoRequests, resumeOrder, saveAnswers, saveTripAnswers, updateTrip } from '@evisa/db';
 import type { SaveOutcome } from '@/components/FormRenderer';
 import { db } from '@/lib/data';
 import { absoluteUrl } from '@/lib/env';
 import { sendEmail } from '@/lib/mail';
-import { isUuid } from '@/lib/order';
+import { fixAnswers, requestedFixFields } from '@/lib/fixAnswers';
+import { isUuid, loadMyOrder } from '@/lib/order';
 import { allowResumeEmail } from '@/lib/ratelimit';
 import { sessionFromHeaders } from '@/lib/session';
 import { POLICY } from '@evisa/core';
@@ -87,4 +88,20 @@ export async function sendResumeLinkAction(orderId: string): Promise<'sent' | 't
     console.error('resume link not sent', error instanceof Error ? error.name : 'error');
     return 'failed';
   }
+}
+
+/**
+ * The fix page's conflict reload (review S3): like loadAnswersAction, but only the answers that page may hold
+ * (lib/fixAnswers.ts), recomputed on the server from the info request, never from the caller's arguments.
+ */
+export async function loadFixAnswersAction(orderNo: string, requestId: string): Promise<{ answers: Answers; version: number } | null> {
+  const session = await sessionFromHeaders(await headers());
+  if (!session || !isUuid(requestId) || typeof orderNo !== 'string' || !/^DV-\d{5,}$/.test(orderNo)) return null;
+  const loaded = await loadMyOrder(session.actor, { publicNo: orderNo });
+  if (!loaded) return null;
+  const requests = await attempt(() => listMyInfoRequests(db(), session.actor, { orderId: loaded.order.orderId }));
+  const request = requests.ok ? requests.value.find((r) => r.infoRequestId === requestId) : undefined;
+  const app = request ? loaded.order.applications.find((a) => a.applicationId === request.applicationId) : undefined;
+  if (!request || !app) return null;
+  return { answers: fixAnswers(app.answers, requestedFixFields(loaded.config, request.items)), version: app.answersVersion };
 }

@@ -12,7 +12,7 @@ export async function serveSignedFile(token: string | null): Promise<Response> {
   const result = await db().fileStore.readSigned(token);
   if (!result.ok) return seeOther('/trips?download=expired');
   const type = result.contentType ?? 'application/octet-stream';
-  const extension = type === 'application/pdf' ? 'pdf' : type === 'image/jpeg' ? 'jpg' : type === 'image/png' ? 'png' : 'bin';
+  const extension = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/webp': 'webp' } as Record<string, string>)[type] ?? 'bin';
   return new Response(result.bytes as BodyInit, {
     status: 200,
     headers: {

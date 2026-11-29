@@ -9,6 +9,25 @@ export type UploadResult = { ok: true } | { ok: false; error: 'type' | 'size' | 
 
 const EXTENSION_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', pdf: 'application/pdf' };
 
+/** Multipart overhead allowed on top of the largest document the country accepts. */
+const FORM_OVERHEAD = 256 * 1024;
+
+/**
+ * Reads an upload's form, or answers with the same `size` refusal as the in-code check (review S6): a body
+ * over the country's largest document is refused from Content-Length before it is read, and a body the
+ * server cannot parse (the proxy stops buffering at 16 MB) is refused instead of failing with a 500.
+ */
+export async function readUploadForm(request: Request, config: OfferedCountry): Promise<FormData | { ok: false; error: 'size' | 'refused' }> {
+  const limit = Math.max(0, ...config.documents.map((d) => d.maxBytes)) + FORM_OVERHEAD;
+  const declared = Number(request.headers.get('content-length') ?? NaN);
+  if (Number.isFinite(declared) && declared > limit) return { ok: false, error: 'size' };
+  try {
+    return await request.formData();
+  } catch {
+    return { ok: false, error: Number.isFinite(declared) && declared <= limit ? 'refused' : 'size' };
+  }
+}
+
 export async function handleUpload(actor: Actor, order: OrderView, config: OfferedCountry, form: FormData): Promise<UploadResult> {
   const applicationId = String(form.get('applicationId') ?? '');
   const kind = String(form.get('kind') ?? '');

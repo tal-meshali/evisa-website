@@ -3,7 +3,7 @@ import { POLICY } from '@evisa/core';
 import { publicProjection } from '@evisa/countries';
 import { attempt, listMyInfoRequests } from '@evisa/db';
 import { Actions, Card, GridAuto, Heading, InlineStatus, LinkButton, Main, Narrow, Notice, Stack, Text } from '@evisa/ui';
-import { loadAnswersAction, saveAnswersAction } from '@/actions/apply';
+import { loadFixAnswersAction, saveAnswersAction } from '@/actions/apply';
 import { NoAccess } from '@/components/ApplyShell';
 import { DocumentTile } from '@/components/DocumentTile';
 import { ErrorSummary } from '@/components/ErrorSummary';
@@ -12,6 +12,7 @@ import { FormRenderer, type RendererSection } from '@/components/FormRenderer';
 import { SaveStatus } from '@/components/SaveStatus';
 import { countryOptions } from '@/lib/countryNames';
 import { db } from '@/lib/data';
+import { fixAnswers } from '@/lib/fixAnswers';
 import { isUuid, loadMyOrder } from '@/lib/order';
 import { groupFields } from '@/lib/sections';
 import { requireSession } from '@/lib/session';
@@ -67,6 +68,8 @@ export default async function FixPage({ params, searchParams }: Props) {
   const fieldItems = request.items.filter((i) => i.type === 'field');
   const docItems = request.items.filter((i) => i.type === 'document');
   const requestedFields = pub.fields.filter((f) => f.level === 'traveler' && fieldItems.some((i) => i.key === f.key));
+  // Review S3: only the requested answers (and what their rules read) reach the browser; see lib/fixAnswers.ts.
+  const visibleAnswers = fixAnswers(app.answers, requestedFields);
   const sections: RendererSection[] = groupFields(requestedFields).map((s) =>
     s.id === 'country' ? { id: s.id, title: t('form.onlyFor', { country }), fields: s.fields } : { id: s.id, title: t(SECTION_TITLE[s.id]!), fields: s.fields },
   );
@@ -124,7 +127,7 @@ export default async function FixPage({ params, searchParams }: Props) {
                 scope={app.applicationId}
                 sections={sections}
                 allFields={pub.fields}
-                initialAnswers={app.answers}
+                initialAnswers={visibleAnswers}
                 initialVersion={app.answersVersion}
                 tripAnswers={order.tripAnswers}
                 arrivalDate={order.arrivalDate}
@@ -133,7 +136,7 @@ export default async function FixPage({ params, searchParams }: Props) {
                 countryOptions={countryOptions()}
                 headingLevel={3}
                 save={saveAnswersAction.bind(null, order.orderId, app.applicationId)}
-                reload={loadAnswersAction.bind(null, order.orderId, app.applicationId)}
+                reload={loadFixAnswersAction.bind(null, order.publicNo, requestId)}
                 passport={{ timing: config.timing, country }}
                 supportEmail={POLICY.brand.supportEmail}
               />

@@ -1,7 +1,15 @@
 import 'server-only';
 
-export const SITE_URL = (process.env.SITE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 export const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+/**
+ * The site's own origin. Outside production it defaults to the dev server; in production a missing or
+ * non-https value stops the server at start-up (`productionEnvProblems`, called from instrumentation.ts),
+ * because it would fail every Origin check and turn off Secure cookies (review S8).
+ */
+export const SITE_URL = (process.env.SITE_URL ?? (IS_PRODUCTION ? '' : 'http://localhost:3000')).replace(/\/$/, '');
+export const SITE_IS_HTTPS = SITE_URL.startsWith('https://');
+/** Development fallback for the database: the application role from .env.example, never the owner. */
+export const DEV_DATABASE_URL = 'postgres://evisa_app_dev:evisa_app_dev_only@127.0.0.1:5432/evisa_dev';
 /** Development or test exactly: the only modes in which dev transports and the stub gateway run unflagged. */
 export const IS_DEV_OR_TEST = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 export const MAIL_FROM = process.env.MAIL_FROM ?? 'Discovery Visas (placeholder) <support@example.test>';
@@ -30,3 +38,5 @@ export function seeOther(path: string, headers?: HeadersInit): Response {
 export function forbidden(): Response {
   return new Response('Forbidden', { status: 403 });
 }
+
+export { productionEnvProblems } from './env.check';

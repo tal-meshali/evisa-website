@@ -5,6 +5,7 @@ column says where each request stands now. Part B lists what the coders assumed 
 
 ## A. Requests and assumptions from the design (DESIGN section 9)
 
+| # | Who | Request or assumption | Fallback built |
 |---|---|---|---|
 | 1 | Backend (`@evisa/db`) | The "Requested" calls in 1.5: country state read, document register and list, passport scan read, notice-shown record, mark paid from event, order detail for My trips (filings, decisions, paid lines), resolve info request, decision link | The fallback in the last column of that table |
 | 2 | Backend (`@evisa/db`) | Confirm that `updateTrip` and the trip answers at `tripDateKeys(config)` stay in step, or tell us which one to write | The site writes both in one Server Action |
@@ -42,8 +43,13 @@ Status at the end of the build (2026-11-29):
   (`packages/db/migrations/0100_site_auth.sql`), granted to `evisa_app`. The auth API is not mounted on a public
   route; the site calls it server-side from `/sign-in/send`, `/sign-in/verify`, `/apply/new`'s action and `/sign-out`.
 - Codes: 6 digits, 10 minutes, 5 attempts, stored hashed, mailed as `sign_in_code` via `@evisa/emails`.
-- Rate limits (5 per address, 10 per IP per hour) are in process memory (`src/lib/ratelimit.ts`). Several
-  instances need a shared store. `RATE_LIMIT_EMAIL` / `RATE_LIMIT_IP` raise them outside production (tests).
+- Rate limits (5 code emails per address and 10 per client IP per hour, 300 per process per hour, 10 failed
+  codes per address per 24 hours) are in process memory (`src/lib/ratelimit.ts`), bounded (expired keys swept,
+  at most 20 000 keys). **Per process only**: several instances need a shared store (Postgres or Redis) before
+  launch (Q7). `RATE_LIMIT_*` change them outside production (tests).
+- The client IP comes from `X-Forwarded-For` only behind trusted proxies: `TRUSTED_PROXY_HOPS` (default 0,
+  nothing trusted). Production must set it to the number of proxies in front of the site, or the per-IP limit
+  is off (a warning is logged at start-up).
 - `SITE_AUTH_SECRET` (or `BETTER_AUTH_SECRET`) is required in production; development uses a fixed dev secret.
 - `/apply/start` is implemented as the form action of `/apply/new` (a Server Action that redirects), so a
   refused form comes back with its values in the response and never in a URL. Same behaviour as the designed
@@ -110,3 +116,19 @@ Status at the end of the build (2026-11-29):
   output and test artefacts made it reload our pages in the middle of a test.
 - Playwright uses the preinstalled Chromium under `PLAYWRIGHT_BROWSERS_PATH` when the version it expects is
   not there (`E2E_CHROMIUM` overrides).
+
+
+## C. After the review (`docs/reviews/site.md`), questions for Tal
+
+Built with the default in the second column; each is a small change if decided otherwise.
+
+| # | Question | Built |
+|---|---|---|
+| Q1 | Should an order exist before the email is verified? | **No** (review B1). The order is created only after the code is right; until then the trip answers wait in a sealed, HttpOnly cookie for up to 15 minutes (DESIGN 11.1). If you would rather create it first, the alternative is rate limit first and hide unverified drafts from My trips |
+| Q2 | May the placeholder service fee reach production at all? | The "sample service fee" note shows in every environment while the fee or the brand is a placeholder. Refusing to show a price in production is one condition in `Fees.tsx` |
+| Q3 | Do we crop and convert travelers' documents? | Copy says "A person on our team prepares them for the format the government accepts". If nobody does, the sentence goes |
+| Q4 | Is production document storage encrypted at rest? | Copy no longer says "encrypted"; it says private storage only our team can open |
+| Q5 | Who drains the outbox in production? | The site drains it after each paid webhook and from `POST /api/jobs/outbox`; confirmation says the receipt "is being emailed" |
+| Q6 | Is a lockout of 10 failed codes per address per 24 hours right? It stops guessing, but an attacker who knows an address can block that traveler's sign-in for a day | 10 per 24 hours |
+| Q7 | Will the site run on more than one instance? | One assumed; the limiter must move to a shared store before a second instance |
+| Q8 | Morocco's 13 statements with a box each on a 390 px screen | As designed |

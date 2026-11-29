@@ -6,7 +6,7 @@ import { NoAccess } from '@/components/ApplyShell';
 import { Fees } from '@/components/Fees';
 import { loadOwnedOrder, paidFees } from '@/lib/order';
 import { requireSession } from '@/lib/session';
-import { formatInstant, plural, t } from '@/messages';
+import { formatInstant, plural, t, workDays } from '@/messages';
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.confirm', { brand: POLICY.brand.name }) };
 
@@ -44,7 +44,7 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
           <Timeline
             items={[
               { key: 'paid', state: 'done', title: t('confirm.timeline.paid.title'), meta: formatInstant(order.paidAt, true) },
-              { key: 'check', state: 'current', title: t('confirm.timeline.check.title'), meta: unconfirmed.has('filingPromiseHours') ? t('confirm.timeline.check.meta.unconfirmed') : t('confirm.timeline.check.meta', { promise: plural('time.workingHours', timing.filingPromiseHours) }) },
+              { key: 'check', state: 'current', title: t('confirm.timeline.check.title'), meta: unconfirmed.has('filingPromiseHours') ? t('confirm.timeline.check.meta.unconfirmed', { days: workDays(POLICY.workWeek.days) }) : t('confirm.timeline.check.meta', { promise: plural('time.workingHours', timing.filingPromiseHours), days: workDays(POLICY.workWeek.days) }) },
               { key: 'filed', state: 'upcoming', title: t('confirm.timeline.filed.title'), meta: t('confirm.timeline.filed.meta') },
               {
                 key: 'decision',

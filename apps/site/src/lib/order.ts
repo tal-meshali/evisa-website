@@ -11,7 +11,9 @@ import { attempt, getMyOrder, getOrderCompleteness, listOrderDocuments, quoteOrd
 import { countryStates, db, offeredCountry } from './data';
 import { feeView, type FeeView } from './fees';
 import { fxRates } from './fx';
+import { requirement } from './requirements';
 import { requireSession, type SiteSession } from './session';
+import { todayInIsrael } from '@/messages';
 
 export type ApplyStep = 'trip' | 'travelers' | 'documents' | 'review';
 export const APPLY_STEPS: readonly ApplyStep[] = ['trip', 'travelers', 'documents', 'review'];
@@ -69,7 +71,8 @@ export async function orderFees(actor: Actor, order: OrderView, config: OfferedC
 
 /**
  * Everything a step page needs, or null for the "cannot open" state. Redirects: no session -> sign-in;
- * paid -> confirmation; a step whose predecessors are incomplete -> the first incomplete step.
+ * paid -> confirmation; a step whose predecessors are incomplete -> the first incomplete step, except Review
+ * when the dates or the passport cannot be served (Review then shows why).
  */
 export async function applyContext(orderId: string, step: ApplyStep | 'any'): Promise<OrderContext | null> {
   const session = await requireSession(`/apply/${orderId}/${step === 'any' ? 'trip' : step}`);
@@ -79,7 +82,11 @@ export async function applyContext(orderId: string, step: ApplyStep | 'any'): Pr
   if (order.paidAt && step !== 'any') redirect(`/apply/${order.orderId}/confirmation`);
   const completeness = await getOrderCompleteness(db(), session.actor, { orderId: order.orderId });
   const steps = stepsDone(completeness);
-  if (step !== 'any') {
+  // Review S4: when the dates can no longer be served, Review explains it (no pay button, official link)
+  // instead of the guard's generic "finish the earlier steps first".
+  const window = order.arrivalDate ? requirement(config, { productCode: order.productCode, passport: order.nationality, arrival: order.arrivalDate, today: todayInIsrael() }) : null;
+  const cannotServe = step === 'review' && (window?.kind === 'too_late' || window?.kind === 'not_served');
+  if (step !== 'any' && !cannotServe) {
     const first = firstIncompleteStep(steps);
     if (APPLY_STEPS.indexOf(step) > APPLY_STEPS.indexOf(first)) redirect(`/apply/${order.orderId}/${first}?notice=finish-first`);
   }

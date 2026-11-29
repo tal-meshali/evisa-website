@@ -149,7 +149,9 @@ export const en = {
   "country.draft.title": "Not open for orders yet",
   "country.draft.body": "We are not taking {country} orders yet. You can apply yourself on the <official>official {adjective} government site</official>.",
   "country.start.unavailable": "We can't start a {country} application right now. Nothing was saved or charged. Try again later, or apply on the official site.",
-  "country.start.limit": "Too many applications were started from this connection in the last hour. Try again later.",
+  "country.start.limit": "We have sent too many codes for this email address or from this connection in the last hour. Nothing was saved. Try again later.",
+  "trip.start.failed": "You are signed in, but we couldn't start the {country} application. Nothing was saved or charged. Fill in the trip details again, or try later.",
+  "country.start.tooLong": "Some answers are too long to keep while you confirm your email. Shorten them and try again. Nothing was saved.",
   "country.soon.title": "{country}: coming soon",
   "country.soon.notice.title": "We do not file for {country} yet",
   "country.soon.notice.body": "We are still checking the {adjective} government's form before we offer this. Until then, you can apply yourself on the official site.",
@@ -181,7 +183,7 @@ export const en = {
   "pricing.empty": "No destination is open for orders yet.",
   "help.title": "Help and contact",
   "help.contact.title": "Write to us",
-  "help.contact.body": "Email {supportEmail}. We answer Sunday to Thursday, {start}:00 to {end}:00 Israel time. Include your order number if you have one. Do not send passport photos or passport numbers by email.",
+  "help.contact.body": "Email {supportEmail}. We answer {days}, {start}:00 to {end}:00 Israel time. Include your order number if you have one. Do not send passport photos or passport numbers by email.",
   "help.private.title": "Who we are",
   "help.private.body": "{brand} is a private company. We are not a government and are not connected to one. We check your details and file your application by hand on the government's official site. The government decides and issues the visa.",
   "help.q.title": "Common questions",
@@ -205,7 +207,7 @@ export const en = {
   "apply.step.travelers": "Travelers",
   "apply.step.documents": "Documents",
   "apply.step.review": "Review and pay",
-  "apply.stepper.compact": "<strong>Step {n} of 4</strong> · {step}",
+  "apply.stepper.compact": "Step {n} of 4",
   "apply.step.done": "{step}, done",
   "apply.summary.label": "Order summary",
   "apply.summary.line": "{entries} · arriving {arrival} · {travelers}",
@@ -377,10 +379,10 @@ export const en = {
 
   // 6.10 Documents step and upload tiles
   "docs.title": "Documents for {country}",
-  "docs.lead.gov": "{country} asks for {list} for each traveler. We crop and convert them to the format the government accepts.",
+  "docs.lead.gov": "{country} asks for {list} for each traveler. A person on our team prepares them for the format the government accepts.",
   "docs.lead.checkOnly": "{country} does not ask for uploads. We ask for the passport's photo page so the person checking your application can compare it with what you typed. It is not sent to the government.",
   "docs.lead.mixed": "{country} asks for {list} for each traveler. We also ask for the passport's photo page to check your details. That one is not sent to the government.",
-  "docs.storage": "Your documents are stored encrypted and deleted {days} days after your trip ends. <privacy>What we keep and why</privacy>",
+  "docs.storage": "Your documents are kept in private storage that only our team can open, and deleted {days} days after your trip ends. <privacy>What we keep and why</privacy>",
   "docs.unavailable": "We can't take documents right now. Your answers are saved. Try again in a few minutes.",
   "docs.none": "{country} needs no documents from you. Continue to the next step.",
   "docs.missing": "{name}: add the {document}.",
@@ -397,6 +399,9 @@ export const en = {
   "upload.replace.aria": "Replace {document} for {name}",
   "upload.fromScan": "Added when you scanned the passport.",
   "upload.photo.ok": "Uploaded. Brightness and size are fine. A person on our team checks the background and face position before filing.",
+  "upload.photo.okUnchecked": "Uploaded. A person on our team checks the size, brightness, background and face position before filing.",
+  "upload.camera": "Take a photo",
+  "upload.camera.aria": "Take a photo of the {document} for {name}",
   "upload.passport.match": "Readable. The details match what you typed.",
   "upload.passport.ok": "Uploaded. A person on our team compares it with what you typed.",
   "upload.passport.differs": "Uploaded. Some details look different from what you typed. <edit>Check {name}'s details</edit>, or leave it and our team will check.",
@@ -463,11 +468,11 @@ export const en = {
 
   // 6.12 Confirmation
   "confirm.title": "Payment received",
-  "confirm.body": "Thank you. Your order number is {orderNo}. We sent the receipt to {email}.",
+  "confirm.body": "Thank you. Your order number is {orderNo}. We are emailing the receipt to {email}; it can take a few minutes to arrive.",
   "confirm.next.title": "What happens next",
   "confirm.timeline.paid.title": "Paid",
   "confirm.timeline.check.title": "We check your application",
-  "confirm.timeline.check.meta": "A person on our team checks every detail against the passport. We aim to file within {promise} of your payment, Sunday to Thursday. If something needs fixing, we email you.",
+  "confirm.timeline.check.meta": "A person on our team checks every detail against the passport. We aim to file within {promise} of your payment, {days}. If something needs fixing, we email you.",
   "confirm.timeline.filed.title": "Filed with the government",
   "confirm.timeline.filed.meta": "We email you when it is filed. The government's reference then appears in My trips.",
   "confirm.timeline.decision.title": "Decision",
@@ -562,6 +567,9 @@ export const en = {
 
   // 6.15 Emails the site depends on
   // Additions by the coder: strings the build needed that DESIGN section 6 does not list (see ASSUMPTIONS.md).
+  "time.months.one": "1 month",
+  "time.months.other": "{count} months",
+  "country.need.photo.plain": "A face photo on a plain background. You can take it with your phone.",
   "time.days.one": "1 day",
   "time.days.other": "{count} days",
   "upload.submit": "Upload",
@@ -582,7 +590,7 @@ export const en = {
   "fix.open.title": "Something is still needed",
   // Timing values the config marks illustrative (unconfirmed) are not stated as facts.
   "home.card.facts.short": "{entries} · stay up to {stayDays} days",
-  "confirm.timeline.check.meta.unconfirmed": "A person on our team checks every detail against the passport and files it once it is ready, Sunday to Thursday. If something needs fixing, we email you.",
+  "confirm.timeline.check.meta.unconfirmed": "A person on our team checks every detail against the passport and files it once it is ready, {days}. If something needs fixing, we email you.",
   "confirm.timeline.decision.meta.unconfirmed": "The {adjective} government decides. We email you when it is ready. You sign in and download its document exactly as issued.",
 } as const;
 

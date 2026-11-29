@@ -6,7 +6,7 @@
  * answers 303 back to the page.
  */
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Button, FileButton, UploadTile, type UploadTileState } from '@evisa/ui';
 import { reportScope } from '@/client/saveStore';
 import { t, type MessageKey } from '@/messages';
@@ -32,31 +32,35 @@ const TYPE_NAMES: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 
 const typeList = (accept: string[]) => accept.map((a) => TYPE_NAMES[a] ?? a).join(', ');
 const megabytes = (bytes: number) => String(Math.round(bytes / (1024 * 1024)));
 
-/** Advisory checks for the obvious cases only (DESIGN 5.2): resolution and brightness of images the browser can decode. */
-async function checkImage(file: File, kind: DocumentTileProps['kind'], photo?: { widthPx: number; heightPx: number }): Promise<MessageKey | null> {
-  if (!file.type.startsWith('image/') || typeof createImageBitmap !== 'function') return null;
+/**
+ * Advisory checks for the obvious cases only (DESIGN 5.2): resolution and brightness of images the browser can
+ * decode. `checked` says whether they ran, so the done message claims nothing that was not checked (review S7).
+ */
+async function checkImage(file: File, kind: DocumentTileProps['kind'], photo?: { widthPx: number; heightPx: number }): Promise<{ problem: MessageKey | null; checked: boolean }> {
+  const skipped = { problem: null, checked: false };
+  if (!file.type.startsWith('image/') || typeof createImageBitmap !== 'function') return skipped;
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    return null; // cannot decode here (HEIC outside Safari): skip the checks and upload
+    return skipped; // cannot decode here (HEIC outside Safari): skip the checks and upload
   }
   try {
-    if (kind === 'photo' && photo && (bitmap.width < photo.widthPx || bitmap.height < photo.heightPx)) return 'upload.small';
-    if (kind === 'passportPage' && Math.max(bitmap.width, bitmap.height) < 1000) return 'upload.small';
+    if (kind === 'photo' && photo && (bitmap.width < photo.widthPx || bitmap.height < photo.heightPx)) return { problem: 'upload.small', checked: true };
+    if (kind === 'passportPage' && Math.max(bitmap.width, bitmap.height) < 1000) return { problem: 'upload.small', checked: true };
     const canvas = document.createElement('canvas');
     canvas.width = 64;
     canvas.height = 64;
     const ctx2d = canvas.getContext('2d');
-    if (!ctx2d) return null;
+    if (!ctx2d) return skipped;
     ctx2d.drawImage(bitmap, 0, 0, 64, 64);
     const { data } = ctx2d.getImageData(0, 0, 64, 64);
     let sum = 0;
     for (let i = 0; i < data.length; i += 4) sum += 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!;
     const mean = sum / (data.length / 4);
-    if (mean < 60) return 'upload.dark';
-    if (mean > 235) return 'upload.bright';
-    return null;
+    if (mean < 60) return { problem: 'upload.dark', checked: true };
+    if (mean > 235) return { problem: 'upload.bright', checked: true };
+    return { problem: null, checked: true };
   } finally {
     bitmap.close();
   }
@@ -69,6 +73,9 @@ export function DocumentTile(props: DocumentTileProps) {
   const [progress, setProgress] = useState(0);
   const [fileName, setFileName] = useState('');
   const lastFile = useRef<File | null>(null);
+  /** The browser's brightness and size check ran on the file that was uploaded in this visit. */
+  const [checked, setChecked] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const xhr = useRef<XMLHttpRequest | null>(null);
   const types = typeList(props.accept);
   const size = megabytes(props.maxBytes);
@@ -131,10 +138,32 @@ export function DocumentTile(props: DocumentTileProps) {
     request.send(body);
   };
 
-  const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
+  const onFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (file) void take(file);
+  };
+
+  // Review S9: a file can be dropped on the tile (wide screens); it takes the same path as the picker.
+  const canDrop = !busy;
+  const onDragOver = (event: DragEvent<HTMLFormElement>) => {
+    if (!canDrop || !Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    if (!dragOver) setDragOver(true);
+  };
+  const onDragLeave = (event: DragEvent<HTMLFormElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false);
+  };
+  const onDrop = (event: DragEvent<HTMLFormElement>) => {
+    setDragOver(false);
+    if (!canDrop) return;
+    event.preventDefault();
+    const file = event.dataTransfer.files?.[0];
+    if (file) void take(file);
+  };
+
+  const take = async (file: File) => {
     lastFile.current = file;
     setFileName(file.name);
     const extOk = props.accept.some((a) => a === file.type || (file.type === '' && file.name.toLowerCase().endsWith(`.${a.split('/')[1]}`)));
@@ -142,16 +171,26 @@ export function DocumentTile(props: DocumentTileProps) {
     if (file.size > props.maxBytes) return refuse('upload.size', { size });
     if (file.size === 0) return refuse('upload.unreadableFile');
     setState('checking');
-    const problem = await checkImage(file, props.kind, props.photo);
-    if (problem) return refuse(problem);
+    const result = await checkImage(file, props.kind, props.photo);
+    if (result.problem) return refuse(result.problem);
+    setChecked(result.checked);
     upload(file);
   };
 
-  const doneMessage = props.kind === 'photo' ? t('upload.photo.ok') : props.kind === 'passportPage' ? t('upload.passport.ok') : t('upload.pdf.ok');
+  const doneMessage = props.kind === 'photo' ? t(checked ? 'upload.photo.ok' : 'upload.photo.okUnchecked') : props.kind === 'passportPage' ? t('upload.passport.ok') : t('upload.pdf.ok');
+  const images = props.accept.filter((a) => a.startsWith('image/'));
   const picker = (label: string, variant: 'primary' | 'secondary', aria?: string) => (
-    <FileButton variant={variant} size="sm" tap icon="upload" name="file" accept={props.accept.join(',')} onChange={onFile} aria-label={aria} id={state === 'done' ? undefined : `${props.id}-file`}>
-      {label}
-    </FileButton>
+    <>
+      <FileButton variant={variant} size="sm" tap icon="upload" name="file" accept={props.accept.join(',')} onChange={onFile} aria-label={aria} id={state === 'done' ? undefined : `${props.id}-file`}>
+        {label}
+      </FileButton>
+      {/* Review S9: on a narrow screen a second button opens the camera directly. */}
+      {images.length > 0 ? (
+        <FileButton variant="secondary" size="sm" tap icon="camera" className="dv-only-narrow" accept={images.join(',')} capture={props.kind === 'photo' ? 'user' : 'environment'} onChange={onFile} aria-label={t('upload.camera.aria', { document: props.title, name: props.travelerName })} id={`${props.id}-camera`}>
+          {t('upload.camera')}
+        </FileButton>
+      ) : null}
+    </>
   );
   const hint = [props.hint, t('upload.requirements', { types, size }), props.sentToGovernment ? null : t('upload.notSent')].filter(Boolean).join(' ');
 
@@ -170,7 +209,7 @@ export function DocumentTile(props: DocumentTileProps) {
   else actions = picker(t('upload.choose'), 'primary', t('upload.for', { document: props.title, name: props.travelerName }));
 
   return (
-    <form method="post" action={props.action} encType="multipart/form-data" id={props.id} tabIndex={-1} onSubmit={(e) => e.preventDefault()}>
+    <form method="post" action={props.action} encType="multipart/form-data" id={props.id} tabIndex={-1} onSubmit={(e) => e.preventDefault()} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <input type="hidden" name="applicationId" value={props.applicationId} />
       <input type="hidden" name="kind" value={props.kind} />
       <UploadTile
@@ -178,6 +217,7 @@ export function DocumentTile(props: DocumentTileProps) {
         title={state === 'uploading' && fileName ? fileName : props.title}
         hint={hint}
         thumb={props.kind === 'photo' ? 'person' : 'document'}
+        dragOver={dragOver}
         progress={state === 'uploading' ? progress : undefined}
         progressLabel={state === 'uploading' ? t('upload.for', { document: props.title, name: props.travelerName }) : undefined}
         message={

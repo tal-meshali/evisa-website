@@ -4,16 +4,21 @@
  * Step one before an order exists (DESIGN 2.6). This is the designed POST /apply/start, built as the form
  * action of /apply/new so that a refused form comes back with its values in the POST response and never in
  * a URL. On success it answers with a redirect, like a route handler would.
+ *
+ * Review B1: without a session nothing reaches the database here; see lib/pendingStart.ts.
  */
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { Answers } from '@evisa/core';
-import { attempt, createDraftOrder, saveTripAnswers } from '@evisa/db';
-import { countryStates, db, offeredCountry } from '@/lib/data';
+import { authSecret } from '@/lib/auth';
+import { countryStates, offeredCountry } from '@/lib/data';
+import { SITE_IS_HTTPS } from '@/lib/env';
+import { PENDING_START_COOKIE, PENDING_START_MAX_CHARS, PENDING_START_PATH, PENDING_START_SECONDS, sealPendingStart, tripOnly } from '@/lib/pendingStart';
+import { createStartedOrder } from '@/lib/startOrder';
 import { readAnswers } from '@/lib/formData';
 import { validateFields } from '@/lib/issues';
 import { requirement } from '@/lib/requirements';
-import { pendingEmailCookie, sessionFromHeaders, travelerActor } from '@/lib/session';
+import { PENDING_EMAIL_COOKIE, sessionFromHeaders } from '@/lib/session';
 import { normaliseEmail, sendSignInCode } from '@/lib/signin';
 import { tripSections } from '@/lib/tripForm';
 import { formatDate, t, todayInIsrael } from '@/messages';
@@ -55,27 +60,31 @@ export async function startApplication(prev: StartState, form: FormData): Promis
   const fail = (formError: string | null): StartState => ({ attempt: prev.attempt + 1, values: answers, errors, formError });
   if (Object.keys(errors).length > 0 || !email) return fail(null);
 
-  let orderId: string;
-  try {
-    const actor = await travelerActor(email);
-    const created = await attempt(() =>
-      createDraftOrder(db(), actor, { countryCode: config.code, productCode: product.code, email, travelerCount, arrivalDate: arrival ?? undefined, exitDate: exit ?? undefined, nationality: 'ISR' }),
-    );
-    if (!created.ok) return fail(t('country.start.unavailable', { country }));
-    orderId = created.value.orderId;
-    const saved = await attempt(() => saveTripAnswers(db(), actor, { orderId, answers, expectedVersion: created.value.tripAnswersVersion }));
-    if (!saved.ok) console.error('trip answers not saved at start', saved.code);
-  } catch (error) {
-    console.error('order start failed', error instanceof Error ? error.name : 'error');
-    return fail(t('country.start.unavailable', { country }));
+  // Signed in: the address is already proved, so the order is created now.
+  if (session) {
+    const orderId = await createStartedOrder({ email, country: config.code, product: product.code, travelers: travelerCount, answers });
+    if (!orderId) return fail(t('country.start.unavailable', { country }));
+    redirect(`/apply/${orderId}/travelers`);
   }
 
-  const next = `/apply/${orderId}/travelers`;
-  if (session) redirect(next);
+  // Not signed in (review B1): nothing is written to the database before the code is verified. The rate
+  // limit comes first (in sendSignInCode); the answers wait in a sealed cookie that only /sign-in/verify
+  // reads, and the order is created there once the code is right.
+  const sealed = sealPendingStart(
+    { email, country: config.code, product: product.code, travelers: travelerCount, answers: tripOnly(answers, fields.map((f) => f.key)), exp: Date.now() + PENDING_START_SECONDS * 1000 },
+    authSecret(),
+  );
+  if (sealed.length > PENDING_START_MAX_CHARS) return fail(t('country.start.tooLong'));
   const sent = await sendSignInCode(email, h);
   if (sent === 'limited') return fail(t('country.start.limit'));
   if (sent === 'failed') return fail(t('signin.sendFailed'));
-  const [name, ...rest] = pendingEmailCookie(email).split(';')[0]!.split('=');
-  (await cookies()).set(name!, decodeURIComponent(rest.join('=')), { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 900, secure: (process.env.SITE_URL ?? '').startsWith('https://') });
-  redirect(`/sign-in/code?next=${encodeURIComponent(next)}`);
+  const jar = await cookies();
+  jar.set(PENDING_EMAIL_COOKIE, email, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: PENDING_START_SECONDS, secure: SITE_IS_HTTPS });
+  jar.set(PENDING_START_COOKIE, sealed, { httpOnly: true, sameSite: 'lax', path: PENDING_START_PATH, maxAge: PENDING_START_SECONDS, secure: SITE_IS_HTTPS });
+  redirect(`/sign-in/code?next=${encodeURIComponent(startNext(config.code, product.code, travelerCount))}`);
+}
+
+/** Where the code page sends a verified traveler; /sign-in/verify creates the order when it sees this path. */
+function startNext(country: string, product: string, travelers: number): string {
+  return `/apply/new?${new URLSearchParams({ country, product, n: String(travelers) }).toString()}`;
 }

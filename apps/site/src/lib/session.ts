@@ -10,6 +10,7 @@ import { SYSTEM_ACTOR, type Actor } from '@evisa/core';
 import { ensureUser } from '@evisa/db';
 import { auth } from './auth';
 import { db } from './data';
+import { SITE_IS_HTTPS } from './env';
 
 export interface SiteSession {
   email: string;
@@ -51,8 +52,17 @@ export async function currentSession(): Promise<SiteSession | null> {
 
 /** `next` is accepted only as a relative path under /trips or /apply/ (DESIGN 1.4). */
 export function safeNext(next: string | null | undefined): string | null {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null;
-  return next === '/trips' || next.startsWith('/trips/') || next.startsWith('/trips?') || next.startsWith('/trips#') || next.startsWith('/apply/') ? next : null;
+  if (!next || next.length > 512 || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null;
+  // Normalised first, so "/trips/../x" is judged by where it really goes (review N10).
+  let path: string;
+  try {
+    const url = new URL(next, 'http://site.invalid');
+    if (url.origin !== 'http://site.invalid') return null;
+    path = url.pathname + url.search + url.hash;
+  } catch {
+    return null;
+  }
+  return path === '/trips' || path.startsWith('/trips/') || path.startsWith('/trips?') || path.startsWith('/trips#') || path.startsWith('/apply/') ? path : null;
 }
 
 export function signInPath(next: string): string {
@@ -68,10 +78,11 @@ export async function requireSession(next: string): Promise<SiteSession> {
 
 // ---- the email being verified (kept server-side in a short-lived HttpOnly cookie, never in a URL) ----
 
-const PENDING_COOKIE = 'dv_site_pending_email';
+export const PENDING_EMAIL_COOKIE = 'dv_site_pending_email';
+const PENDING_COOKIE = PENDING_EMAIL_COOKIE;
 
 export function pendingEmailCookie(email: string): string {
-  const secure = (process.env.SITE_URL ?? '').startsWith('https://') ? '; Secure' : '';
+  const secure = SITE_IS_HTTPS ? '; Secure' : '';
   return `${PENDING_COOKIE}=${encodeURIComponent(email)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=900${secure}`;
 }
 export function clearPendingEmailCookie(): string {

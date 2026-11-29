@@ -33,19 +33,25 @@ const config: NextConfig = {
     return config;
   },
   // Headers that do not depend on the request. The content security policy needs a nonce and is set in proxy.ts.
+  // /files (the signed decision link, a bearer token in the query) sets its own `Referrer-Policy: no-referrer`,
+  // so the site-wide referrer rule skips it (review S11). HSTS is left out when the site is served over plain
+  // http (development), where it means nothing (review N13).
   async headers() {
+    const plainHttp = process.env.SITE_URL?.startsWith('http://') ?? false;
     return [
       {
         source: '/:path*',
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' },
           { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
-          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+          ...(plainHttp ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }]),
         ],
       },
+      { source: '/((?!files(?:/|$)).*)', headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
+      { source: '/files/:path*', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] },
+      { source: '/files', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] },
     ];
   },
 };

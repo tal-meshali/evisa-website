@@ -115,3 +115,12 @@ export function travelerName(answers: { givenNames?: unknown; surname?: unknown 
 export function loc(text: { en: string; he?: string } | undefined | null): string {
   return text?.en ?? '';
 }
+
+/** The working days of POLICY.workWeek as text, e.g. "Sunday to Thursday" (review N5). */
+export function workDays(days: readonly number[]): string {
+  const name = (d: number) => new Intl.DateTimeFormat(INTL_LOCALE, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 7 + d)));
+  const sorted = [...days].sort((a, b) => a - b);
+  if (sorted.length === 0) return '';
+  const contiguous = sorted.every((d, i) => i === 0 || d === sorted[i - 1]! + 1);
+  return contiguous && sorted.length > 2 ? `${name(sorted[0]!)} to ${name(sorted[sorted.length - 1]!)}` : sorted.map(name).join(', ');
+}

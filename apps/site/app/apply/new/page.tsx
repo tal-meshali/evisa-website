@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { POLICY, isIsoDate } from '@evisa/core';
-import { Heading, Stack, Text } from '@evisa/ui';
+import { Heading, Notice, Stack, Text } from '@evisa/ui';
 import { ApplyShell, SummaryCard } from '@/components/ApplyShell';
 import { NewTripForm } from '@/components/NewTripForm';
 import { ProductSelect } from '@/components/ProductSelect';
 import { SaveStatus } from '@/components/SaveStatus';
-import { DestinationField, ReadOnlyField } from '@/components/TripLead';
+import { DestinationField, EmailHint, ReadOnlyField } from '@/components/TripLead';
 import { countryOptions } from '@/lib/countryNames';
 import { countryStates, offeredCountry } from '@/lib/data';
 import { marketingFees } from '@/lib/quotes';
@@ -30,8 +30,8 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
   const arrive = query.arrive && isIsoDate(query.arrive) ? query.arrive : null;
   const { sections, allFields, dateKeys } = tripSections(config, { includeEmail: !session });
   const country = config.content.name.en;
-  // The email hint carries the privacy link; it replaces the config's own hint on this step.
-  const withHint = sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'email' ? { ...f, label: { en: t('trip.email.label') }, hint: { en: t('trip.email.hint').replace(/<\/?\w+>/g, '') } } : f)) }));
+  // The email hint carries the privacy link (review S10); it replaces the config's own hint on this step.
+  const withHint = sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'email' ? { ...f, label: { en: t('trip.email.label') } } : f)) }));
 
   return (
     <ApplyShell
@@ -49,6 +49,11 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
         <Heading level={1}>{t('trip.title')}</Heading>
         <Text measure>{t('trip.lead')}</Text>
       </Stack>
+      {query.e === 'start' ? (
+        <Notice tone="danger" role="alert">
+          {t('trip.start.failed', { country })}
+        </Notice>
+      ) : null}
       <NewTripForm
         action={startApplication}
         initial={{ attempt: 0, values: arrive ? { [dateKeys.arrival]: arrive } : {}, errors: {}, formError: null }}
@@ -85,6 +90,7 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
           headingLevel: 2,
           trip: { dateKeys, timing: config.timing, stayDays: product.stayDays },
           supportEmail: POLICY.brand.supportEmail,
+          richHints: { email: <EmailHint /> },
         }}
       />
     </ApplyShell>
