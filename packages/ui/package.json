@@ -11,8 +11,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run --passWithNoTests",
-    "gallery": "tsx gallery/build.tsx"
+    "test": "vitest run",
+    "gallery": "tsx gallery/build.tsx",
+    "test:gallery": "tsx gallery/build.tsx && node --test gallery/browser-check.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
