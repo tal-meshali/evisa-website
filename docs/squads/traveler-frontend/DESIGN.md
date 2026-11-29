@@ -77,16 +77,22 @@ apps/site/
     lib/sections.ts                field key -> form section (section 4.1)
     components/                    site-only components: FormRenderer, FieldControl, DateParts, TravelerList,
                                    SaveStatus, ScanPrefill, RequirementNotice, CheckForm, Gallery, ErrorSummary,
-                                   HeaderMenu, FocusHeading, Declarations, OrderTimeline
+                                   FocusHeading, Declarations, OrderTimeline
   public/dv-nav.js                 30-line script: sets .dv-js, data-nav, runs the scroll reveal (section 7.6)
 ```
 
-Components that are general (Button, Field, Select, Stepper, FeeSummary, UploadTile, Notice, Timeline, Badge,
-Card, Check, Dialog, Spinner) come from `@evisa/ui`. Before writing a site component, read
-`packages/ui/src/index.ts`: if the UI squad exports an equivalent, use theirs and delete the site one from the
-list above. If a `dv-` class from `bundle.css` has no React wrapper, use the class directly in JSX; do not
-restyle. New layout classes needed by the site (section 7.1) are requested from the UI squad; until they land,
-put them in `apps/site/app/site.css` under `@layer dv-site` with the names given there.
+Components that are general come from `@evisa/ui`. Its own notes are in
+`docs/squads/traveler-frontend/UI-DESIGN.md`; read them and `packages/ui/src/index.ts` before writing any
+component. At the time of writing it lists, among others: `PageShell`, `Main`, `Backdrop`, `Split` /
+`SplitMain` / `SplitAside`, `Narrow`, `Stack`, `Cluster`, `RowBetween`, `Actions`, `Tiles`, `GridAuto`,
+`Heading`, `Text`, `Card`, `Button`, `Icon`, `FieldsGrid`, `Fieldset`, `Checkbox`, `FieldMessage`,
+`InlineStatus`, `SearchInput`, `Notice`, `FeeSummary`, `UploadTile`, `Stepper`, `Timeline`, `DefinitionList`,
+`Avatar`, `PersonPick`, `Faq`, `SiteHeader`, `SiteFooter`, `ModalDialog`, `EmptyState`, `Data`. If the UI
+package exports an equivalent of a site component in the list above, use theirs and delete the site one
+(the header's phone menu is already covered: `SiteHeader` ships a no-JavaScript `details` menu). If a `dv-` class has no
+React wrapper, use the class directly in JSX; do not restyle. The few classes the site still needs
+(section 7.1) are requested from the UI squad; until they land, put them in `apps/site/app/site.css` under
+`@layer dv-site` with the names given there.
 
 ### 1.3 Navigation model
 
@@ -235,9 +241,9 @@ and absent from the sitemap.
 - **Server**: everything except the gallery behaviour and the menu. Reads `listCountries()`,
   `getCountryState` per offered country, `quoteOrder({ countryCode, productCode, travelers: 1 })` per Live
   country for the cards and for the "Two fees" example (the first Live country, 2 travelers).
-- **Client**: `Gallery` (search filter, scroll-snap dots; behaviour as the script in `Main.dc.html`:
+- **Client**: `Gallery` only (search filter, scroll-snap dots; behaviour as the script in `Main.dc.html`:
   dots count pages from the track width, dot click scrolls by one card, `behavior: 'auto'` under reduced
-  motion). `CheckForm` is a plain GET form and needs no client code.
+  motion). `CheckForm` is a plain GET form and needs no client code. The header menu needs none either.
 - **Check form** (`Main.dc.html` first section, form on the right at 1440): Destination (select: Live
   countries, then coming-soon ones marked " (coming soon)"), Passport (select: "Israel" and "Another
   country"; new field, see 3.9), Arrival date (date parts, section 4.4), Travelers (select 1 to 10). Submit
@@ -260,7 +266,7 @@ and absent from the sitemap.
   link, and the start button.
 - **Server**: `getCountry(slug)`; unknown slug is `notFound()`. For offered countries also `getCountryState`
   and a one-traveler quote. `generateStaticParams` from `listCountries()`. `generateMetadata` uses
-  `country.meta.*`; canonical is the clean URL without query. JSON-LD: `FAQPage` from the fixed question plus
+  `meta.country`, `meta.country.description` and `meta.country.soon`; canonical is the clean URL without query. JSON-LD: `FAQPage` from the fixed question plus
   `content.faqs`, and `BreadcrumbList`. JSON-LD is emitted as a `<script type="application/ld+json">` with the
   CSP nonce.
 - **Client**: `RequirementNotice` only. It reads `arrive`, `n`, `passport` with `useSearchParams` inside a
@@ -507,8 +513,7 @@ permanent `Notice` `stub.notice`. If the payments squad's `StubGateway` serves i
 
 - **Purpose**: every order for the signed-in email: continue a draft, see status, fix what is needed,
   download decisions.
-- **Server**: session required (otherwise 303 to `/sign-in?next=/trips`); `listOrdersForUser`. No client code
-  except the header menu.
+- **Server**: session required (otherwise 303 to `/sign-in?next=/trips`); `listOrdersForUser`. No client code.
 - **Layout** (`MyTrips.dc.html`): H1; signed-in line `trips.signedInAs` with a Sign out button; action
   notices, one per open info request, newest first (`dv-notice--action`, `role="status"`); then one `article`
   per order, in this order: orders with an action, other open orders by arrival date, drafts, finished orders.
@@ -601,14 +606,22 @@ Applies to every `dv-fees` block: home cards, home "Two fees" example, country a
 review, confirmation receipt, My trips is not affected (it shows no prices).
 
 - The amount column is always shekels (`formatMoney`, ILS). The dollar amounts in the design are gone.
-- **Government fee row**: label `fees.gov.label`; sub-line built from the quote:
-  - fee per traveler, one price: `fees.gov.sub.perTraveler` ("Paid to the Moroccan government · 2 × USD 77.00");
-  - child price present: `fees.gov.sub.mixed` lists each price group ("1 × USD 77.00 + 1 × USD 40.00");
-  - fee per filing: `fees.gov.sub.perFiling`;
-  - zero fee: `fees.gov.sub.zero`, and the amount column shows ₪0.00. The row is never omitted.
-  - one traveler on marketing pages: `fees.gov.sub.one` ("Paid to the Moroccan government · USD 77.00").
-- **Service fee row**: label `fees.service.label`; sub-line `fees.service.sub.perTraveler` or
-  `fees.service.sub.perOrder`. No original-currency part: it is a shekel price.
+- `FeeSummary` (`@evisa/ui`) gives each row two sub-lines: a **note** under the label (the design's
+  `dv-fees__sub` in the `dt`) and a **sub-amount** under the shekel amount (`dd .dv-fees__sub`, added by the
+  UI squad for exactly this). The note stays short because the aside is 320 px wide.
+- **Government fee row**: label `fees.gov.label`; note `fees.gov.note` ("Paid to the Moroccan government");
+  sub-amount in the government's own currency, built from the quote:
+  - one traveler (marketing pages): `fees.gov.original.one` ("USD 77.00");
+  - fee per traveler, one price: `fees.gov.original.perTraveler` ("2 × USD 77.00");
+  - child price present: `fees.gov.original.mixed`, each price group joined with " + "
+    ("1 × USD 77.00 + 1 × USD 40.00");
+  - fee per filing: `fees.gov.original.perFiling`;
+  - zero fee: the amount column shows ₪0.00, the note is `fees.gov.note.zero`, and there is no sub-amount.
+    The row is never omitted.
+  - government fee already in shekels: no sub-amount for one traveler; `fees.multiply` otherwise.
+- **Service fee row**: label `fees.service.label`; note `fees.service.note`; sub-amount `fees.multiply`
+  ("2 × ₪…") when charged per traveler for more than one traveler, `fees.service.perOrder` when charged per
+  order, none for one traveler. No original-currency part: it is a shekel price.
 - **Total row**: `fees.total`.
 - **Rate footnote**, directly under the block, `dv-fees__sub` styling, only when the government fee's
   currency is not ILS and the fee is not zero:
@@ -738,7 +751,7 @@ form lists them with " (coming soon)"; choosing one leads to the page with no re
 | Confirmation "usually within one working day" | Wording from `timing.filingPromiseHours` | Config is the promise |
 | My trips badge "Ready to submit" | Traveler wording "Checked, ready to file" | Internal status name is not traveler language |
 | Header "My trips" for a signed-out visitor | Same label; leads to sign-in | One entry point |
-| Theme | Light only; `data-theme="light"` fixed on `<html>` | Dark theme is release 2 |
+| Theme | Light only; `data-theme="light"` fixed on `<html>` (the UI package otherwise follows the device setting) | Dark theme is release 2 |
 
 ---
 
@@ -910,8 +923,8 @@ Each answer has a version. A save that carries an old version is refused with th
 
 ### 4.8 The "Saved" indicator (`SaveStatus`)
 
-One line with an icon, in the aside at 1440 and directly under the stepper at 390 (7.2). It reports the page,
-not a single field.
+One line with an icon, in the aside at 1440 and directly under the stepper at 390 (two instances, one
+displayed; see 7.2). It reports the page, not a single field.
 
 | State | Icon | Text | Announced |
 |---|---|---|---|
@@ -1073,7 +1086,6 @@ Conventions for the module and for translators:
 | `header.nav.help` | Help |
 | `header.trips` | My trips |
 | `header.menu.open` | Open menu |
-| `header.menu.close` | Close menu |
 | `footer.tagline` | We check and file eVisa applications for you. The government decides and issues the visa. |
 | `footer.private` | {brand} is a private company. This is not a government site. |
 | `footer.company` | {legalName} · {companyNumber} · {address} |
@@ -1114,15 +1126,16 @@ Conventions for the module and for translators:
 |---|---|
 | `fees.title.one` | Fees for one traveler |
 | `fees.gov.label` | Government fee |
-| `fees.gov.sub.one` | Paid to the {adjective} government · {original} |
-| `fees.gov.sub.perTraveler` | Paid to the {adjective} government · {count} × {original} |
-| `fees.gov.sub.mixed` | Paid to the {adjective} government · {groups} |
-| `fees.gov.sub.perFiling` | Paid to the {adjective} government · one fee of {original} for the whole application |
-| `fees.gov.sub.zero` | The {adjective} government currently charges no fee for Israeli passports |
+| `fees.gov.note` | Paid to the {adjective} government |
+| `fees.gov.note.zero` | The {adjective} government currently charges no fee for Israeli passports |
+| `fees.gov.original.one` | {original} |
+| `fees.gov.original.perTraveler` | {count} × {original} |
+| `fees.gov.original.mixed` | {groups} |
+| `fees.gov.original.perFiling` | {original} for the whole application |
+| `fees.multiply` | {count} × {each} |
 | `fees.service.label` | Our service fee |
-| `fees.service.sub.one` | Checking and filing |
-| `fees.service.sub.perTraveler` | Checking and filing · {count} × {each} |
-| `fees.service.sub.perOrder` | Checking and filing · one fee for the order |
+| `fees.service.note` | Checking and filing |
+| `fees.service.perOrder` | One fee for the order |
 | `fees.total` | Total |
 | `fees.rate.before` | The government sets its fee in {currency}. The shekel amount uses the exchange rate of {rateDate} and is fixed when you pay. |
 | `fees.rate.paid` | The government fee of {original} was converted at the exchange rate of {rateDate}: 1 {currency} = {rate}. |
@@ -1702,27 +1715,38 @@ from the design CSS: the page goes "narrow" at a container width of 700 px or le
 `dv-show-narrow`, `dv-stack-narrow`, smaller display type, 16 px side padding); the stepper goes compact
 when its own width is under 480 px; the gallery shows 1, 2, 3 or 4 cards at 560, 840 and 1080 px.
 
-The design's inline styles become these named classes. Values are to be copied from the inline styles in the
-named design file; nothing is re-invented. They are requested from the UI squad for `@evisa/ui`; until then
-they live in `apps/site/app/site.css`.
+The UI squad has already turned the design's inline styles into classes and components
+(`UI-DESIGN.md`, section 3). The site uses those and adds nothing that duplicates them. What each part of a
+screen is built from:
 
-| Class | Replaces (design file) | Behaviour |
+| Part of a screen | Use (`@evisa/ui`) | Notes |
 |---|---|---|
-| `dv-main` | `main.dv-wrap` inline flex column (`ApplyTrip`) | Column, gap `--space-8`, block padding `--space-8` top, `--space-16` bottom |
-| `dv-cols` | The wrapping flex row holding `.dv-screen` and `aside` (`ApplyTrip`, `Country`) | Flex, wrap, gap `--space-8`, `align-items: flex-start`. Main child `flex: 999 1 520px`, aside `flex: 1 1 320px` (`dv-cols__aside--list`: `1 1 280px`). Two columns while both fit, otherwise the aside wraps |
-| `dv-screen--form`, `dv-screen--narrow`, `dv-screen--trips` | Centred single columns (`Confirmation` 640, `MyTrips` 880) | `max-width` 640 / 640 / 880, centred |
-| `dv-panel` | White bordered boxes: aside summary, check form, review sections, order cards | Surface background, 1 px border, `--radius-lg`, padding `--space-6` (`--space-4` when narrow) |
-| `dv-h1`, `dv-h2`, `dv-h3`, `dv-lead`, `dv-small` | Repeated heading and text inline styles | Serif 32/38 for `dv-h1`; the rest as in the files |
-| `dv-stack`, `dv-stack--sm`, `dv-stack--lg` | Inline flex columns with a gap | Gap `--space-4`, `--space-2`, `--space-6` |
-| `dv-actions` | The Back / Continue row | Flex, space-between; at narrow, column-reverse with full-width buttons so the primary button is on top |
-| `dv-band` | The decorative image behind the apply header area (`ApplyTrip`) | Absolutely positioned, `opacity: 0.3`, masked gradient, `pointer-events: none`; hidden when narrow |
-| `dv-facts` | The four-fact `dl` on the country page | Four columns at wide, two when narrow |
-| `dv-review` | The label and value `dl` in review sections | Two columns (label 40%), stacked when narrow |
-| `dv-travelers` | The traveler list in the aside | List rows with a status mark; row min-height `--tap-min` |
-| `dv-prose` | Help and legal text | Max-width 640, paragraph and list spacing, link underline |
-| `dv-dateparts` | New | Three controls on the control row of `dv-field`; widths 4.5em, flexible, 6em |
-| `dv-only-wide`, `dv-only-narrow` | New | `display: none` when the page container is narrow / not narrow |
-| `dv-hero`, `dv-how`, `dv-header`, `dv-footer` | Home hero split, the three-step list, header and footer bars | As in `Main`, `SiteHeader`, `SiteFooter` |
+| Page frame | `PageShell`, `SiteHeader`, `Main` (`dv-main`, `--top-lg` on Confirmation), `SiteFooter` | |
+| Two columns: content and aside | `Split`, `SplitMain` (`flex: 999 1 520px`), `SplitAside` (`flex: 1 1 320px`); `dv-split__aside--first` on Travelers (280 px, first in the DOM) | Two columns while both fit, otherwise the aside wraps |
+| Centred single column | `Narrow` (640), `Narrow --lg` (880, My trips and fix) | |
+| Boxes: aside summary, check form, review sections, order cards | `Card` with `dv-card--raised` | |
+| Headings and text | `Heading` (`dv-h1` serif 32/38, `dv-h2` serif 24/30, `dv-h3` 18/26), `Text` (`dv-lead`, `dv-text-sm`, `dv-muted`, `dv-measure`) | Home H1 keeps `dv-display` |
+| Vertical rhythm, rows | `Stack`, `Cluster`, `RowBetween`, `dv-gap-*` | |
+| Back / Continue row | `Actions` (`dv-actions`) | At narrow the site adds `dv-actions--stack` (below) |
+| Decorative image behind the apply header | `Backdrop` (`dv-backdrop`, image through `--dv-backdrop-image`) | The design images are not shipped. Release 1 renders `Backdrop` with no image unless image files are supplied; if they are, set the variable from a per-country class in `site.css`, not from a `style` attribute |
+| Country facts, review rows | `DefinitionList variant="facts"` (`dv-facts`), `DefinitionList` (`dv-deflist`) | |
+| Traveler list rows | `PersonPick` (`dv-pick`) with `Avatar` | Current row has the `brand-soft` background |
+| Document tiles grid | `GridAuto` (`dv-grid-auto`) | |
+| How it works | `Tiles` with `Avatar` numbers | |
+| Questions | `Faq` (`dv-faq`) | |
+| Remove-traveler dialog | `ModalDialog` | |
+| Empty My trips | `EmptyState` | |
+
+Classes the site still needs, requested from the UI squad (section 9, request 8):
+
+| Class | Purpose | Behaviour |
+|---|---|---|
+| `dv-prose` | Help and legal text | Max-width 640, paragraph and list spacing, underlined links |
+| `dv-dateparts` | Date control | Three controls on the control row of `dv-field`; widths 4.5em, flexible, 6em |
+| `dv-country` | Country page arrangement | Grid: `minmax(0, 1fr) 320px` at wide, aside in column 2 spanning both rows; one column when narrow, in DOM order |
+| `dv-only-wide`, `dv-only-narrow` | Show a block at one width only | `display: none` when the page container is narrow / not narrow |
+| `dv-actions--stack` | Buttons at 390 | Column-reverse and full-width when narrow, so the primary button is on top |
+| `dv-sticky` | Aside at 1440 | `position: sticky; inset-block-start: var(--space-6)`; off when narrow |
 
 No `style` attribute is shipped. Dynamic values (progress, stagger index) are set as CSS custom properties
 from script (`style.setProperty`) or by `:nth-child` rules. Layout uses logical properties only
@@ -1733,10 +1757,10 @@ properties is welcome but not required for release 1.
 
 | Screen | 1440 | 390 |
 |---|---|---|
-| Header | Brand, three links, spacer, My trips button | Brand, My trips button, menu button. The menu button opens a panel under the header with the three links, each a full-width row at least 44 px tall |
+| Header | Brand, three links, spacer, My trips button | Brand, My trips button, menu button. The menu is the `details` element shipped in `SiteHeader`: a panel under the header with the three links, each a full-width row at least 44 px tall. No design exists for it; the reviewer checks it against the header's own styles |
 | Footer | Company block left, link column right | Stacked: company block, then links in one column |
 | Home | Hero: text left, check form panel right. Gallery: 4 cards visible, dots when more. How it works: three columns. Two fees: text left, example panel right | Hero text, then the check form full width. Gallery: one card with the next one peeking, swipe, dots. Steps stacked. Example panel under the text. Display type 32/38 |
-| Country | Main column plus a 320 aside (fees, start, official link); aside is sticky under the header | Requirement notice, H1, summary, facts in two columns, then the aside content moves directly after the facts so fees and the start button come before the long text, then Who needs it, What you need, Questions. Implemented by DOM order: aside is placed in the DOM after the facts block and floated to the second column at wide with `dv-cols` |
+| Country | Main column plus a 320 aside (fees, start, official link); aside is sticky under the header | Requirement notice, H1, summary, facts in two columns, then the aside (fees, start button, official link), then Who needs it, What you need, Questions. Implemented with `dv-country`: three children in DOM order (top block, aside, rest); a two-column grid at wide where the aside takes the second column across both rows, one column when narrow |
 | Pricing | Cards in a grid, three across | One card per row |
 | Help, legal | One 640 column | Same, 16 px padding |
 | Apply: Trip, Documents | Stepper with labels; form column plus aside (summary, save status, resume, exit); two-column field grid | Compact stepper line; save status line directly under it; one-column fields; aside wraps under the actions; buttons full width, primary on top |
@@ -1746,10 +1770,12 @@ properties is welcome but not required for release 1.
 | My trips, fix | One centred 880 column; traveler rows on one line (name, badge, link) | Traveler rows wrap: name and badge on one line, link below |
 
 The country page row above changes the DOM order compared with `Country.dc.html` (aside after the facts
-instead of last). At 1440 the result looks the same as the design.
+instead of last) so that fees and the start button are not at the bottom of a long phone page. At 1440 the
+result looks the same as the design. On this page `.dv-screen` is the `dv-country` grid itself.
 
-The `SaveStatus` line exists once in the DOM. It is placed directly after the stepper; at wide it is moved
-into the aside column by the grid placement of `dv-cols`, not duplicated.
+`SaveStatus` is rendered twice from the same state: in the aside (`dv-only-wide`) and as a compact line
+directly under the stepper (`dv-only-narrow`). Only one is displayed at a time, so only one is exposed to
+assistive technology. The resume and exit controls exist once, in the aside.
 
 General rules at both widths: no horizontal scrolling at 320 px and up (the gallery track is the one
 intended horizontal scroller); text reflows at 200% zoom; every control is at least `--tap-min` (44 px) tall,
@@ -1795,7 +1821,7 @@ Everything works with Tab, Shift+Tab, Enter and Space, plus:
 
 | Element | Keys |
 |---|---|
-| Header menu (390) | Enter or Space toggles; Escape closes and returns focus to the button; `aria-expanded` reflects state |
+| Header menu (390) | Native `details`/`summary`: Enter or Space toggles; the links follow in tab order |
 | Gallery track | Focusable region; Left and Right scroll by one card (reversed in RTL); dots are buttons |
 | Questions | Native `details`/`summary`: Enter or Space toggles |
 | Selects | Native |
@@ -1830,7 +1856,7 @@ Per screen:
 
 | Screen | Notes |
 |---|---|
-| Header | The menu button's name switches between `header.menu.open` and `header.menu.close`. The current page link has `aria-current="page"` |
+| Header | The menu `summary` is named `header.menu.open`; its expanded state is announced natively. The current page link has `aria-current="page"` |
 | Home | Gallery region is labelled `home.gallery.label`; hidden cards (search filter) use the `hidden` attribute; the dot for the current position has `aria-current="true"`; card images are decorative (`alt=""`). Each card is one link whose accessible name is the country and visa name; the fees inside are read as a description list after it |
 | Country | Requirement notice is `role="status"` so it is read when it appears after load. The official link's text names the government; it never says only "here". The fee block is a `dl`; sub-lines are inside the `dt` |
 | Apply shell | Stepper: `nav` labelled, `ol`, current item `aria-current="step"`, done items read as `apply.step.done`; the compact line is the only step text at 390 and is not `aria-hidden` |
@@ -1928,7 +1954,7 @@ none of impact serious or critical on that screen in that state.
 
 - [ ] Offered and Live: summary, private-company line, four facts, requirements, questions, fees for one traveler, Start application, apply-by line, official link.
 - [ ] The first question is "Is this the official government site?" and is open by default.
-- [ ] Government fee row shows shekels with the original currency in the sub-line; a zero fee shows ₪0.00 with the zero sub-line.
+- [ ] Government fee row shows shekels with the original-currency amount under it; a zero fee shows ₪0.00 with the no-fee note.
 - [ ] Rate footnote present when the fee currency is not ILS.
 - [ ] `?arrive=` inside the window shows the success notice with the apply-by date.
 - [ ] A date before the window shows the opening date and keeps the start button.
@@ -2064,11 +2090,11 @@ this list into `docs/squads/traveler-frontend/ASSUMPTIONS.md` and updates it as 
 | 1 | Backend (`@evisa/db`) | The service functions in 1.5, in particular: per-key answer versions with a `version_conflict` result carrying the current value; `completeness` per step; a guest actor for unpaid orders; `repinned` on resume; `recordNoticeShown` | Wrap what exists in `src/lib/services.ts`; show the generic error state for anything missing; never compute it in the app |
 | 2 | Config coder (`@evisa/countries`) | `sex`, `passport.issueDate`, `passport.issuingAuthority`, `mobile` declared `shared` / `traveler` in the order in 3.2 with the labels and hints in 6.7; FAQ answers reworded as in `faq.refusal.a` and `faq.data.a`; declarations cover: details are true, authority for adults and guardianship for children, permission to submit, private service and the government decides, data handling | The renderer shows whatever the config says; missing hints fall back to the `field.*.hint` messages |
 | 3 | Commander (schema, additive) | (a) `exemptions?: [{ nationality, note: LocalizedText }]` on an offered country so `not_needed` can be stated from data; (b) an optional `group` on `Field` to replace the key-based section map in 4.1; (c) expose `maxGroup` (or a `maxTravelers`) in the public projection | (a) `not_needed` is built and tested with a fixture but no launch config produces it; (b) the map in `sections.ts`; (c) a site constant of 10 |
-| 4 | Backend (`@evisa/core`) | `checkRequirement` as in 1.5; rule names and their params documented so 6.6's `rule.*` keys match | Local implementation in `lib/requirements.ts`; unknown rules use `rule.fallback` |
+| 4 | Backend (`@evisa/core`) | `checkRequirement` as in 1.5; rule names and their params documented so the `rule.*` keys in 6.7 match | Local implementation in `lib/requirements.ts`; unknown rules use `rule.fallback` |
 | 5 | Payments | Gateway display name; whether `StubGateway` serves its own page; return URL parameters for cancelled and failed; quote lines carry the original amount, currency, rate and rate date | Generic provider name; the `/dev/stub-pay` route; no hint (pending state, then slow state); rate footnote hidden when the data is absent |
 | 6 | Payments (`@evisa/emails`) | Decision email wording and link target as in 3.7; all four emails link to `/sign-in?next=…`; add `sign_in_code` and `resume_link` kinds | The site renders the two utility emails from 6.15 through the `Mailer` interface |
 | 7 | Payments (`@evisa/legal`) | A versioned collection notice export with the five lines in 3.6; the five legal documents keyed as the routes in 2.5 | The `travelers.notice.*` messages with version 1; the `legal.missing` state |
-| 8 | UI squad (`@evisa/ui`) | The layout classes in 7.1; `Field` supporting the group structure for date parts and radio groups; `UploadTile` states in 5.1; `FeeSummary` accepting pre-formatted rows with sub-lines and a footnote slot; `Notice` variants info, success, action, error with an optional title and action slot | Site-local CSS in `site.css` and site-local components listed in 1.2 |
+| 8 | UI squad (`@evisa/ui`) | The six classes at the end of 7.1; a field wrapper that supports the group structure for date parts and radio groups; `UploadTile` states checking, uploading with progress, processing and failed (their notes say only empty, done and error are built); a footnote slot under `FeeSummary`; a `role` and action slot on `Notice` | Site-local CSS in `site.css`; the site wraps `UploadTile` and renders the in-between states itself with `dv-progress` and `dv-spinner`, setting `--value` through the CSSOM |
 | 9 | Backend | City and street search for the address enhancement | Plain Latin text fields |
 | 10 | All | Assumed: an unreadable passport scan is discarded server-side; the traveler's own uploads are not shown back as images; unpaid drafts are deleted after `POLICY.retention.unpaidDraftDays`; the sign-in code lasts 10 minutes with 5 attempts | As stated |
 
