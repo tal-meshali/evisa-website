@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My trips</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" class="dv-page" style="min-height: 100%">
+<dc-import name="SiteHeader" theme="{{theme}}" hint-size="100%,65px"></dc-import>
+<main class="dv-wrap" style="display: flex; flex-direction: column; gap: var(--space-6); padding-block: var(--space-8) var(--space-16)">
+<div class="dv-screen" style="width: 100%; max-width: 880px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--space-6)">
+<h1 style="margin: 0; font-family: var(--font-serif); font-size: 32px; line-height: 38px; font-weight: 500; letter-spacing: -0.01em">My trips</h1>
+<div class="dv-notice dv-notice--action" role="status"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg><div><p class="dv-notice__title">We need a new photo for Daniel</p><p>The photo is too dark. <a href="ApplyDocuments.dc.html">Retake the photo</a> so we can file your Morocco application.</p></div></div>
+<article style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: var(--space-4)">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-2)">
+<h2 style="margin: 0; font-family: var(--font-serif); font-size: 24px; line-height: 30px; font-weight: 500">Morocco eVisa</h2>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted)">Arriving 12 May 2027 · Order <span class="dv-data">DV-20418</span></p>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none">
+<li style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-block: var(--space-3); border-top: 1px solid var(--border)"><span style="flex: 1 1 160px; font-weight: 500">Noa Levi</span><span class="dv-badge dv-badge--ready"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Ready to submit</span></li>
+<li style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-block: var(--space-3); border-top: 1px solid var(--border)"><span style="flex: 1 1 160px; font-weight: 500">Daniel Levi</span><span class="dv-badge dv-badge--needs-info"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>Needs info</span><a href="ApplyDocuments.dc.html" style="flex-basis: 100%; font-size: 14px; line-height: 20px">Retake the face photo</a></li>
+</ul>
+<ol class="dv-timeline" style="padding-top: var(--space-2)">
+<li class="dv-timeline__item" data-state="done"><span class="dv-timeline__dot"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><p class="dv-timeline__title">Paid</p><p class="dv-timeline__meta">3 May 2027, 14:02</p></div></li>
+<li class="dv-timeline__item" data-state="action"><span class="dv-timeline__dot"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg></span><div><p class="dv-timeline__title">We need a new photo for Daniel</p><p class="dv-timeline__meta">We file everyone on the order together, once the photo passes.</p></div></li>
+<li class="dv-timeline__item" data-state="upcoming"><span class="dv-timeline__dot"></span><div><p class="dv-timeline__title">Filed with the government</p><p class="dv-timeline__meta"></p></div></li>
+<li class="dv-timeline__item" data-state="upcoming"><span class="dv-timeline__dot"></span><div><p class="dv-timeline__title">Decision</p><p class="dv-timeline__meta"></p></div></li>
+</ol>
+</article>
+<article style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: var(--space-4)">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-2)">
+<h2 style="margin: 0; font-family: var(--font-serif); font-size: 24px; line-height: 30px; font-weight: 500">Sri Lanka ETA</h2>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted)">Arrived 2 Feb 2027 · Order <span class="dv-data">DV-19877</span></p>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none">
+<li style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-block: var(--space-3); border-top: 1px solid var(--border)"><span style="flex: 1 1 160px; font-weight: 500">Noa Levi</span><span class="dv-badge dv-badge--approved"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Approved</span></li>
+</ul>
+<ol class="dv-timeline" style="padding-top: var(--space-2)">
+<li class="dv-timeline__item" data-state="done"><span class="dv-timeline__dot"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><p class="dv-timeline__title">Filed with the government</p><p class="dv-timeline__meta">20 Jan 2027, 09:15 · Reference <span class="dv-data">LK-2027-118204</span></p></div></li>
+<li class="dv-timeline__item" data-state="approved"><span class="dv-timeline__dot"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><p class="dv-timeline__title">Approved by the Sri Lankan government</p><p class="dv-timeline__meta">21 Jan 2027 · the document below is exactly as issued</p></div></li>
+</ol>
+<div><a class="dv-btn dv-btn--secondary" href="MyTrips.dc.html"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>Download the ETA</span></a></div>
+</article>
+</div>
+</main>
+<dc-import name="SiteFooter" theme="{{theme}}" hint-size="100%,181px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":1299}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'light' };
+}
+}
+</script>
+</body>
+</html>

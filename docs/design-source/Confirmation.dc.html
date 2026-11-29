@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Confirmation</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" class="dv-page" style="min-height: 100%">
+<dc-import name="SiteHeader" theme="{{theme}}" hint-size="100%,65px"></dc-import>
+<main class="dv-wrap" style="display: flex; flex-direction: column; gap: var(--space-8); padding-block: var(--space-10) var(--space-16)">
+<div class="dv-screen" style="width: 100%; max-width: var(--container-form); margin-inline: auto; display: flex; flex-direction: column; gap: var(--space-6)">
+<div style="display: flex; flex-direction: column; gap: var(--space-3)">
+<span style="display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-full); background: var(--success-bg); color: var(--success)"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+<h1 style="margin: 0; font-family: var(--font-serif); font-size: 32px; line-height: 38px; font-weight: 500; letter-spacing: -0.01em">Payment received</h1>
+<p style="margin: 0; font-size: 18px; line-height: 28px; color: var(--ink-muted)">Thank you, Noa. Your order number is <span class="dv-data" style="font-size: 16px; color: var(--ink)">DV-20418</span>. We sent the receipt to noa@example.com.</p>
+</div>
+<section style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: var(--space-4)">
+<h2 style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">What happens next</h2>
+<ol class="dv-timeline">
+<li class="dv-timeline__item" data-state="done"><span class="dv-timeline__dot"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><p class="dv-timeline__title">Paid</p><p class="dv-timeline__meta">3 May 2027, 14:02</p></div></li>
+<li class="dv-timeline__item" data-state="current"><span class="dv-timeline__dot"></span><div><p class="dv-timeline__title">We check your application</p><p class="dv-timeline__meta">A person on our team checks every detail, usually within one working day.</p></div></li>
+<li class="dv-timeline__item" data-state="upcoming"><span class="dv-timeline__dot"></span><div><p class="dv-timeline__title">Filed with the government</p><p class="dv-timeline__meta">We email you the government’s reference.</p></div></li>
+<li class="dv-timeline__item" data-state="upcoming"><span class="dv-timeline__dot"></span><div><p class="dv-timeline__title">Decision</p><p class="dv-timeline__meta">The Moroccan government decides. We send you its document exactly as issued.</p></div></li>
+</ol>
+</section>
+<section style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: var(--space-2)">
+<h2 style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">Receipt</h2>
+<dl class="dv-fees">
+<div class="dv-fees__row"><dt>Government fee<span class="dv-fees__sub">Paid to the Moroccan government · 2 × $77.00</span></dt><dd>$154.00</dd></div>
+<div class="dv-fees__row"><dt>Our service fee<span class="dv-fees__sub">Checking and filing · 2 × $29.00</span></dt><dd>$58.00</dd></div>
+<div class="dv-fees__row dv-fees__row--total"><dt>Total</dt><dd>$212.00</dd></div>
+</dl>
+</section>
+<div class="dv-notice"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><div style="flex-grow: 1"><p class="dv-notice__title">Save your details for next time</p><p>Create an account to track this order and reuse your travelers on the next trip.</p></div></div>
+<div class="dv-stack-narrow" style="display: flex; flex-wrap: wrap; gap: var(--space-3)">
+<a class="dv-btn dv-btn--primary" href="MyTrips.dc.html">Track this order</a>
+<a class="dv-btn dv-btn--secondary" href="MyTrips.dc.html">Create an account</a>
+</div>
+</div>
+</main>
+<dc-import name="SiteFooter" theme="{{theme}}" hint-size="100%,181px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":1324}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'light' };
+}
+}
+</script>
+</body>
+</html>

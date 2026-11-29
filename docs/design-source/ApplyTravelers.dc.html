@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Travelers</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" class="dv-page" style="min-height: 100%">
+<dc-import name="SiteHeader" theme="{{theme}}" hint-size="100%,65px"></dc-import>
+<div style="position: relative; isolation: isolate; overflow: hidden">
+<img src="/_blob/cfc3b21daae6bdc75eae77d790f50c19" alt="" aria-hidden="true" style="position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.3; mask-image: linear-gradient(to top right, transparent 15%, black 100%); -webkit-mask-image: linear-gradient(to top right, transparent 15%, black 100%); pointer-events: none; user-select: none">
+<main class="dv-wrap" style="display: flex; flex-direction: column; gap: var(--space-8); padding-block: var(--space-8) var(--space-16)">
+<nav class="dv-stepper" aria-label="Application progress" style="max-width: 720px; width: 100%; margin-inline: auto; --ink-muted: var(--ink)">
+<ol>
+<li class="dv-step" data-state="done"><a href="ApplyTrip.dc.html"><span class="dv-step__dot"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span class="dv-step__label">Trip</span></a></li>
+<li class="dv-step" data-state="current" aria-current="step"><span class="dv-step__dot">2</span><span class="dv-step__label">Travelers</span></li>
+<li class="dv-step" data-state="upcoming"><span class="dv-step__dot">3</span><span class="dv-step__label">Documents</span></li>
+<li class="dv-step" data-state="upcoming"><span class="dv-step__dot">4</span><span class="dv-step__label">Review and pay</span></li>
+</ol>
+<p class="dv-stepper__compact"><strong>Step 2 of 4</strong> · Travelers</p>
+</nav>
+<div style="display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: flex-start">
+<div class="dv-screen" style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-6)">
+<div style="display: flex; flex-direction: column; gap: var(--space-2)">
+<h1 style="margin: 0; font-family: var(--font-serif); font-size: 32px; line-height: 38px; font-weight: 500; letter-spacing: -0.01em">Who is traveling?</h1>
+<p style="margin: 0; max-width: 60ch">Add everyone on this order. You can fill in the details for your family, children included.</p>
+</div>
+<div class="dv-notice" style="flex-wrap: wrap; align-items: center"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><div style="flex: 1 1 200px; min-width: 0"><p class="dv-notice__title">Scan the passport to fill this in</p><p>Take a photo of the photo page. We read the details and you confirm them.</p></div><button class="dv-btn dv-btn--secondary dv-btn--sm" type="button" style="min-height: var(--tap-min)">Scan passport</button></div>
+<form style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: var(--space-6)">
+<fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--space-4)">
+<legend style="padding: 0; margin-bottom: var(--space-4); font-size: 18px; line-height: 26px; font-weight: 600">Daniel Levi · passport details</legend>
+<div class="dv-fields" style="margin-block-end: calc(var(--space-3) * -1)">
+<div class="dv-field">
+<label class="dv-label" for="p-given">Given names</label>
+<span class="dv-hint" id="p-given-hint">Exactly as printed in the passport.</span>
+<input class="dv-input" id="p-given" type="text" value="Daniel" aria-describedby="p-given-hint" autocomplete="off">
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-sur">Surname</label>
+<span class="dv-hint" id="p-sur-hint">Exactly as printed in the passport.</span>
+<input class="dv-input" id="p-sur" type="text" value="Levi" aria-describedby="p-sur-hint" autocomplete="off">
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-num">Passport number</label>
+<span class="dv-hint" id="p-num-hint">Top right corner of the photo page.</span>
+<input class="dv-input dv-input--latin" id="p-num" type="text" value="AB7654321" aria-describedby="p-num-hint p-num-msg" autocomplete="off">
+<p class="dv-msg dv-msg--ok" id="p-num-msg"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Matches your passport scan</span></p>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-nat">Nationality</label>
+<span class="dv-select"><select class="dv-input" id="p-nat"><option>Israel</option></select></span>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-dob">Date of birth</label>
+<input class="dv-input" id="p-dob" type="text" value="3 Mar 2015" autocomplete="off">
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-exp">Passport expiry date</label>
+<input class="dv-input" id="p-exp" type="text" value="14 Aug 2029" aria-describedby="p-exp-msg" autocomplete="off">
+<p class="dv-msg dv-msg--ok" id="p-exp-msg"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Valid long enough for this trip</span></p>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-pob">Place of birth</label>
+<input class="dv-input" id="p-pob" type="text" value="" placeholder="City and country" autocomplete="off">
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-occ">Occupation</label>
+<span class="dv-hint" id="p-occ-hint">For a child, write “Student”.</span>
+<input class="dv-input" id="p-occ" type="text" value="" aria-describedby="p-occ-hint" autocomplete="off">
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-city">City</label>
+<span class="dv-hint" id="p-city-hint">Start typing and pick from the list.</span>
+<input class="dv-input" id="p-city" type="text" value="Tel Aviv-Yafo" aria-describedby="p-city-hint p-city-msg" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false">
+<p class="dv-msg dv-msg--ok" id="p-city-msg"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>In the official list of cities</span></p>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-street">Street</label>
+<span class="dv-hint" id="p-street-hint">Streets in the city you chose.</span>
+<input class="dv-input" id="p-street" type="text" value="Dizengoff" aria-describedby="p-street-hint p-street-msg" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false">
+<p class="dv-msg dv-msg--ok" id="p-street-msg"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>In the official list of streets</span></p>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-house">House number</label>
+<input class="dv-input" id="p-house" type="text" value="12" autocomplete="off" inputmode="numeric">
+</div>
+<div class="dv-field">
+<label class="dv-label" for="p-addr">Address in English letters</label>
+<span class="dv-hint" id="p-addr-hint">This is what we send. Correct it if needed.</span>
+<input class="dv-input" id="p-addr" type="text" value="12 Dizengoff St, Tel Aviv-Yafo" aria-describedby="p-addr-hint" autocomplete="off">
+</div>
+</div>
+</fieldset>
+</form>
+<div style="display: flex; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-2)">
+<a class="dv-btn dv-btn--secondary" href="ApplyTrip.dc.html">Back</a>
+<a class="dv-btn dv-btn--primary" href="ApplyDocuments.dc.html">Continue</a>
+</div>
+</div>
+<aside aria-label="Travelers on this order" style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); order: -1; flex: 1 1 280px">
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2)">
+<h2 style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; padding: var(--space-1) var(--space-3)">Travelers</h2>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1)">
+<li><a href="ApplyTravelers.dc.html" style="display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: var(--ink); text-decoration: none;"><span style="display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-full); background: var(--surface-tint); color: var(--ink-muted)"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><circle cx="12" cy="9" r="3.5"/><path d="M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5"/></svg></span><span style="flex-grow: 1; min-width: 0"><span style="display: block; font-weight: 500">Noa Levi</span><span style="display: block; font-size: 14px; line-height: 20px; color: var(--ink-muted)">Lead traveler</span></span><span class="dv-msg dv-msg--ok" style="flex: none"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Complete</span></span></a></li>
+<li><a href="ApplyTravelers.dc.html" aria-current="true" style="display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: var(--ink); text-decoration: none; background: var(--brand-soft);"><span style="display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-full); background: var(--surface-tint); color: var(--ink-muted)"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><circle cx="12" cy="9" r="3.5"/><path d="M5 20c1-4 4-5.5 7-5.5s6 1.5 7 5.5"/></svg></span><span style="flex-grow: 1; min-width: 0"><span style="display: block; font-weight: 500">Daniel Levi</span><span style="display: block; font-size: 14px; line-height: 20px; color: var(--ink-muted)">Child · 2 fields left</span></span></a></li>
+</ul>
+<button class="dv-btn dv-btn--ghost" type="button" style="justify-content: flex-start"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add a traveler</span></button>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted); color: var(--ink); display: flex; gap: var(--space-2); align-items: center"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Saved a moment ago</p>
+</aside>
+</div>
+</main>
+</div>
+<dc-import name="SiteFooter" theme="{{theme}}" hint-size="100%,181px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":1340}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'light' };
+}
+}
+</script>
+</body>
+</html>

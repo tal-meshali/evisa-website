@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Back office: Record decision dialog · approval</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" data-product="backoffice" style="position: relative; font-family: var(--font-sans); color: var(--ink)">
+<dc-import name="BODetailReady" theme="{{theme}}" hint-size="100%,1142px"></dc-import>
+<div class="dv-scrim">
+<div class="dv-dialog" role="dialog" aria-modal="true" aria-labelledby="rd-title">
+<div class="dv-dialog__header"><h2 class="dv-dialog__title" id="rd-title">Record the government’s decision</h2><a class="dv-btn dv-btn--ghost dv-btn--sm" href="BODetailReady.dc.html" aria-label="Close" style="color: var(--ink)"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a></div>
+<form class="dv-dialog__body">
+<p style="margin: 0; color: var(--ink-muted)">Noa Levi · Morocco eVisa · order <span class="dv-data">DV-20418</span></p>
+<div role="group" aria-label="Decision" style="display: flex; gap: var(--space-2)">
+<button class="dv-chip" type="button" aria-pressed="{{onApprove}}"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Approved</button>
+<button class="dv-chip" type="button" aria-pressed="{{onRefuse}}"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M6 6l12 12M18 6L6 18"/></svg>Refused</button>
+</div>
+<div class="dv-fields" style="margin-block-end: calc(var(--space-3) * -1)">
+<div class="dv-field"><label class="dv-label" for="rd-ref">Government reference</label><input class="dv-input dv-input--sm dv-input--latin" id="rd-ref" type="text" value="MA-2027-0048812" autocomplete="off"></div>
+<div class="dv-field"><label class="dv-label" for="rd-date">Decision date</label><input class="dv-input dv-input--sm" id="rd-date" type="text" value="10 May 2027" autocomplete="off"></div>
+</div>
+<div hidden="{{hideApprove}}" class="dv-upload dv-upload--done" style="padding: var(--space-4)"><div class="dv-upload__row"><span class="dv-upload__thumb" style="width: 48px; height: 60px"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></svg></span><div class="dv-upload__body"><p class="dv-upload__title">eVisa-MA-2027-0048812.pdf</p><p class="dv-msg dv-msg--ok" style="font-size: 12px; line-height: 16px"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Stored exactly as downloaded from the portal</span></p></div></div></div>
+<div hidden="{{hideRefuse}}" class="dv-field"><label class="dv-label" for="rd-why">Reason given by the government</label><textarea class="dv-input dv-input--sm" id="rd-why" rows="3" placeholder="Copy the wording from the portal"></textarea></div>
+<div hidden="{{hideApprove}}" class="dv-notice dv-notice--success"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><p>Saving sets the status to <strong>Approved</strong> and emails the traveler the government’s file, unchanged.</p></div>
+<div hidden="{{hideRefuse}}" class="dv-notice dv-notice--error"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg><p>Saving sets the status to <strong>Rejected</strong> and emails the traveler the reason and their next steps. Refunds follow the refund policy.</p></div>
+</form>
+<div class="dv-dialog__footer"><a class="dv-btn dv-btn--secondary dv-btn--sm" href="BODetailReady.dc.html">Cancel</a>
+<a hidden="{{hideApprove}}" class="dv-btn dv-btn--primary dv-btn--sm" href="BODetailReady.dc.html">Record approval</a>
+<a hidden="{{hideRefuse}}" class="dv-btn dv-btn--danger dv-btn--sm" href="BODetailReady.dc.html">Record refusal</a></div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"decision":{"editor":"enum","options":["approved","refused"],"default":"approved"},"$preview":{"width":1440,"height":1142}}'>
+class Component extends DCLogic {
+renderVals() {
+var p = this.props;
+return Object.assign({ theme: p.theme ?? 'light' }, { onApprove: p.decision === 'refused' ? 'false' : 'true', onRefuse: p.decision === 'refused' ? 'true' : 'false', hideApprove: p.decision === 'refused', hideRefuse: p.decision !== 'refused' });
+}
+}
+</script>
+</body>
+</html>

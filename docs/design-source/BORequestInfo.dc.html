@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Back office: Request info dialog</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" data-product="backoffice" style="position: relative; font-family: var(--font-sans); color: var(--ink)">
+<dc-import name="BODetail" theme="{{theme}}" hint-size="100%,1030px"></dc-import>
+<div class="dv-scrim">
+<div class="dv-dialog" role="dialog" aria-modal="true" aria-labelledby="ri-title">
+<div class="dv-dialog__header"><h2 class="dv-dialog__title" id="ri-title">Request info for Daniel Levi</h2><a class="dv-btn dv-btn--ghost dv-btn--sm" href="BODetail.dc.html" aria-label="Close" style="color: var(--ink)"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a></div>
+<form class="dv-dialog__body">
+<div class="dv-field"><label class="dv-label" for="ri-tpl">Template</label><span class="dv-select"><select class="dv-input dv-input--sm" id="ri-tpl"><option>Face photo: new photo needed</option><option>Passport page: unreadable</option><option>Passport expires too soon</option><option>Blank message</option></select></span></div>
+<fieldset style="margin: 0; padding: 0; border: 0"><legend class="dv-label" style="padding: 0">What the traveler must fix</legend>
+<label class="dv-check" style="font-size: 14px; line-height: 20px; min-height: 36px; padding-block: var(--space-1)"><input type="checkbox" checked><span>Face photo</span></label>
+<label class="dv-check" style="font-size: 14px; line-height: 20px; min-height: 36px; padding-block: var(--space-1)"><input type="checkbox"><span>Passport page</span></label>
+</fieldset>
+<div class="dv-field"><label class="dv-label" for="ri-msg">Message to Noa Levi, the lead traveler</label><textarea class="dv-input dv-input--sm" id="ri-msg" rows="4">The photo for Daniel does not have a plain white background. Please take it again in front of a white wall, facing the light. It takes about a minute.</textarea><span class="dv-hint" style="font-size: 12px; line-height: 16px">Sent by email. Never include passport details.</span></div>
+<div class="dv-notice"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><p>Sending changes the status to <strong>Needs info</strong> and emails the traveler a direct link to the fix.</p></div>
+</form>
+<div class="dv-dialog__footer"><a class="dv-btn dv-btn--secondary dv-btn--sm" href="BODetail.dc.html">Cancel</a><a class="dv-btn dv-btn--primary dv-btn--sm" href="BODetail.dc.html">Send request</a></div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":1030}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'light' };
+}
+}
+</script>
+</body>
+</html>

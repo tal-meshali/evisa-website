@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Trip</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" class="dv-page" style="min-height: 100%">
+<dc-import name="SiteHeader" theme="{{theme}}" hint-size="100%,65px"></dc-import>
+<div style="position: relative; isolation: isolate; overflow: hidden">
+<img src="/_blob/cfc3b21daae6bdc75eae77d790f50c19" alt="" aria-hidden="true" style="position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.3; mask-image: linear-gradient(to top right, transparent 15%, black 100%); -webkit-mask-image: linear-gradient(to top right, transparent 15%, black 100%); pointer-events: none; user-select: none">
+<main class="dv-wrap" style="display: flex; flex-direction: column; gap: var(--space-8); padding-block: var(--space-8) var(--space-16)">
+<nav class="dv-stepper" aria-label="Application progress" style="max-width: 720px; width: 100%; margin-inline: auto; --ink-muted: var(--ink)">
+<ol>
+<li class="dv-step" data-state="current" aria-current="step"><span class="dv-step__dot">1</span><span class="dv-step__label">Trip</span></li>
+<li class="dv-step" data-state="upcoming"><span class="dv-step__dot">2</span><span class="dv-step__label">Travelers</span></li>
+<li class="dv-step" data-state="upcoming"><span class="dv-step__dot">3</span><span class="dv-step__label">Documents</span></li>
+<li class="dv-step" data-state="upcoming"><span class="dv-step__dot">4</span><span class="dv-step__label">Review and pay</span></li>
+</ol>
+<p class="dv-stepper__compact"><strong>Step 1 of 4</strong> · Trip</p>
+</nav>
+<div style="display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: flex-start">
+<div class="dv-screen" style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-6)">
+<div style="display: flex; flex-direction: column; gap: var(--space-2)">
+<h1 style="margin: 0; font-family: var(--font-serif); font-size: 32px; line-height: 38px; font-weight: 500; letter-spacing: -0.01em">Your trip</h1>
+<p style="margin: 0; max-width: 60ch">Tell us where and when. We use this to check the apply window for your dates.</p>
+</div>
+<form style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: var(--space-4)">
+<div class="dv-fields" style="margin-block-end: calc(var(--space-3) * -1)">
+<div class="dv-field">
+<label class="dv-label" for="t-dest">Destination</label>
+<span class="dv-select"><select class="dv-input" id="t-dest"><option>Morocco</option><option>Vietnam</option><option>Sri Lanka</option><option>Tanzania</option><option>India</option></select></span>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="t-prod">Visa</label>
+<span class="dv-select"><select class="dv-input" id="t-prod"><option>eVisa · single entry</option></select></span>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="t-arr">Arrival date</label>
+<input class="dv-input" id="t-arr" type="text" value="12 May 2027" aria-describedby="t-arr-msg" autocomplete="off">
+<p class="dv-msg dv-msg--ok" id="t-arr-msg"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Inside the apply window. Apply by 5 May 2027.</span></p>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="t-dep">Departure date</label>
+<input class="dv-input" id="t-dep" type="text" value="24 May 2027" autocomplete="off">
+</div>
+<div class="dv-field">
+<label class="dv-label" for="t-port">Port of entry</label>
+<span class="dv-select"><select class="dv-input" id="t-port"><option>Marrakech Menara Airport</option><option>Casablanca Mohammed V Airport</option><option>Tangier Med Port</option></select></span>
+</div>
+<div class="dv-field">
+<label class="dv-label" for="t-stay">Where you will stay</label>
+<input class="dv-input" id="t-stay" type="text" value="" placeholder="Hotel name or address in Morocco" autocomplete="off">
+</div>
+</div>
+</form>
+<div style="display: flex; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-2)">
+<span></span>
+<a class="dv-btn dv-btn--primary" href="ApplyTravelers.dc.html">Continue</a>
+</div>
+</div>
+<aside aria-label="Order summary" style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4)">
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: var(--space-3)">
+<h2 style="margin: 0; font-size: 18px; line-height: 26px; font-weight: 600">Morocco eVisa</h2>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted)">Single entry · arriving 12 May 2027 · 2 travelers</p>
+<dl class="dv-fees">
+<div class="dv-fees__row"><dt>Government fee<span class="dv-fees__sub">Paid to the Moroccan government · 2 × $77.00</span></dt><dd>$154.00</dd></div>
+<div class="dv-fees__row"><dt>Our service fee<span class="dv-fees__sub">Checking and filing · 2 × $29.00</span></dt><dd>$58.00</dd></div>
+<div class="dv-fees__row dv-fees__row--total"><dt>Total</dt><dd>$212.00</dd></div>
+</dl>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-muted); color: var(--ink); display: flex; gap: var(--space-2); align-items: center"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Saved. You can leave and come back on any device.</p>
+</aside>
+</div>
+</main>
+</div>
+<dc-import name="SiteFooter" theme="{{theme}}" hint-size="100%,181px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":946}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'light' };
+}
+}
+</script>
+</body>
+</html>

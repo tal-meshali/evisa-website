@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Back office: Queue</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" data-product="backoffice" class="dv-app" style="min-height: 900px">
+<nav class="dv-sidenav" aria-label="Back office">
+<p class="dv-sidenav__brand">Discovery Visas<span>Back office</span></p>
+<a href="BOQueue.dc.html" aria-current="page"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Applications</a>
+<a href="BOQueue.dc.html"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>Payments</a>
+<a href="BOQueue.dc.html"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>Countries</a>
+<a href="BOQueue.dc.html"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5 6.5-5s5.700 1.400 6.500 5M16 5.500a3.500 3.500 0 0 1 0 7M18 15.200c1.900.600 3.100 2.100 3.600 4.800"/></svg>Staff</a>
+<a href="BOQueue.dc.html"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Reports</a>
+<p class="dv-sidenav__end" style="margin-bottom: 0">Dana K. · Agent</p>
+</nav>
+<main class="dv-app__main">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4)">
+<h1 class="dv-app__title">Applications</h1>
+<span style="position: relative; display: block; flex: 0 1 380px">
+<svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; inset-inline-start: var(--space-3); top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--ink-muted); pointer-events: none"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+<input class="dv-input dv-input--sm" type="search" aria-label="Search applications" placeholder="Name, passport, order or government reference" autocomplete="off" style="padding-inline-start: var(--space-8)">
+</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: var(--space-4)">
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); padding: var(--space-3) var(--space-4); flex: 1 1 150px"><p style="margin: 0; color: var(--ink-muted)">Overdue</p><p style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--danger)">1</p></div>
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); padding: var(--space-3) var(--space-4); flex: 1 1 150px"><p style="margin: 0; color: var(--ink-muted)">Due today</p><p style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--warning)">3</p></div>
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); padding: var(--space-3) var(--space-4); flex: 1 1 150px"><p style="margin: 0; color: var(--ink-muted)">Unassigned</p><p style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink)">4</p></div>
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); padding: var(--space-3) var(--space-4); flex: 1 1 150px"><p style="margin: 0; color: var(--ink-muted)">Dana K.</p><p style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink)">12 open</p></div>
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); padding: var(--space-3) var(--space-4); flex: 1 1 150px"><p style="margin: 0; color: var(--ink-muted)">Yoav R.</p><p style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink)">9 open</p></div>
+<div style="background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-5); padding: var(--space-3) var(--space-4); flex: 1 1 150px"><p style="margin: 0; color: var(--ink-muted)">Michal S.</p><p style="margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink)">7 open</p></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2)" role="group" aria-label="Filter by status">
+<button class="dv-chip" type="button" aria-pressed="true">All<span class="dv-chip__count">42</span></button><button class="dv-chip" type="button" aria-pressed="false">Draft<span class="dv-chip__count">6</span></button><button class="dv-chip" type="button" aria-pressed="false">Needs info<span class="dv-chip__count">5</span></button><button class="dv-chip" type="button" aria-pressed="false">Ready to submit<span class="dv-chip__count">9</span></button><button class="dv-chip" type="button" aria-pressed="false">Submitted<span class="dv-chip__count">18</span></button><button class="dv-chip" type="button" aria-pressed="false">Approved<span class="dv-chip__count">3</span></button><button class="dv-chip" type="button" aria-pressed="false">Rejected<span class="dv-chip__count">1</span></button>
+<span style="flex-grow: 1"></span>
+<span class="dv-select" style="flex: 0 1 164px"><select class="dv-input dv-input--sm" id="f-country" aria-label="Country"><option>All countries</option><option>Morocco</option><option>Vietnam</option><option>Sri Lanka</option><option>Tanzania</option><option>India</option></select></span>
+<span class="dv-select" style="flex: 0 1 164px"><select class="dv-input dv-input--sm" id="f-agent" aria-label="Agent"><option>All agents</option><option>Dana K.</option><option>Yoav R.</option><option>Michal S.</option><option>Unassigned</option></select></span>
+<span class="dv-select" style="flex: 0 1 164px"><select class="dv-input dv-input--sm" id="f-arr" aria-label="Arrival date"><option>Any arrival date</option><option>Next 7 days</option><option>Next 30 days</option></select></span>
+</div>
+<div class="dv-table-wrap" role="region" aria-label="Application queue" tabindex="0">
+<table class="dv-table">
+<thead><tr><th scope="col">Applicant</th><th scope="col">Country</th><th scope="col">Status</th><th scope="col">Arrival</th><th scope="col" aria-sort="ascending"><button class="dv-table__sort" type="button">File by<svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></svg></button></th><th scope="col">Agent</th><th scope="col">Order</th></tr></thead>
+<tbody hidden="{{hideRows}}">
+<tr><td><a href="BODetailReady.dc.html">Peretz, Eli</a></td><td>India</td><td><span class="dv-badge dv-badge--ready"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Ready to submit</span></td><td>9 May 2027</td><td><span class="dv-due dv-due--overdue"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>Overdue · 1 day</span></td><td>Dana K.</td><td><span class="dv-data">DV-20391</span></td></tr>
+<tr><td><a href="BODetailReady.dc.html">Levi, Noa</a> <span class="dv-table__muted">+1</span></td><td>Morocco</td><td><span class="dv-badge dv-badge--ready"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Ready to submit</span></td><td>12 May 2027</td><td><span class="dv-due dv-due--today"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Today, 17:00</span></td><td>Dana K.</td><td><span class="dv-data">DV-20418</span></td></tr>
+<tr><td><a href="BODetail.dc.html">Levi, Daniel</a> <span class="dv-table__muted">+1</span></td><td>Morocco</td><td><span class="dv-badge"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3.5"/></svg>Draft</span></td><td>12 May 2027</td><td><span class="dv-due dv-due--today"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Today, 17:00</span></td><td>Dana K.</td><td><span class="dv-data">DV-20418</span></td></tr>
+<tr><td><a href="BODetail.dc.html">Haddad, Rami</a></td><td>Tanzania</td><td><span class="dv-badge"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="3 3.5"/></svg>Draft</span></td><td>14 Jun 2027</td><td>Today, 17:00</td><td><span class="dv-table__muted">Unassigned</span> <button class="dv-btn dv-btn--ghost dv-btn--sm" type="button" style="min-height: 28px; padding-inline: var(--space-2)">Assign to me</button></td><td><span class="dv-data">DV-20440</span></td></tr>
+<tr><td><a href="BODetail.dc.html">Cohen, Amir</a></td><td>Vietnam</td><td><span class="dv-badge dv-badge--needs-info"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>Needs info</span></td><td>20 May 2027</td><td>Waiting for traveler</td><td>Yoav R.</td><td><span class="dv-data">DV-20425</span></td></tr>
+<tr><td><a href="BODetailReady.dc.html">Mizrahi, Tamar</a> <span class="dv-table__muted">+1</span></td><td>Sri Lanka</td><td><span class="dv-badge dv-badge--submitted"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Submitted</span></td><td>2 Jun 2027</td><td>Filed 4 May</td><td>Yoav R.</td><td><span class="dv-data">DV-20432</span></td></tr>
+<tr><td><a href="BODetailReady.dc.html">Friedman, Maya</a> <span class="dv-table__muted">+2</span></td><td>Tanzania</td><td><span class="dv-badge dv-badge--approved"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Approved</span></td><td>30 May 2027</td><td>Decided 6 May</td><td>Yoav R.</td><td><span class="dv-data">DV-20446</span></td></tr>
+<tr><td><a href="BODetailReady.dc.html">Golan, Shira</a></td><td>Vietnam</td><td><span class="dv-badge dv-badge--rejected"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Rejected</span></td><td>25 May 2027</td><td>Decided 5 May</td><td>Michal S.</td><td><span class="dv-data">DV-20402</span></td></tr>
+</tbody>
+<tbody hidden="{{hideEmpty}}"><tr><td colspan="7" class="dv-table__empty">No applications match these filters. <a href="BOQueue.dc.html">Clear filters</a></td></tr></tbody>
+</table>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--ink-muted)">
+<p style="margin: 0" hidden="{{hideRows}}">Showing 8 of 42, soonest filing deadline first</p><span></span>
+<div style="display: flex; gap: var(--space-2)"><button class="dv-btn dv-btn--secondary dv-btn--sm" type="button" disabled>Previous</button><button class="dv-btn dv-btn--secondary dv-btn--sm" type="button">Next</button></div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"state":{"editor":"enum","options":["rows","empty"],"default":"rows"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+var p = this.props;
+return Object.assign({ theme: p.theme ?? 'light' }, { hideRows: p.state === 'empty', hideEmpty: p.state !== 'empty' });
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,436 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-28T19:23:33Z"
+ },
+ "title": "Discovery Visas – traveler site",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [
+  {
+   "id": "traveler",
+   "name": "Traveler site"
+  },
+  {
+   "id": "backoffice",
+   "name": "Back office"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 2159,
+   "title": "Home",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Country.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1295,
+   "title": "Country page",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ApplyTrip.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 946,
+   "title": "Apply: Trip",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ApplyTravelers.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1340,
+   "title": "Apply: Travelers",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ApplyDocuments.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1228,
+   "title": "Apply: Documents",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ApplyReview.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 1905,
+   "title": "Apply: Review and pay",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Confirmation.dc.html": {
+   "x": 9120,
+   "y": 0,
+   "w": 1440,
+   "h": 1324,
+   "title": "Confirmation",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MyTrips.dc.html": {
+   "x": 10640,
+   "y": 0,
+   "w": 1440,
+   "h": 1299,
+   "title": "My trips",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Main-phone.dc.html": {
+   "x": 0,
+   "y": 2680,
+   "w": 390,
+   "h": 3211,
+   "title": "Home · phone"
+  },
+  "Country-phone.dc.html": {
+   "x": 470,
+   "y": 2680,
+   "w": 390,
+   "h": 2219,
+   "title": "Country page · phone"
+  },
+  "ApplyTrip-phone.dc.html": {
+   "x": 940,
+   "y": 2680,
+   "w": 390,
+   "h": 1866,
+   "title": "Apply: Trip · phone"
+  },
+  "ApplyTravelers-phone.dc.html": {
+   "x": 1410,
+   "y": 2680,
+   "w": 390,
+   "h": 2716,
+   "title": "Apply: Travelers · phone"
+  },
+  "ApplyDocuments-phone.dc.html": {
+   "x": 1880,
+   "y": 2680,
+   "w": 390,
+   "h": 2228,
+   "title": "Apply: Documents · phone"
+  },
+  "ApplyReview-phone.dc.html": {
+   "x": 2350,
+   "y": 2680,
+   "w": 390,
+   "h": 2777,
+   "title": "Apply: Review and pay · phone"
+  },
+  "Confirmation-phone.dc.html": {
+   "x": 2820,
+   "y": 2680,
+   "w": 390,
+   "h": 1660,
+   "title": "Confirmation · phone"
+  },
+  "MyTrips-phone.dc.html": {
+   "x": 3290,
+   "y": 2680,
+   "w": 390,
+   "h": 1607,
+   "title": "My trips · phone"
+  },
+  "Main-dark.dc.html": {
+   "x": 0,
+   "y": 7167,
+   "w": 1440,
+   "h": 2159,
+   "title": "Home · dark"
+  },
+  "ApplyReview-dark.dc.html": {
+   "x": 1520,
+   "y": 7167,
+   "w": 1440,
+   "h": 1905,
+   "title": "Apply: Review and pay · dark"
+  },
+  "MyTrips-dark.dc.html": {
+   "x": 3040,
+   "y": 7167,
+   "w": 1440,
+   "h": 1299,
+   "title": "My trips · dark"
+  },
+  "Main-dark-phone.dc.html": {
+   "x": 4560,
+   "y": 7167,
+   "w": 390,
+   "h": 3211,
+   "title": "Home · dark · phone"
+  },
+  "ApplyDocuments-dark-phone.dc.html": {
+   "x": 5030,
+   "y": 7167,
+   "w": 390,
+   "h": 2228,
+   "title": "Apply: Documents · dark · phone"
+  },
+  "SiteHeader.dc.html": {
+   "x": 0,
+   "y": 11654,
+   "w": 1440,
+   "h": 65,
+   "title": "Site header",
+   "expand": "fill"
+  },
+  "SiteFooter.dc.html": {
+   "x": 1520,
+   "y": 11654,
+   "w": 1440,
+   "h": 181,
+   "title": "Site footer",
+   "expand": "fill"
+  },
+  "BOQueue.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Queue",
+   "page": "backoffice",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BODetail.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 1030,
+   "title": "Application detail · checks fail",
+   "page": "backoffice",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BORequestInfo.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 1440,
+   "h": 1030,
+   "title": "Request info dialog",
+   "page": "backoffice",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BODetailReady.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1142,
+   "title": "Submission panel · reference missing",
+   "page": "backoffice",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BORecordDecision.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 1142,
+   "title": "Record decision dialog · approval",
+   "page": "backoffice",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "BODetailActivity.dc.html": {
+   "x": 7600,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Activity log",
+   "page": "backoffice"
+  },
+  "BOQueue-empty.dc.html": {
+   "x": 0,
+   "y": 1562,
+   "w": 1440,
+   "h": 900,
+   "title": "Queue · no match",
+   "page": "backoffice"
+  },
+  "BORecordDecision-refused.dc.html": {
+   "x": 1520,
+   "y": 1562,
+   "w": 1440,
+   "h": 1142,
+   "title": "Record decision dialog · refusal",
+   "page": "backoffice"
+  },
+  "BOQueue-dark.dc.html": {
+   "x": 0,
+   "y": 3124,
+   "w": 1440,
+   "h": 900,
+   "title": "Queue · dark",
+   "page": "backoffice"
+  },
+  "BODetailReady-dark.dc.html": {
+   "x": 1520,
+   "y": 3124,
+   "w": 1440,
+   "h": 1142,
+   "title": "Submission panel · dark",
+   "page": "backoffice"
+  },
+  "BORequestInfo-dark.dc.html": {
+   "x": 3040,
+   "y": 3124,
+   "w": 1440,
+   "h": 1030,
+   "title": "Request info dialog · dark",
+   "page": "backoffice"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Country.dc.html",
+  "ApplyTrip.dc.html",
+  "ApplyTravelers.dc.html",
+  "ApplyDocuments.dc.html",
+  "ApplyReview.dc.html",
+  "Confirmation.dc.html",
+  "MyTrips.dc.html",
+  "Main-phone.dc.html",
+  "Country-phone.dc.html",
+  "ApplyTrip-phone.dc.html",
+  "ApplyTravelers-phone.dc.html",
+  "ApplyDocuments-phone.dc.html",
+  "ApplyReview-phone.dc.html",
+  "Confirmation-phone.dc.html",
+  "MyTrips-phone.dc.html",
+  "Main-dark.dc.html",
+  "ApplyReview-dark.dc.html",
+  "MyTrips-dark.dc.html",
+  "Main-dark-phone.dc.html",
+  "ApplyDocuments-dark-phone.dc.html",
+  "SiteHeader.dc.html",
+  "SiteFooter.dc.html",
+  "BOQueue.dc.html",
+  "BODetail.dc.html",
+  "BORequestInfo.dc.html",
+  "BODetailReady.dc.html",
+  "BORecordDecision.dc.html",
+  "BODetailActivity.dc.html",
+  "BOQueue-empty.dc.html",
+  "BORecordDecision-refused.dc.html",
+  "BOQueue-dark.dc.html",
+  "BODetailReady-dark.dc.html",
+  "BORequestInfo-dark.dc.html"
+ ],
+ "notes": {
+  "t-desktop": {
+   "x": 0,
+   "y": -300,
+   "text": "Traveler site · desktop",
+   "kind": "title1",
+   "maxW": 12080
+  },
+  "t-phone": {
+   "x": 0,
+   "y": 2380,
+   "text": "Traveler site · phone",
+   "kind": "title1",
+   "maxW": 3680
+  },
+  "t-dark": {
+   "x": 0,
+   "y": 6867,
+   "text": "Dark mode",
+   "kind": "title1",
+   "maxW": 5420
+  },
+  "t-parts": {
+   "x": 0,
+   "y": 11354,
+   "text": "Shared header and footer",
+   "kind": "title1",
+   "maxW": 2960
+  },
+  "n-motion": {
+   "x": -560,
+   "y": 0,
+   "w": 480,
+   "fill": "green",
+   "text": "Motion (not visible on static frames)\n\nBetween screens: the header and stepper hold still. The old screen fades out in 180ms; the new one fades in and slides 16px in the direction of travel over 280ms, ease-out.\n\nOn scroll (home and country page only): sections fade and rise 12px once as they enter the view, 500ms, 50ms apart.\n\nThe destinations gallery shows whole cards only (1 on a phone, up to 4 on a desktop). A swipe moves exactly one card, and the dots under it show the position and jump to it. The search box filters it as you type (try both in Play).\n\nButtons scale to 0.97 on press. With reduced motion on, movement is removed and fades stay.\n\nFull rules: Motion component in the Discovery Visas design system."
+  },
+  "n-sample": {
+   "x": -560,
+   "y": 700,
+   "w": 480,
+   "fill": "orange",
+   "text": "Sample content\n\nFees, validity, stay lengths, decision times, dates, names and order numbers are samples. Text in [BRACKETS] is still to be decided: company details and the document retention period.\n\nFlags are the 4:3 SVG files from the flag-icons set."
+  },
+  "n-address": {
+   "x": -560,
+   "y": 1180,
+   "w": 480,
+   "fill": "blue",
+   "text": "Address lookup (Apply: Travelers)\n\nCity and Street suggest as you type and are checked against the Israeli government's lists of cities and streets (data.gov.il). Street suggestions are limited to the chosen city.\n\nThe official lists are in Hebrew, so the last field shows the address in English letters for the visa form. The traveler can correct it.\n\nNo match, or an address outside Israel: the traveler types it freely and an agent checks it."
+  },
+  "bo-t1": {
+   "x": 0,
+   "y": -300,
+   "text": "Back office · P0 screens",
+   "kind": "title1",
+   "maxW": 9040,
+   "page": "backoffice"
+  },
+  "bo-t2": {
+   "x": 0,
+   "y": 1262,
+   "text": "Other states",
+   "kind": "title1",
+   "maxW": 2960,
+   "page": "backoffice"
+  },
+  "bo-t3": {
+   "x": 0,
+   "y": 2824,
+   "text": "Dark mode",
+   "kind": "title1",
+   "maxW": 4480,
+   "page": "backoffice"
+  },
+  "bo-rules": {
+   "x": -560,
+   "y": 0,
+   "w": 480,
+   "fill": "green",
+   "page": "backoffice",
+   "text": "Back office rules\n\nDesktop only. Rubik for everything, 36px controls, 14px text. No animation: screens, sorting and dialogs change instantly.\n\nStatuses are fixed: Draft, Needs info, Ready to submit, Submitted, then Approved or Rejected. The last two can only be set in Record decision, with the government reference and file.\n\nSteps marked By hand (CAPTCHA, final submit) are always done by the agent.\n\nThe queue sorts by filing deadline, soonest first. Overdue and due today stand out with an icon and words, not colour alone."
+  },
+  "bo-sample": {
+   "x": -560,
+   "y": 760,
+   "w": 480,
+   "fill": "orange",
+   "page": "backoffice",
+   "text": "Sample content and what is not designed yet\n\nNames, counts, dates, fees and references are samples.\n\nNot designed yet (P1 and P2 in the plan): country config editor, payments and refunds, staff and roles, messages, reports. Pre-filling the official form automatically is P1; here the agent fills it by hand.\n\nEvery screen has a theme switch in its Tweaks. Queue also has rows / empty; detail has details / activity; Record decision has approved / refused."
+  }
+ },
+ "designSystems": [
+  {
+   "title": "Discovery Visas",
+   "namespace": "discoveryvisas",
+   "artifact": "https://claude.ai/code/artifact/82e51d9d-1199-4d8b-a822-0c31cf825f16",
+   "version": "1795897064-815e",
+   "copiedAt": "2026-11-28T20:18:00Z"
+  }
+ ]
+}

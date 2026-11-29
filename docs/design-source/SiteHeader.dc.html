@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Site header</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="dv-theme.css">
+<link rel="stylesheet" href="ds/discoveryvisas/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Frank+Ruhl+Libre:wght@400;500;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div data-theme="{{theme}}" class="dv-page" style="min-height: 100%">
+<header style="background: var(--surface); border-bottom: 1px solid var(--border)">
+<div class="dv-wrap" style="display: flex; align-items: center; gap: var(--space-4); min-height: 64px">
+<a href="Main.dc.html" style="color: var(--ink); text-decoration: none; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap">Discovery Visas</a>
+<nav aria-label="Main" class="dv-hide-narrow" style="display: flex; gap: var(--space-6); margin-inline-start: var(--space-4); font-size: 14px; line-height: 20px; font-weight: 500">
+<a href="Main.dc.html" style="color: var(--ink-muted); text-decoration: none">Destinations</a>
+<a href="Country.dc.html" style="color: var(--ink-muted); text-decoration: none">Pricing</a>
+<a href="Country.dc.html" style="color: var(--ink-muted); text-decoration: none">Help</a>
+</nav>
+<span style="flex-grow: 1"></span>
+<a class="dv-btn dv-btn--secondary dv-btn--sm" href="MyTrips.dc.html" style="min-height: var(--tap-min)">My trips</a>
+<button class="dv-btn dv-btn--ghost dv-show-narrow" type="button" aria-label="Open menu" style="min-height: var(--tap-min); color: var(--ink)"><svg class="dv-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</div>
+</header>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":65}}'>
+class Component extends DCLogic {
+renderVals() {
+return { theme: this.props.theme ?? 'light' };
+}
+}
+</script>
+</body>
+</html>

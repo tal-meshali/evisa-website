@@ -1,0 +1,109 @@
+/* Discovery Visas canvas theme. Variables generated from the design system's tokens.json; edit tokens there, not here. */
+:root, [data-theme="light"] {
+  --bg: #fafaf8;
+  --surface: #ffffff;
+  --surface-tint: #ecece5;
+  --surface-hover: #f4f4f0;
+  --border: #e2e2da;
+  --border-strong: #7d7d69;
+  --ink: #1e2a20;
+  --ink-muted: #556057;
+  --brand: #24583a;
+  --brand-hover: #1b452d;
+  --brand-soft: #dbe9d6;
+  --on-brand: #ffffff;
+  --focus: var(--ink);
+  --info: #1d4f7a;
+  --info-bg: #dce9f5;
+  --warning: #7a4300;
+  --warning-bg: #fbe7c2;
+  --success: #0b5d57;
+  --success-bg: #d5eeea;
+  --danger: #9b2c1d;
+  --danger-bg: #f9dcd5;
+  --scrim: rgba(17, 23, 17, 0.55);
+  --shadow-sm: 0 1px 2px rgba(30, 42, 32, 0.08);
+  --shadow-md: 0 4px 12px rgba(30, 42, 32, 0.1), 0 1px 2px rgba(30, 42, 32, 0.06);
+  --shadow-lg: 0 16px 40px rgba(30, 42, 32, 0.16), 0 2px 6px rgba(30, 42, 32, 0.08);
+}
+[data-theme="dark"] {
+  --bg: #0a0c0a;
+  --surface: #141714;
+  --surface-tint: #20241f;
+  --surface-hover: #1a1e1a;
+  --border: #2b302a;
+  --border-strong: #7a8a76;
+  --ink: #eef1e8;
+  --ink-muted: #a6b0a4;
+  --brand: #8fd3a2;
+  --brand-hover: #a8dfb7;
+  --brand-soft: #22402d;
+  --on-brand: #0c2a17;
+  --focus: var(--ink);
+  --info: #a9d0f2;
+  --info-bg: #17324a;
+  --warning: #f6c66a;
+  --warning-bg: #3f2c08;
+  --success: #7fdccf;
+  --success-bg: #0e3531;
+  --danger: #ffab9c;
+  --danger-bg: #47160f;
+  --scrim: rgba(0, 0, 0, 0.65);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 999px;
+  --duration-press: 140ms;
+  --duration-fast: 160ms;
+  --duration-base: 220ms;
+  --duration-screen-out: 180ms;
+  --duration-screen-in: 280ms;
+  --duration-reveal: 500ms;
+  --stagger-step: 50ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --bp-sm: 480px;
+  --bp-md: 768px;
+  --bp-lg: 1024px;
+  --container-form: 640px;
+  --container-page: 1120px;
+  --control-height: 48px;
+  --control-height-sm: 36px;
+  --tap-min: 44px;
+  --font-serif: "Frank Ruhl Libre", Georgia, "Times New Roman", serif;
+  --font-sans: Rubik, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+/* Layout helpers: pages respond to their own width, so the same screen works in a 1440 frame and a 390 frame */
+.dv-page { container-type: inline-size; background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 16px; line-height: 24px; }
+.dv-wrap { box-sizing: border-box; width: 100%; max-width: calc(var(--container-page) + 2 * var(--space-8)); margin-inline: auto; padding-inline: var(--space-8); }
+.dv-section { padding-block: var(--space-16); }
+.dv-display { margin: 0; font-family: var(--font-serif); font-size: 48px; line-height: 52px; font-weight: 500; letter-spacing: -0.01em; }
+.dv-show-narrow { display: none !important; }
+@container (max-width: 700px) {
+  .dv-wrap { padding-inline: var(--space-4); }
+  .dv-section { padding-block: var(--space-12); }
+  .dv-display { font-size: 32px; line-height: 38px; }
+  .dv-hide-narrow { display: none !important; }
+  .dv-show-narrow { display: inline-flex !important; }
+  .dv-stack-narrow { flex-direction: column; align-items: stretch !important; }
+}

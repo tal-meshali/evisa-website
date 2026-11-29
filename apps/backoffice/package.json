@@ -1,0 +1,34 @@
+{
+  "name": "@evisa/backoffice",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "start": "next start -p 3001",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.1.0",
+    "better-auth": "^1.3.0",
+    "@evisa/core": "workspace:*",
+    "@evisa/countries": "workspace:*",
+    "@evisa/db": "workspace:*",
+    "@evisa/ui": "workspace:*",
+    "@evisa/payments": "workspace:*",
+    "@evisa/emails": "workspace:*",
+    "@evisa/legal": "workspace:*",
+    "@evisa/filler": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@playwright/test": "^1.55.0",
+    "@axe-core/playwright": "^4.10.0"
+  }
+}
