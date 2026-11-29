@@ -25,24 +25,30 @@ Everything that depends on Tal, the accountant or the lawyer is listed in `ASSUM
 - **Stub gateway.** Redirect model. `providerRef` is derived from a hash of the request, so the same request
   gives the same reference while the charge is pending (idempotent retry); a new attempt after a finished
   charge gets a numbered suffix. Webhooks are signed `HMAC-SHA256(secret, "<t>.<rawBody>")` and carried in
-  one header `x-evisa-stub-signature: t=<unix seconds>,v1=<hex>`. Verification order: header present,
-  timestamp inside the window (default 300 s, both directions), constant-time signature compare, payload
-  schema, then replay (event id seen before inside the window). Errors are `WebhookVerificationError`
-  with a `code`, so the app can answer a replay with 200 and everything else with 400.
-- **Replay guard is not idempotency.** It is in memory, per gateway instance. The service layer must still
-  treat `providerRef` plus event `id` as an idempotency key when it marks an order paid.
+  one header `x-evisa-stub-signature: t=<unix seconds>,v1=<hex>`, with the HMAC over the raw bytes.
+  Verification order: exactly one header, timestamp inside the window (default 300 s, both directions),
+  constant-time signature compare, payload schema, then the event is checked against the stored charge
+  (unknown reference, other order number or different lines are refused). Errors are
+  `WebhookVerificationError` with a `code`.
+- **No replay guard in the gateway (changed after review, B3).** `verifyWebhook` keeps no memory of events.
+  A retry after a downstream failure must verify again, and an in-memory list protects nothing across
+  route handlers, instances and restarts. Idempotency on `providerRef` plus event `id` is the service
+  layer's job. The route answers 400 on a verification failure, 5xx when the service layer fails (so the
+  sender retries), and 200 only after the service layer accepted the event or recognised a duplicate.
 - **Stub checkout page.** A complete HTML document with no card fields at all, labelled "Test payment page,
   no real card is charged", showing the two fee sections and three buttons that post `outcome=pay|decline|cancel`
   to an app-owned action URL. The app then calls `completeStubCharge(providerRef, outcome)`, which returns
   `{ url, rawBody, headers, redirectTo }`; the app POSTs it to its own webhook route. The package itself
   makes no network call.
-- **Charge store.** `MemoryChargeStore` (tests) and `FileChargeStore` (dev: Next.js route handlers do not
-  reliably share module memory, so an in-memory store can lose the charge between the redirect and the
-  checkout page).
+- **Charge store.** The gateway instance holds no state; everything is in the `ChargeStore`.
+  `createStubGateway` always uses a `FileChargeStore` (`PAYMENT_STUB_STORE_DIR`, default the OS temp
+  directory, atomic writes), because Next.js route handlers do not share module memory.
+  `MemoryChargeStore` is for tests that build the gateway by hand.
 - **Factory.** `createGateway(env)` implements `stub` only. The four candidate gateways throw
-  `GatewayNotConfiguredError` ("not configured: pending gateway decision"). The stub refuses to start when
-  `NODE_ENV=production` unless `PAYMENT_STUB_ALLOW_IN_PRODUCTION=1`, because a fake pay page that marks
-  orders paid must not go live by accident.
+  `GatewayNotConfiguredError` ("not configured: pending gateway decision").
+- **The stub fails closed (changed after review, S1).** It is built only when `NODE_ENV` is exactly
+  `development` or `test`, or with `PAYMENT_STUB_ALLOW_IN_PRODUCTION=1` and a secret of 32+ characters.
+  The same check is in the `StubGateway` constructor. Unset, `Production` and `staging` are all refused.
 - **Receipt.** Built from lines, so a VAT answer changes parameters, not code. Two sections with their own
   totals. Charged amounts are treated as VAT-inclusive (assumption); VAT is computed once per section on
   the section total. When `appliesToGovernmentFee` is `null` the government section carries
@@ -59,10 +65,17 @@ Everything that depends on Tal, the accountant or the lawyer is listed in `ASSUM
 - Payloads identify travelers by number ("Traveler 2"), never by name. `action_needed` takes field labels
   only: no values, no agent free text. `decision_ready` takes a sign-in URL and nothing about the outcome;
   its schema is strict, so an `outcome` key is refused.
-- Free-text payload fields (destination name, field labels) are scanned at render time for passport-number
-  and MRZ shapes and for a date-of-birth label with a value. URLs and codes are not scanned, because a random
-  token could match by chance and block a sign-in email. A bare label such as "Date of birth" is allowed in
-  `action_needed` (it tells the traveler what to fix and reveals nothing); a label with a value is refused.
+- **No free text reaches an email (changed after review, B1).** Growing the regexes was the wrong fix;
+  the channels are closed instead. `renderEmail` takes a required `context`: links must be https on an
+  allowed origin with no user part; `destinationName` must be on the caller's list of country names;
+  every `fieldLabel` must be on the caller's list of config field labels; both are also letters-only
+  shapes with no digits. A government reference is `{ reference, checkedNotPassportNumber: true }`, has no
+  spaces, and is refused when it has a passport-number, MRZ or date shape. The patterns are a second line
+  of defence: they normalise full-width digits and digits split by spaces or hyphens, skip web addresses,
+  and ignore `DV-` order numbers and decimals. A bare allow-listed label such as "Date of birth" is
+  allowed in `action_needed` (it tells the traveler what to fix and reveals nothing).
+- The dev mail transports fail closed like the stub gateway (S2): `development` or `test` only, or
+  `MAIL_ALLOW_DEV_TRANSPORT=1`.
 - The guard test renders every template from fixtures and scans subject, HTML and text.
 - Every email ends with the same footer: the private-service line and the company details from `brand`.
 - Mailers: `FileMailer` (`.eml` plus `.json` in a dev outbox), `ConsoleMailer`, `MemoryMailer`. No SMTP or
@@ -75,9 +88,17 @@ Everything that depends on Tal, the accountant or the lawyer is listed in `ASSUM
   listed in the page's `pending` array, so the apps can show "n items pending" and a test can prove nothing
   unresolved slips through unlisted.
 - Every page starts with the banner "Draft, not reviewed by a lawyer" and returns `draft: true`.
-- Internal documents (breach runbook, data-request procedure) are marked `audience: 'internal'`; the
-  traveler site must list only `public` pages.
+- **Plan defaults are not decisions (changed after review, B2).** The package cannot tell a `POLICY`
+  default from a confirmed value, so `params.confirmed` has one flag per group (retention, refunds, VAT,
+  markets served), all false by default. An unconfirmed value is still printed but followed by a visible
+  `[PENDING ...: confirm ...]` marker and listed in `pending`. The EU sentence is a parameter.
+- **Legal positions need sign-off (S10).** Nine statements that are legal conclusions or commitments are
+  pending items until approved wording is passed in `params.approved`. Three more were removed, and the
+  accessibility measures are worded as aims.
+- Internal documents (breach runbook, data-request procedure) are `audience: 'internal'`.
+  `getLegalPage` serves them only to a caller that passes `{ audience: 'internal' }` (S8), so a public
+  `/legal/[slug]` route cannot publish them by accident. Every public page ends with the private-service line.
 - `COLLECTION_NOTICE(params)` returns both markdown and structured items (purpose, recipients, required,
-  access and correction) plus a content hash for the consent record.
+  access and correction) plus a SHA-256 content hash for the consent record, the same hash as the notice page.
 - Legal statements stay inside what `docs/plan.md` says, and each is worded as our practice or marked
   for the lawyer, not as a statement of what the law requires.
