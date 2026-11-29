@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { WebhookVerificationError, readHeader, type WebhookHeaders } from './gateway.ts';
+import { WebhookVerificationError, readHeader, type WebhookHeaders } from './gateway';
 
 export const STUB_SIGNATURE_HEADER = 'x-evisa-stub-signature';
 export const DEFAULT_TOLERANCE_SECONDS = 300;

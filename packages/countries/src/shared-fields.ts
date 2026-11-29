@@ -22,7 +22,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 50 } }],
+    rules: [{ name: 'latinName' }, { name: 'maxLength', params: { max: 50 } }],
   },
   {
     key: 'surname',
@@ -32,7 +32,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 50 } }],
+    rules: [{ name: 'latinName' }, { name: 'maxLength', params: { max: 50 } }],
   },
   {
     key: 'dateOfBirth',
@@ -65,7 +65,6 @@ const SHARED = [
     level: 'traveler',
     type: 'country',
     required: true,
-    rules: [{ name: 'servedNationality' }],
   },
   {
     key: 'passport.type',
@@ -85,7 +84,7 @@ const SHARED = [
     level: 'traveler',
     type: 'text',
     required: true,
-    rules: [{ name: 'pattern', params: { regex: '^[A-Z0-9]{6,12}$' } }],
+    rules: [{ name: 'passportNumber' }],
     sensitive: true,
   },
   {
@@ -105,7 +104,7 @@ const SHARED = [
     level: 'traveler',
     type: 'date',
     required: true,
-    rules: [{ name: 'afterField', params: { field: 'passport.issueDate' } }, { name: 'passportValidForTrip' }],
+    rules: [{ name: 'afterField', params: { field: 'passport.issueDate' } }],
     sensitive: true,
   },
   {
@@ -116,7 +115,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 80 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 80 } }],
     sensitive: true,
   },
   {
@@ -127,7 +126,6 @@ const SHARED = [
     level: 'trip',
     type: 'email',
     required: true,
-    rules: [{ name: 'emailFormat' }],
   },
   {
     key: 'mobile',
@@ -137,7 +135,6 @@ const SHARED = [
     level: 'traveler',
     type: 'phone',
     required: true,
-    rules: [{ name: 'e164Phone' }],
   },
   {
     key: 'home.line1',
@@ -147,7 +144,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 80 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 80 } }],
     sensitive: true,
   },
   {
@@ -157,7 +154,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: false,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 80 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 80 } }],
     sensitive: true,
   },
   {
@@ -167,7 +164,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 60 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 60 } }],
     sensitive: true,
   },
   {
@@ -178,7 +175,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 60 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 60 } }],
     sensitive: true,
   },
   {
@@ -208,7 +205,7 @@ const SHARED = [
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 200 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 200 } }],
     sensitive: true,
   },
 ] as const satisfies readonly FieldInput[];
@@ -243,7 +240,7 @@ export function placeOfBirth(official?: OfficialMappingInput): FieldInput {
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 60 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 60 } }],
     sensitive: true,
     ...(official ? { official } : {}),
   };
@@ -258,7 +255,7 @@ export function occupation(official?: OfficialMappingInput): FieldInput {
     level: 'traveler',
     type: 'latinText',
     required: true,
-    rules: [{ name: 'latinAddress' }, { name: 'maxLength', params: { max: 60 } }],
+    rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 60 } }],
     ...(official ? { official } : {}),
   };
 }

@@ -1,4 +1,4 @@
-import type { ChargeRequest, PaymentEvent } from './types.ts';
+import type { ChargeRequest, PaymentEvent } from './types';
 
 export type WebhookHeaders = Headers | Record<string, string | string[] | undefined>;
 

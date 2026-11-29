@@ -27,7 +27,7 @@
 .dv-main--top-lg { padding-block-start: var(--space-10); }
 .dv-main--flush-top { padding-block-start: 0; }
 /* 3. Decorative backdrop behind the apply flow. No image ships with the package: the app sets
-      --dv-backdrop-image: url(...) on this class from its own stylesheet. */
+      the --dv-backdrop-image custom property (a CSS image) on this class from its own stylesheet. */
 .dv-backdrop { position: relative; isolation: isolate; overflow: hidden; }
 .dv-backdrop::before {
   content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;

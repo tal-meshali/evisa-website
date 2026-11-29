@@ -1,42 +1,34 @@
 /**
- * The rule names the country configs use. `@evisa/core` implements them; a test in this package fails if a
- * config names a rule that is not listed here, so the two packages cannot drift silently.
+ * The rule names the country configs use, with their parameters. `@evisa/core` (`src/rules.ts`, `RULES`)
+ * implements them; this package cannot import core (dependency direction), so the names are listed here
+ * and a test fails if a config uses a name that is not in this list. Add a name here only after core
+ * implements it.
  *
- * Rules are data: a name plus JSON parameters. No functions in configs.
+ * Not field rules, because core checks them from `timing` and the order's own dates: the apply window,
+ * the passport validity rule, and whether the nationality is served by the product. Field types
+ * (`email`, `phone`, `date`, `country`, `select`, `latinText`) are also checked by core without a rule.
  */
 export const KNOWN_RULES = {
-  /** Latin letters, spaces, hyphens and apostrophes only (as in the passport's machine-readable lines). */
+  /** ASCII printable characters only (no Hebrew, no accented letters). */
   latinOnly: 'no params',
-  /** Latin letters, digits and common address punctuation only. */
-  latinAddress: 'no params',
-  /** params: { max: number } */
+  /** Latin letters, space, hyphen, apostrophe and full stop; starts with a letter. As printed in a passport. */
+  latinName: 'no params',
   maxLength: '{ max }',
-  /** params: { regex: string } - tested against the upper-cased, trimmed value. */
-  pattern: '{ regex }',
+  /** 6 to 9 letters or digits. */
+  passportNumber: 'no params',
   /** Date is today or earlier (Asia/Jerusalem). */
   notFuture: 'no params',
   /** Date is today or later (Asia/Jerusalem). */
   notPast: 'no params',
-  /** params: { field: string } - date is strictly after the other field's date. */
+  /** Date is strictly after the other field's date. */
   afterField: '{ field }',
-  /** params: { field: string } - date is the same day as or after the other field's date. */
-  onOrAfterField: '{ field }',
-  /** params: { field: string, max: number } - at most `max` days after the other field's date. */
-  maxDaysAfterField: '{ field, max }',
-  /** Phone number that normalises to E.164 (+972...). */
-  e164Phone: 'no params',
-  /** Syntactically valid email address. */
-  emailFormat: 'no params',
-  /** Value is one of the nationalities of the order's product (`products[].nationalities`). */
-  servedNationality: 'no params',
-  /** Passport expiry satisfies the country's `timing.passportValidDays` / `passportValidFrom`. */
-  passportValidForTrip: 'no params',
-  /** Arrival date is inside the country's apply window (`timing.earliest/latestDaysBeforeArrival`). */
-  withinApplyWindow: 'no params',
-  /** params: { value: string | boolean | number } - any other answer means we cannot file online. */
-  mustEqual: '{ value }',
-  /** params: { min: number } - a number of at least `min`. */
-  minNumber: '{ min }',
+  /** Date is the same day as or after the other field's date. */
+  notBeforeField: '{ field }',
+  /** Date is at most `days` days after the order's arrival date (`on: "arrival"`), exit date or today. */
+  maxDaysAfter: '{ days, on? }',
+  /** Value (as text) is one of `values`. `{ values: [false] }` on a boolean means: only "No" can be filed. */
+  oneOf: '{ values }',
+  min: '{ min }',
 } as const;
 
 export type KnownRuleName = keyof typeof KNOWN_RULES;

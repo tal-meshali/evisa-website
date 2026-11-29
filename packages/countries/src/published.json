@@ -1,0 +1,27 @@
+[
+  {
+    "code": "IN",
+    "version": 1,
+    "hash": "144bc8fe491a308c748ee48f8d67e5a251d705df1618b448b6aaaba123efc3e6"
+  },
+  {
+    "code": "LK",
+    "version": 1,
+    "hash": "f6587e33ebc1926b44cec017556e02b10104a3c8f4d3569a76ca654dffc81dea"
+  },
+  {
+    "code": "MA",
+    "version": 1,
+    "hash": "70da11d1acc95fb51c71a76781b1669f7af75c600cb7dd9f0a2b12a2d1bd6fb7"
+  },
+  {
+    "code": "TZ",
+    "version": 1,
+    "hash": "724a3d9dcb77b8c369a32059ed7348ca9050f189ce030471aff9c932681bba66"
+  },
+  {
+    "code": "VN",
+    "version": 1,
+    "hash": "8a9dbf765cf34c1a2a2a7af2128ddf6e1e7ee3f700e06a2991fc45507f3cf3e2"
+  }
+]

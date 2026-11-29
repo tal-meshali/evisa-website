@@ -1,1 +1,9 @@
-export {};
+/**
+ * @evisa/emails: the transactional emails and dev mail transports. No email carries passport data.
+ * See README.md for the public API.
+ */
+export * from './types';
+export { renderEmail, formatMinor, formatDate, PRIVATE_SERVICE_LINE } from './render';
+export * from './mailer';
+export * from './guard';
+export { EMAIL_FIXTURES, FIXTURE_BRAND } from './fixtures';

@@ -479,7 +479,10 @@ textarea.dv-input { padding-block: var(--space-3); min-height: 96px; resize: ver
 /* ---------- Fee summary additions ---------- */
 .dv-fees--sm { font-size: 14px; line-height: 20px; }
 .dv-fees--sm .dv-fees__row { padding-block: var(--space-2); }
-.dv-fees dd .dv-fees__sub { text-align: end; }
+.dv-fees__row > dt { flex: 1 1 0; min-width: 0; }
+.dv-fees__row > dd { flex: none; text-align: end; }
+/* Sub-line under an amount: the government's price in its own currency. It may wrap; the amounts never do. */
+.dv-fees dd .dv-fees__sub { max-inline-size: 16ch; margin-inline-start: auto; white-space: normal; text-align: end; }
 .dv-fees__amount { direction: ltr; unicode-bidi: isolate; }
 
 /* ---------- Upload additions ---------- */
@@ -498,6 +501,10 @@ textarea.dv-input { padding-block: var(--space-3); min-height: 96px; resize: ver
 
 /* ---------- Key and value rows without a check column ---------- */
 .dv-kv--plain .dv-kv__row { grid-template-columns: 96px minmax(0, 1fr); }
+
+/* Second line under a value */
+.dv-kv__sub { display: block; font-size: 12px; line-height: 16px; color: var(--ink-muted); white-space: normal; }
+.dv-kv__row:has(.dv-kv__sub) { align-items: start; }
 
 /* ---------- Checklist additions ---------- */
 .dv-checklist__byhand { justify-self: start; }
@@ -518,6 +525,8 @@ dialog.dv-dialog { padding: 0; border: 0; margin: var(--space-16) auto auto; max
 dialog.dv-dialog:not([open]) { display: none; }
 dialog.dv-dialog::backdrop { background: var(--scrim); }
 .dv-dialog__close { margin: 0; }
+.dv-dialog--wide { max-width: 880px; }
+dialog.dv-dialog--wide { max-width: min(880px, calc(100% - 2 * var(--space-4))); }
 
 /* ---------- Round marker: avatar, step number, success mark ---------- */
 .dv-avatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--surface-tint); color: var(--ink-muted); font-size: 14px; font-weight: 600; }

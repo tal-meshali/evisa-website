@@ -1,0 +1,117 @@
+# Country configs: where each value came from
+
+Package: `packages/countries`. Nothing here was read from a website by this build: every value was taken
+from local project files (the family fillers, the local mocks, the plan and the team's notes). No config
+is verified, so `canGoLive()` refuses all of them.
+
+Three labels are used below.
+
+- **Mock**: from the local mock or the filler's `targets/mock.js`. The mocks model the public flow and are
+  simpler than the live forms.
+- **Live map**: from the filler's `targets/live.js` or the team's notes about the real portal.
+- **Unverified**: assumed or illustrative; nobody has confirmed it on the real portal.
+
+## Applies to all three offered countries
+
+| Item | Value | Status |
+|---|---|---|
+| Service fee | ILS 99.00 per traveler, `placeholder: true` | Placeholder (decision 4). The design shows US$29; this is a stand-in in shekels, not a conversion |
+| Filing promise | 16 working hours after payment | Unverified: the plan names a promise but no number. Needs Tal |
+| Latest apply day | 7 days before arrival | Unverified, illustrative |
+| Nationalities | `ISR` only | Plan decision 6 |
+| Traveler `email` | No official mapping | Plan decision 3 (pending): the agency mailbox is typed on government forms, not the traveler's address. If Tal decides otherwise, map `email` in each config |
+| Sex options | F and M only | The fillers' Morocco and Vietnam templates offer F or M; Sri Lanka's live form lists Male and Female. X is not offered |
+| Passport type | One option, "ordinary" | The fillers refuse or warn on other types |
+| Shared home address | Structured (`home.*`) plus one line (`homeAddress`) | Sri Lanka's live form wants the parts; Vietnam's wants one line; the design has "Address in English letters". `home.state` is required for everyone because Sri Lanka's live form requires it |
+| Service declarations | Five statements | Draft wording for the lawyer (decision 1) |
+| Hebrew | Not written | English only at launch (decision 8) |
+| Labels in `official.name` | Our wording plus the form's id in [brackets] | Unverified: visible labels were not recorded for any portal |
+
+## Sri Lanka (LK): ETA, group filing, up to 10
+
+From the mock (`srilanka-eta-mock`, `targets/mock.js`):
+- Steps: application type and ETA type with terms, applicant form, contact, confirm, payment only if a fee is due, reference number.
+- Fields: title, surname, other names, date of birth, gender, nationality, country of birth, occupation, passport number and dates, purpose, intended arrival date, address in Sri Lanka, home address, email twice, phone.
+- Group of up to 10 under one reference; ISR fee waived.
+
+From the live map (`targets/live.js`, application page read on 2026-11-27, nothing typed; note `reference-srilanka-eta-family`):
+- Government fee 0 for Israeli passports since 2026-05-25; 30 days, double entry; ETA still required. Read on eta.gov.lk on 2026-11-27 (`sourceUrl`, `checkedAt` set).
+- Use within 3 months of issue (`validityDays: 90`, earliest apply 90 days before arrival). Passport valid 6 months from arrival (`183` days).
+- Page order: Terms & Conditions ("I Agree"), then the chooser (Individual or Group), then one page with every field.
+- Field ids, the mm-dd-yyyy calendar format, date of birth and passport number entered twice, structured address, telephone (required) and mobile, country of the last 14 days, departure city, airline, flight number, "Requested visa days" 30, three Yes/No questions, the "I confirm" box, a COVID-19 vaccination question after Next, reCAPTCHA on the page.
+- Purpose codes: V01 Sightseeing or Holidaying, V02 Visiting friends and relatives.
+
+Unverified:
+- Visible labels and field order (order follows the list in `live.js`).
+- Option texts for title, gender and the country lists (we send ISO-3 codes for countries, which are the option values).
+- The exact wording of the three questions (recorded only as "residence visa / already in Sri Lanka / multiple-entry visa") and of the "I confirm" statement. Because the wording is unknown, "I confirm" is a by-hand step and not a government declaration shown to the traveler. It should become one after a watched filing.
+- The COVID-19 question: only its existence is recorded. We ask the traveler so the agent does not answer for them.
+- Whether departure city and airline are optional (only the flight number is recorded as optional).
+- The whole group form, and every page after Next: where the CAPTCHA falls, review, submit, acknowledgement.
+- Typical decision time (2 days) is illustrative.
+- The portal's terms were accepted to read the form but not reviewed: `termsCheckedAt` is null.
+
+Left out on purpose: purposes "holiday" (same code as sightseeing) and "yoga_ayurveda" (option text not recorded); titles MX (mock only) and MASTER, REV (live only); business and transit ETAs. The mock's single-line `homeAddress` has no official mapping here because the live form takes the address in parts.
+
+## Morocco (MA): eVisa, family filing, needs the mailbox
+
+From the mock (`morocco-evisa-mock`, `targets/mock.js`):
+- Sex, passport issuing authority (free text), address in Morocco, mobile, occupation as free text.
+- Up to 5 companions per file (`maxGroup: 6`), arrival at least 4 days ahead, at most 180 days ahead.
+- CAPTCHA on the email step; declaration and fee shown before validation; card payment with 3-D Secure.
+
+From the live map (`targets/live.js`, Tal's own application on 2026-11-27; notes `reference-morocco-evisa-portal`, `reference-morocco-evisa-mock`; filler README):
+- Fees seen on the portal on 2026-11-27: 770 MAD standard (3 business days), 1,100 MAD express (1 business day), per person. `sourceUrl`, `checkedAt` set.
+- Single entry, 30-day stay, 180-day validity. Israel is in the nationality list (category A).
+- Rules from "Conditions utilisation eVisa" read on 2026-11-27 (`termsCheckedAt`): ordinary passports only; passport valid 90 days or more from the application day and past departure; uploads JPG, JPEG or PDF up to 1 MB; photo 35 x 45 mm colour, under 6 months old; a family can share one file; no clause against automated tools.
+- Home-page check: option texts ISRAEL, ORDINARY PASSPORT, event No, TOURIST, other visa NONE.
+- Sequence: email twice and General Terms box, emailed link, 6-digit code in a second email (valid 10 minutes), then Eligibility, Travel Conditions (7 boxes), Personal Information, Further Information, Attachments. The request code is created on Next after Personal Information.
+- Model names for surname, given names, date and place of birth, telephone, profession (a list of 124 options), passport number, country of issue (a country list), issue and expiry dates, arrival and exit dates. Dates are dd/MM/yyyy. Attachments: PHOTO (JPEG, 1 MB) and PASSPORT (PDF or JPEG, 1 MB).
+- The seven travel conditions, worded as `fill.js` records them.
+
+Unverified:
+- Visible labels and order. Which page holds the passport block.
+- Sex and the address in Morocco were not seen on the live form (mock only). The plan lists sex as needed.
+- Country of issue is a country list on the live form but we collect a free-text issuing authority; the agent chooses the passport's country.
+- Profession: we collect free text; only "Employee" is known to exist in the live list.
+- `home.country` is sent as "country of residence" in the home-page check (the filler has a separate `residence` value). Only ISR to ISRAEL is mapped.
+- The passport rule is stored as 90 days from arrival, which is stricter than the official rule and safe.
+- The seven conditions are not copied from the live page. One says "I am traveling for tourism purposes", so only tourism is offered; business (which needs an invitation upload) is left out.
+- How family members are added, the Attachments page for each person, review, validation and payment. Whether a CAPTCHA appears on the live email step.
+- Live family-size limit. Earliest apply day (150 days before arrival) and typical decision time are illustrative.
+- `trip.entryPoint` and `trip.flightNumbers` are in the filler template and the design, but neither the mock nor the live map has a field for them: collected as optional, not mapped.
+
+## Vietnam (VN): e-visa, one application per person
+
+From the mock (`vietnam-evisa-mock`, `targets/mock.js`):
+- Fields: surname, given names, sex, date and place of birth, nationality, religion, occupation, email twice, phone, passport number, type, authority, issue and expiry, entry type, purpose, valid from and to, entry and exit port, address, province.
+- Six ports and seven provinces (the mock calls them an illustrative subset). They are the options of `trip.entryPort`, `trip.exitPort` and `trip.province`.
+- Passport valid 30 days past the visa end (the mock's own assumption). Upload limit 2 MB.
+
+From the live map (`targets/live.js`, public pages and label keys read on 2026-11-27, nothing typed; note `reference-vietnam-evisa-family`):
+- Fees US$25 single, US$50 multiple, non-refundable; up to 90 days; about 3 working days; no express. Read on evisa.gov.vn on 2026-11-27 (`sourceUrl`, `checkedAt` set). Israeli ordinary passports eligible.
+- Sequence: "Apply now" notice with two boxes, uploads first (portrait and passport page; the site reads the passport and pre-fills), form sections, review with CAPTCHA, electronic record code, then payment with card and one-time code.
+- Sections and label keys: personal, requested information, passport, contact (permanent address, contact address, phone, emergency contact), occupation (employer name, position, address, phone), trip, trip expenses. Dates dd/mm/yyyy.
+- Photo: 4 x 6 cm (472 x 709 px), JPG under 2 MB, white background, no glasses.
+- The live-form extras the plan names are included: emergency contact, employer, intended expenses.
+- The six-statement declaration, worded as `fill.js` records it.
+
+Unverified:
+- Every label and the field order; which section a field sits in; option texts for sex, nationality, passport type and purpose.
+- The real border-gate, province and ward lists. The mock's subset will not cover every traveler.
+- Whether employer fields are optional (we made them optional for children and people who do not work). The unit and format of "intended expenses". We ask one number per order and send it on each person's form.
+- Live questions the config does **not** ask yet: ID card number, other passports used to enter Vietnam, multiple nationalities, violations of Vietnamese law, other valid passports, contact in Vietnam, Vietnamese phone, visits in the last year, relatives in Vietnam, children under 14 on the same passport, insurance, who covers the expenses and the payment method. They must be added before a watched filing.
+- Earliest apply day (90) is illustrative. `termsCheckedAt` is null: the portal's terms were not read and recorded.
+
+## Tanzania (TZ) and India (IN): coming soon
+
+- **Tanzania**: the project notes record no official link. `officialUrl` is a marked placeholder
+  (`https://placeholder.invalid/...`, flag `TZ_OFFICIAL_URL_IS_PLACEHOLDER`). The page must not be published until someone reads the official site in a normal browser and replaces it.
+- **India**: the notes name the live host `indianvisaonline.gov.in` (note `reference-india-evisa-mock`) but no full link. `officialUrl` is that host's root; the exact landing page is unchecked.
+
+## Needs Tal
+
+1. Service fee per country (decision 4) and the filing promise in working hours.
+2. Decision 3 (agency mailbox). The configs assume it for all three countries.
+3. The official Tanzania link, and confirmation of the India link.
+4. One watched real filing per country before any goes Live.

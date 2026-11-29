@@ -11,7 +11,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "publish-hashes": "tsx scripts/publish-hashes.ts"
   },
   "dependencies": {
     "zod": "^4.1.0"

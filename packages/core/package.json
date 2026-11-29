@@ -7,6 +7,9 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./fixtures": "./src/fixtures.ts",
+    "./policy": "./src/policy.ts",
     "./*": "./src/*"
   },
   "scripts": {
