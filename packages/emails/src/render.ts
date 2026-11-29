@@ -1,13 +1,10 @@
 import type { z } from 'zod';
 import {
-  DATE_VALUE_SHAPE,
-  DOB_LABEL_SHAPE,
   EmailContentNotAllowedError,
   PassportDataInEmailError,
   findPassportData,
-  isEmailSafeGovernmentReference,
+  governmentReferenceFinding,
   linkProblem,
-  normaliseForScan,
   parseAllowedOrigin,
   type PassportDataFinding,
 } from './guard';
@@ -221,11 +218,8 @@ function checkContent(kind: EmailKind, payload: Record<string, unknown>, context
   if (Array.isArray(payload.governmentReferences)) {
     (payload.governmentReferences as { reference: string }[]).forEach((item, i) => {
       const where = `${kind}.governmentReferences[${i}]`;
-      const found = findPassportData(item.reference, where);
-      if (found.length) findings.push(...found);
-      else if (DATE_VALUE_SHAPE.test(item.reference) || DATE_VALUE_SHAPE.test(normaliseForScan(item.reference)) || DOB_LABEL_SHAPE.test(item.reference)) {
-        findings.push({ kind: 'date_of_birth', where });
-      } else if (!isEmailSafeGovernmentReference(item.reference)) findings.push({ kind: 'passport_number', where });
+      const finding = governmentReferenceFinding(item.reference);
+      if (finding) findings.push({ kind: finding === 'format' ? 'passport_number' : finding, where });
     });
   }
   if (findings.length) throw new PassportDataInEmailError(findings);

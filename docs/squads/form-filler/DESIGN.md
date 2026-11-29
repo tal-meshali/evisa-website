@@ -12,7 +12,7 @@ anything is under `test/`, and it talks to the local mocks on 127.0.0.1.
 | Transforms | `src/transforms.ts` | The ten named transforms of the country schema, as pure functions |
 | Assist sheet | `src/assist-sheet.ts` | `buildAssistSheet(config, filingData, opts)` |
 | Filing split | `src/plan.ts` | `planFilingSheets(config, order)` |
-| Page order | `src/page-layout.ts` | Portal page order and "repeats per traveler" for LK, MA, VN |
+| Page traits | `src/page-layout.ts` | Order from `portal.pages`; "repeats per traveler" and the step of each page for LK, MA, VN |
 | Target schema | `src/target-schema.ts` | Zod schema of a data-only target map; hand-off rules |
 | Static guard | `src/forbidden.ts` | `assertNoForbiddenAutomation(target)` |
 | Target and config | `src/target-check.ts` | Consistency check and the list of mapping differences |
@@ -25,11 +25,13 @@ anything is under `test/`, and it talks to the local mocks on 127.0.0.1.
 1. **The sheet is built from the config alone.** `official {page, name, order, transform, map}` in
    `@evisa/countries` is the single source for what the agent types. Targets (selectors) are a separate,
    later concern and never feed the assist panel in production.
-2. **Page order lives here for now.** The country schema orders fields inside a page but has no order of
-   pages, and no flag for "this page repeats per traveler". `src/page-layout.ts` holds both for the three
-   offered countries, with the portal step each page belongs to. A test fails when a config names a page the
-   layout does not know. Unknown pages are still shown (after the known ones, with a warning) so a new
-   country never produces an empty panel. Request to Backend: add `portal.pages` to the schema (additive).
+2. **Page order comes from the config; two page facts live here for now.** `portal.pages` gives the
+   order (without it, pages keep the order of first mention). The schema does not say whether a page is
+   filled once or again per traveler, nor which portal step it belongs to. `src/page-layout.ts` holds both
+   for the three offered countries. A test fails when a config maps a field to a page that table does not
+   describe. An undescribed page is still shown (with a warning, repeat mode guessed) so a new country never
+   produces an empty panel. Request to Backend: carry both facts in the schema (additive).
+   `official.also` (the portal asks for the same value again) becomes an extra entry flagged `again`.
 3. **Grouped by page, then by traveler.** A page that repeats has one section per traveler in filing order.
    Trip-level fields that sit on a repeated page (Sri Lanka's arrival date) are repeated in every traveler's
    section, because the agent types them again for each person. A page that is filled once but holds

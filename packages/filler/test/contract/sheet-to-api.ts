@@ -5,6 +5,7 @@
 import {
   AGENCY_MAILBOX_KEY,
   isAutomatedStep,
+  listEntries,
   type AssistSheet,
   type AutomatedStep,
   type Target,
@@ -54,12 +55,13 @@ export function bodyFromSheet(
       }
       continue;
     }
-    // Main entry of the field: in this traveler's section, or (trip-level, once-only pages) anywhere.
-    let found;
-    for (const page of sheet.pages)
-      for (const section of page.sections)
-        for (const e of section.entries)
-          if (e.key === f.key && !e.again && (e.level === 'trip' || section.traveler?.index === travelerIndex)) found ??= { e, page };
+    // The field's entry in this traveler's section (its main place first, else a place where the portal
+    // asks for it again), or, for trip-level values, wherever the sheet has it.
+    const candidates = listEntries(sheet).filter(
+      (x) => x.entry.key === f.key && (x.entry.level === 'trip' || x.section.traveler?.index === travelerIndex),
+    );
+    const hit = candidates.find((x) => !x.entry.again) ?? candidates[0];
+    const found = hit ? { e: hit.entry, page: hit.page } : undefined;
     if (!found || found.e.empty || found.e.problem) {
       into.missing.push(f.key);
       continue;

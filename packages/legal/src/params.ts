@@ -34,7 +34,8 @@ export interface LegalRefunds {
 
 export interface LegalVat {
   readonly ratePct: number;
-  readonly appliesToServiceFee: boolean;
+  /** `null`: the accountant has not decided. */
+  readonly appliesToServiceFee: boolean | null;
   /** `null`: the accountant has not decided. */
   readonly appliesToGovernmentFee: boolean | null;
 }
@@ -66,6 +67,34 @@ export interface LegalParams {
   readonly chargeCurrency: string;
   /** ISO date shown as "Last updated". */
   readonly lastUpdated?: string | null;
+
+  /**
+   * Which policy groups a person has confirmed. Default: none. The values in `POLICY` are plan defaults,
+   * and this package cannot tell a default from a decision. While a group is unconfirmed its values are
+   * still printed, each followed by a visible `[PENDING ...: confirm ...]` marker, and listed in `pending`.
+   * Set a flag to `true` only after Tal (retention, refunds, markets served) or the accountant (VAT) said so.
+   */
+  readonly confirmed?: {
+    /** Decision 5: the retention periods. */
+    readonly retention?: boolean;
+    /** Decision 4: the refund rules and the fee-change threshold. */
+    readonly refunds?: boolean;
+    /** Decision 1, accountant: the VAT rate, that prices include VAT, and how VAT applies to each fee. */
+    readonly vat?: boolean;
+    /** Decision 6: which passports we serve and whether the service is directed at people in the EU. */
+    readonly marketsServed?: boolean;
+  } | null;
+  /**
+   * Decision 6. `true`: the privacy policy says the service is not directed at people in the European
+   * Union. `false`: it says nothing. `null` or left out: a pending item.
+   */
+  readonly notDirectedAtEu?: boolean | null;
+  /**
+   * Wording that needs a lawyer's (or Tal's) sign-off before it may appear as plain text. Give the approved
+   * sentence as a string, or `true` to accept the draft sentence where one exists. Anything not given
+   * stays a visible pending item. Keys are listed in `APPROVAL_ITEMS`.
+   */
+  readonly approved?: Partial<Record<ApprovalKey, string | true>> | null;
 
   /** Decision 6. Display names of the passports served, for example `['Israeli']`. */
   readonly passportsServed?: readonly string[] | null;
@@ -110,6 +139,17 @@ export interface LegalParams {
   /** Path or URL of the privacy policy, linked from the collection notice. Default `/legal/privacy`. */
   readonly privacyPolicyUrl?: string | null;
 }
+
+export type ApprovalKey =
+  | 'legallyRequired'
+  | 'minimumAge'
+  | 'governmentFeeAfterRefusal'
+  | 'duplicatePayment'
+  | 'limitedRecordDeletion'
+  | 'termsVersion'
+  | 'privacyLawFraming'
+  | 'refundMethod'
+  | 'subProcessorUpdates';
 
 export type PendingOwner = 'tal' | 'lawyer' | 'accountant' | 'app';
 

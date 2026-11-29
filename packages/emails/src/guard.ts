@@ -59,18 +59,28 @@ export function findPassportData(text: string, where: string): PassportDataFindi
 }
 
 /**
- * True when a government reference may be put in an email: no spaces, at most 40 characters, and no
- * passport-number, MRZ or date shape. A reference that fails stays out of the email; the traveler sees
- * it after signing in.
+ * Why a government reference may not go into an email, or `null` when it may. A reference is refused when
+ * it has spaces or is longer than 40 characters, or has a passport-number, MRZ or date shape. Letters
+ * glued to digits ("DOB12.08.1974") are split before the date check.
+ */
+export function governmentReferenceFinding(reference: string): PassportDataFinding['kind'] | 'format' | null {
+  if (!/^[A-Za-z0-9][A-Za-z0-9./_-]{0,39}$/.test(reference)) return 'format';
+  const found = findPassportData(reference, 'reference')[0];
+  if (found) return found.kind;
+  const split = reference.replace(/([A-Za-z])(?=\d)|(\d)(?=[A-Za-z])/g, '$1$2 ');
+  for (const candidate of [reference, split, normaliseForScan(reference)]) {
+    if (DATE_VALUE_SHAPE.test(candidate) || DOB_LABEL_SHAPE.test(candidate)) return 'date_of_birth';
+  }
+  const splitFound = findPassportData(split, 'reference')[0];
+  return splitFound ? splitFound.kind : null;
+}
+
+/**
+ * True when a government reference may be put in an email. A reference that fails stays out of the
+ * email; the traveler sees it after signing in.
  */
 export function isEmailSafeGovernmentReference(reference: string): boolean {
-  return (
-    /^[A-Za-z0-9][A-Za-z0-9./_-]{0,39}$/.test(reference) &&
-    findPassportData(reference, 'reference').length === 0 &&
-    !DATE_VALUE_SHAPE.test(reference) &&
-    !DATE_VALUE_SHAPE.test(normaliseForScan(reference)) &&
-    !DOB_LABEL_SHAPE.test(reference)
-  );
+  return governmentReferenceFinding(reference) === null;
 }
 
 export class PassportDataInEmailError extends Error {

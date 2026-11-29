@@ -29,7 +29,11 @@ Last updated: [LAST_UPDATED]
 
 ## 4. Who can use the service
 
-The service is currently offered to holders of these passports: [PASSPORTS_SERVED]. You must be an adult to place an order. A parent or legal guardian must enter the details of a child.
+The service is currently offered to holders of these passports: [PASSPORTS_SERVED].
+
+Age: [APPROVED_MINIMUM_AGE]
+
+A parent or legal guardian must enter the details of a child.
 
 ## 5. What you promise
 
@@ -80,7 +84,9 @@ Do not use the service for anyone who has not agreed to it, do not submit false 
 
 ## 13. Changes
 
-We may update these terms. The version that applies to an order is the one shown when you paid.
+We may update these terms.
+
+[APPROVED_TERMS_VERSION]
 
 ## 14. Contact
 
@@ -99,7 +105,7 @@ Privacy officer: [PRIVACY_OFFICER]
 
 [BRAND_NAME] is a private service. It is not a government website.
 
-We handle personal data under the Israeli Privacy Protection Law, including its Amendment 13, which has been in force since 14 August 2025. We treat passport scans, photos and the answers you give for a visa form as especially sensitive data and protect them accordingly.
+[APPROVED_PRIVACY_LAW_FRAMING]
 
 ## 2. What we collect
 
@@ -114,7 +120,9 @@ We save what you type on the Travelers step as you go, so that you can come back
 
 ## 3. Whether you must give it
 
-You are not legally required to give us any data. The details and documents marked as required are the ones the destination government asks for. Without them we cannot prepare or file the application.
+[APPROVED_LEGALLY_REQUIRED]
+
+The details and documents marked as required are the ones the destination government asks for. Without them we cannot prepare or file the application.
 
 ## 4. What we use it for
 
@@ -145,7 +153,9 @@ No passport data is sent by email. When a decision is ready we email you a sign-
 
 Our systems are hosted in [HOSTING_REGION]. Filing an application means sending the data to the destination government, which is outside Israel.
 
-The service is offered to holders of these passports: [PASSPORTS_SERVED]. It is not directed at people in the European Union.
+The service is offered to holders of these passports: [PASSPORTS_SERVED].
+
+[EU_STATEMENT]
 
 ## 8. How long we keep it
 
@@ -168,7 +178,7 @@ No system is perfectly secure. If a security incident affects your data we follo
 ## 10. Your choices and rights
 
 - **See your data and correct it.** You can see and correct your details in your account before we file. After filing, or if you cannot sign in, write to [SUPPORT_EMAIL].
-- **Delete or export.** You can ask us to delete your data earlier than the schedule above, or to send you a copy. We cannot delete the limited record described in section 8 before its period ends, and we cannot withdraw data already submitted to a government.
+- **Delete or export.** You can ask us to delete your data earlier than the schedule above, or to send you a copy. We cannot withdraw data already submitted to a government. The limited record described in section 8: [APPROVED_LIMITED_RECORD_DELETION]
 - We answer requests within [RESPONSE_DAYS]. We may ask you to sign in or confirm your email address first, so that we do not give your data to someone else. We will never ask you to email a passport scan.
 
 ## 11. Children
@@ -196,21 +206,19 @@ Every order has two separate fees: the **government fee**, which we pass on to t
 
 ## If you cancel after we file
 
-Once we have filed, the government fee has been paid to the government.
-
 [CANCEL_AFTER_FILING]
 
 ## If the government refuses the application
 
-The government decides every application and we cannot influence the decision. Governments do not normally return their fee after a refusal, so we cannot refund a government fee that we have already paid for you.
+The government decides every application and we cannot influence the decision.
 
-[REFUND_GOV_REFUSAL]
+Government fee: [APPROVED_GOVERNMENT_FEE_AFTER_REFUSAL]
+
+Service fee: [REFUND_GOV_REFUSAL]
 
 ## If we made a mistake
 
 If an application is refused, or a visa is issued with wrong details, because of a mistake we made: [REFUND_OUR_ERROR]
-
-A mistake in the details or documents you gave us is not our mistake, but our checks are there to catch those before we file.
 
 ## If the government changes its fee
 
@@ -218,17 +226,17 @@ The price is fixed when you pay. If the government changes its fee between your 
 
 ## If you paid twice
 
-A duplicate payment is refunded in full.
+[APPROVED_DUPLICATE_PAYMENT]
 
 ## How refunds are paid
 
-Refunds go back to the payment method you used, in [CURRENCY]. How quickly the money appears depends on your card issuer.
+[APPROVED_REFUND_METHOD]
 
 ## How to ask
 
 Write to [SUPPORT_EMAIL] from the email address on the order and include the order number. Do not send passport details by email.
 
-[BRAND_NAME] is a private service operated by [LEGAL_NAME], company number [COMPANY_NUMBER]. It is not a government website.
+[BRAND_NAME] is operated by [LEGAL_NAME], company number [COMPANY_NUMBER], [ADDRESS].
 `;
 
 export const PRICING = `# How our pricing works
@@ -287,7 +295,9 @@ Last updated: [LAST_UPDATED]
 - **Destination governments.** We submit your application to the government of the destination you chose. It is a recipient of the data in its own right, not our service provider.
 - **Passport reading.** Extracting the details from a passport scan runs on our own server. The scan is not sent to an outside service for that.
 
-We update this page before a new provider starts handling personal data. Questions: [SUPPORT_EMAIL].
+Updates to this list: [APPROVED_SUB_PROCESSOR_UPDATES]
+
+Questions: [SUPPORT_EMAIL].
 `;
 
 export const ACCESSIBILITY = `# Accessibility statement
@@ -300,13 +310,15 @@ Last updated: [LAST_UPDATED]
 
 [ACCESSIBILITY_STANDARD]
 
-## What we have done
+## What we are working towards
 
-- Pages use headings, labels and landmarks so that assistive technology can read them.
-- Every form can be completed with a keyboard, and errors are described in text next to the field.
-- Text can be enlarged and the layout adapts to small screens.
-- Colour is never the only way information is shown.
-- The layout is built to support right-to-left languages.
+These are our aims. They have not yet been checked in an accessibility review, and this list will be replaced by the results of that review.
+
+- Pages that use headings, labels and landmarks so that assistive technology can read them.
+- Forms that can be completed with a keyboard, with errors described in text next to the field.
+- Text that can be enlarged, and a layout that adapts to small screens.
+- Information that does not depend on colour alone.
+- A layout that supports right-to-left languages.
 
 ## Known limitations
 
@@ -342,7 +354,7 @@ export const COLLECTION_NOTICE_ITEMS = {
   recipients:
     'They are seen by our staff who check and file the application, submitted to the government of the destination you chose, and stored with the service providers on our sub-processors list. We do not sell them and do not use them for marketing.',
   required:
-    'You are not legally required to give us these details. The fields marked required are the ones the destination government asks for. Without them we cannot file the application.',
+    '[APPROVED_LEGALLY_REQUIRED] The fields marked required are the ones the destination government asks for. Without them we cannot file the application.',
   saving:
     'What you type is saved as you go, so you can continue later on any device. Passport scans, photos and answers are deleted [RETENTION_TRIP] after the trip ends ([RETENTION_REFUSAL] after a refusal), and drafts that are never paid are deleted after [RETENTION_DRAFT].',
   accessAndCorrection:

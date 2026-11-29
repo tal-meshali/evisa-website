@@ -15,12 +15,14 @@ pnpm --filter @evisa/legal test
 
 ```ts
 listLegalPages(audience?: 'public' | 'internal'): { slug, title, audience }[]
-getLegalPage(slug, params): { slug, title, audience, markdown, draft: true, banner, pending, contentHash }
+getLegalPage(slug, params, { audience? }): { slug, title, audience, markdown, draft: true, banner, pending, contentHash }
 COLLECTION_NOTICE(params): { title, draft: true, banner, items, privacyPolicyUrl, markdown, pending, contentHash }
-isLegalSlug(value): value is LegalSlug
+isPublicLegalSlug(value): value is LegalSlug   // guard for the traveler site's /legal/[slug] route
+isLegalSlug(value): value is LegalSlug         // any page, internal ones included
+APPROVAL_ITEMS                                 // the wording that needs sign-off, by key
 notGovernmentLine(brandName): string
 findUnresolved(markdown): string[]        // bracketed tokens still in a text
-contentHash(text): string
+contentHash(text): string                 // SHA-256, hex
 LEGAL_SLUGS, DRAFT_BANNER, DRAFT_BANNER_DETAIL
 ```
 
@@ -37,12 +39,20 @@ LEGAL_SLUGS, DRAFT_BANNER, DRAFT_BANNER_DETAIL
 | `breach-runbook` | Security incident and data breach runbook | internal |
 | `data-requests` | Data request procedure | internal |
 
-The traveler site must list `listLegalPages('public')` only. Internal pages belong in the back office,
-admin only.
+`getLegalPage(slug, params)` serves public pages only. For an internal document it throws unless the
+caller passes `{ audience: 'internal' }`, which belongs behind the back office's admin check. The traveler
+site should guard its route with `isPublicLegalSlug` and list `listLegalPages('public')`.
 
-`COLLECTION_NOTICE(params).items` has `purpose`, `recipients`, `required`, `saving`,
-`accessAndCorrection`, `controller` as separate strings for the Travelers step. Store its `contentHash`
-with the consent record.
+Every public page ends with "<brand> is a private service, not a government website. We do not issue
+visas: the destination government decides."
+
+Render the markdown with raw HTML disabled.
+
+`COLLECTION_NOTICE(params).items` has `draftNotice`, `purpose`, `recipients`, `required`, `saving`,
+`accessAndCorrection`, `controller` as separate strings for the Travelers step. `draftNotice` must be shown
+with the others while `draft` is true. Store `COLLECTION_NOTICE(params).contentHash` with the consent
+record: it is the SHA-256 of the notice markdown and equals
+`getLegalPage('collection-notice', params).contentHash`.
 
 ## Parameters
 
@@ -55,11 +65,40 @@ getLegalPage('privacy', {
   lastUpdated: '2026-12-01',
   countries: [{ name: 'Sri Lanka', officialUrl, governmentFeeText?, serviceFeeText? }],   // pricing page
   // open decisions, all optional: null or left out means pending
-  passportsServed, hostingRegion, applicationEmail, refilingGovernmentFee, cancellation,
+  passportsServed, notDirectedAtEu, hostingRegion, applicationEmail, refilingGovernmentFee, cancellation,
   privacyOfficer, dataRequestResponseDays, governingLawAndCourts, liabilityClause,
   subProcessors, accessibility, incident, privacyPolicyUrl,
+  confirmed: { retention, refunds, vat, marketsServed },   // default: nothing is confirmed
+  approved: { legallyRequired, minimumAge, ... },           // lawyer-approved wording, see APPROVAL_ITEMS
 })
 ```
+
+### Plan defaults are not decisions (`confirmed`)
+
+The values in `POLICY` are plan defaults. Until a group is confirmed, its values are still printed but each
+is followed by a visible marker and listed in `pending`:
+
+```
+deleted 30 days [PENDING TAL: confirm the retention periods: plan default, not yet decided (decision 5)] after the trip ends
+```
+
+| Flag | Covers | Who confirms |
+|---|---|---|
+| `confirmed.retention` | the four retention periods | Tal (decision 5) |
+| `confirmed.refunds` | refund on refusal, refund on our error, fee-change percentage | Tal (decision 4) |
+| `confirmed.vat` | VAT rate, VAT-inclusive prices, VAT on each fee | accountant (decision 1) |
+| `confirmed.marketsServed` | passports served, the EU sentence | Tal (decision 6) |
+
+Set a flag to `true` only when that person has said so. `notDirectedAtEu` is `true` (the sentence is
+printed), `false` (nothing is said) or unset (pending).
+
+### Wording that needs sign-off (`approved`)
+
+Nine statements are legal positions or commitments nobody has agreed. Each is a pending item until its
+approved sentence is passed in `approved` (a string; `true` accepts the draft sentence for
+`privacyLawFraming`, the only one with a draft): `legallyRequired`, `minimumAge`,
+`governmentFeeAfterRefusal`, `duplicatePayment`, `limitedRecordDeletion`, `termsVersion`,
+`privacyLawFraming`, `refundMethod`, `subProcessorUpdates`.
 
 See `src/params.ts` for every field and which decision it belongs to.
 
@@ -74,11 +113,14 @@ stays visible in the text and is listed in `pending`:
 ```
 
 `owner` is `tal`, `lawyer`, `accountant` or `app` (the app did not pass something it has, such as the
-country list). With every parameter given, nothing is pending except three fixed lawyer questions inside
-the two internal documents. A page with pending items must not be published as final.
+country list). With every parameter given, every group confirmed and every wording approved, nothing is
+pending except four fixed lawyer questions inside the two internal documents. **`pending` is the publish
+gate: a page with pending items must not be published as final.**
 
 Retention periods, the fee-change percentage, the VAT rate and the refund rules in the text all come from
-the parameters. No number is hard-coded.
+the parameters. No number is hard-coded. Periods must be whole numbers, the currency must be ILS, and
+country names and links are escaped and checked (http or https) before they go into the pricing table;
+anything else becomes a pending item instead of text.
 
 ## Adding or changing a page
 

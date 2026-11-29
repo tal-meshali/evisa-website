@@ -137,3 +137,36 @@ purgeExpired(db, actor, { now? }): Promise<{ purgedOrderIds }>
 claimOutbox(db, actor, { limit? }) / completeOutbox(db, actor, { id, error? }) / logEmail(db, actor, {...})
 listActivity(db, actor, { orderId }): Promise<ActivityRow[]>
 ```
+
+## As built: changes after this design was written
+
+The sections above are the plan made before coding. Where they differ from the list below, the list and
+`packages/db/README.md` are right.
+
+Schema:
+
+- `access_log` has `purpose` (`detail_view`, `assist_view`, `document_open`, `portal_upload`,
+  `passport_search`, `decision_download`) in place of the free `what` column.
+- `form_reports` is a new table (form-change reports from agents). It is not in the CONTRACTS table list.
+- `payments` has `event_id` (unique) and `occurred_at` next to `provider_ref` (unique).
+- `check_runs`, `activity_log` and `outbox` have `seq` (identity) so "latest" and "oldest" stay exact when
+  several rows share one timestamp.
+- `refunds.refunded_on`; `gov_fee_payments.receipt_document_id` and `note`.
+- `activity_log` and `access_log` have no foreign keys on `application_id`, `filing_id` and `document_id`, so
+  a removed traveler does not block or erase log rows.
+- `order_lines` always holds one `government_fee` and one `service_fee` line per traveler; zero lines are stored.
+
+Services added beyond the first list:
+
+- Back office reads: `listStaff`, `queryQueue` (with logged passport lookups), `getOrderOverview`,
+  `getApplicationDetail`, `getFiling`, `listActivity`, `getOrderMoney`, `listFormReports`.
+- Back office actions: `overrideCheck`, `recordGovFeePayment`, `recordRefund`, `reportFormChanged`,
+  `resolveFormReport`, `previewInfoRequest`, `assignToMe`, `tickFilingStep` with `undo`.
+- Traveler site (`services/traveler.ts`): `getCountryState`, `getOrderCompleteness`, `getMyOrder`,
+  `listMyInfoRequests`, `recordPassportScan`, `recordCollectionNoticeShown`, `startPayment`; plus
+  `listOrderDocuments`, `getDecisionFileForTraveler`, `issueDecisionLink`.
+- `markPaidFromPaymentEvent` is idempotent on the provider reference or the event id.
+- `requestInfo` returns and enqueues `labels`; the agent's message is never in the outbox.
+- `setGovernmentReference` refuses a reference equal to a passport number on the order.
+- Refusals are a typed union (`RefusalCode`) thrown as `ServiceError`; `attempt()` gives a discriminated result.
+- `devCountries()` marks configs verified for development only, because no real config passes `canGoLive` yet.

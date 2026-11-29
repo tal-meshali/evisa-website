@@ -21,8 +21,8 @@ export interface MockRequest {
   headers?: Record<string, string>;
 }
 
-export function mockRequest(url: string, req: MockRequest = {}): Promise<MockResponse> {
-  const u = assertLoopbackUrl(url); // throws for anything that is not http on loopback
+export async function mockRequest(url: string, req: MockRequest = {}): Promise<MockResponse> {
+  const u = assertLoopbackUrl(url); // refuses anything that is not http on loopback, before any socket exists
   const body = req.raw ? req.raw.body : req.json !== undefined ? Buffer.from(JSON.stringify(req.json)) : undefined;
   const headers: Record<string, string> = { ...req.headers };
   if (req.raw) headers['Content-Type'] = req.raw.contentType;
