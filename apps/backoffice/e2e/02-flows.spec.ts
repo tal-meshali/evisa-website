@@ -165,7 +165,7 @@ test('Vietnam one-filing-per-person order: each filing submitted and decided', a
 test('a passport-number search never reaches the address bar', async ({ page }) => {
   const urls = recordUrls(page);
   await signIn(page, 'agent@staff.test');
-  const search = page.locator('input[name="q"]');
+  const search = page.locator('form[role="search"] input[name="term"]');
   await search.fill('ZZ1000001');
   await search.press('Enter');
   await expect(page.getByTestId('passport-notice').or(page.locator('main'))).toBeVisible();
