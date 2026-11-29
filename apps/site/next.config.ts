@@ -27,6 +27,7 @@ const config: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: '2mb' }, proxyClientMaxBodySize: '16mb' },
   // `next dev --webpack` (used by the e2e runner): watch only this app's graph, never the sibling app's
   // build output or test artefacts, which would otherwise reload pages in the middle of a test.
+  turbopack: {},
   webpack(config) {
     config.watchOptions = { ...config.watchOptions, ignored: ['**/node_modules/**', '**/.next*/**', '**/apps/backoffice/**', '**/test-results/**', '**/.data/**'] };
     return config;

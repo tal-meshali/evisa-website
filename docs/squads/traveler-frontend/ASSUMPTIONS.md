@@ -72,12 +72,25 @@ Status at the end of the build (2026-11-29):
 - The sitemap and `robots: index` are given only to coming-soon pages and to offered countries that are Live **and**
   verified in the registry (`verification.fieldsVerified`), read from the real registry, not from `devCountries`.
   Today no offered country qualifies.
-- `timing.illustrative` values are shown with the "typical, unconfirmed" wording; `officialUrlPlaceholder`
+- `timing.illustrative` values are not stated as facts: the decision time and our filing promise are left out
+  of the country facts, home cards and confirmation timeline when the config marks them illustrative (new
+  messages `home.card.facts.short`, `confirm.timeline.*.meta.unconfirmed`). `latestDaysBeforeArrival` stays in
+  use for the apply-by date and the window check even when illustrative, because the service layer applies it; `officialUrlPlaceholder`
   pages (Tanzania) show no official link.
 - Fonts: no font download in this environment, so the `--font-sans` / `--font-serif` stacks fall back to system
   fonts. Switching Rubik / Frank Ruhl Libre on is a `next/font/google` change in `app/layout.tsx`.
 - Strings added beyond DESIGN section 6 are at the end of `src/messages/en.ts` under "Additions by the coder".
 - `fees.title.one` is a heading, not a plural pair.
+
+### Security headers
+- Every page is rendered per request (the root layout reads the request headers). The CSP uses a per-request
+  nonce with `'strict-dynamic'` and no `'unsafe-inline'`; a prerendered page would ship Next.js scripts without
+  the nonce and the browser would block them (seen in a production build before the change). Trade-off: the
+  home, country, pricing and help pages are not served from a static cache; DESIGN 2.1 asked for static
+  pages with revalidation. A hash-based CSP or Next's static nonce support would be needed to get that back.
+- Development adds `'unsafe-eval'` and websocket `connect-src` for the dev server; the dev overlay's inline
+  styles are blocked by the CSP in development (console noise only). The production build was checked with
+  Chromium on home, country, coming-soon, pricing, help, legal, sign-in and apply/new: no CSP violation.
 
 ### Payments
 - `/stub-gateway/*` answer 404 unless `PAYMENT_GATEWAY=stub`, `describe().live === false` **and** `NODE_ENV` is
