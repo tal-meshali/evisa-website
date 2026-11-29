@@ -23,6 +23,13 @@ export const maMock: TargetInput = {
   configVersion: 1,
   startUrl: 'http://127.0.0.1:8212/',
   allowedHosts: ['127.0.0.1', 'localhost'],
+  allowedApiPaths: [
+    '/api/v1/eligibility',
+    '/api/v1/applications/{id}/applicant',
+    '/api/v1/applications/{id}/trip',
+    '/api/v1/applications/{id}/beneficiaries',
+    '/api/v1/applications/{id}/documents',
+  ],
   termsCheckedAt: null,
   verifiedAt: null,
   notes: 'Local mock only. The mock sends one emailed link and no 6-digit code; its bank page asks for a code.',
@@ -50,7 +57,7 @@ export const maMock: TargetInput = {
       fields: [
         { key: '@agencyMailbox', control: 'text', selector: '#email', confirmSelector: '#confirmEmail', api: 'email', confirmApi: 'confirmEmail' },
       ],
-      api: { method: 'POST', path: '/api/v1/email-verifications' },
+      // No api and no advance: the mock's email call carries the CAPTCHA answer, so the person sends it.
     },
     {
       key: 'captcha',
@@ -161,8 +168,7 @@ export const maMock: TargetInput = {
         { documentKind: 'passportPage', selector: '#f-passport_bio', api: 'passport_bio' },
         { documentKind: 'photo', selector: '#f-photo', api: 'photo' },
       ],
-      advance: '#btn-docs',
-      next: '#s-review.on',
+      // No advance: the review page that follows is the person's.
       error: '#msg-docs:not(.ok)',
       api: { method: 'POST', path: '/api/v1/applications/{id}/documents' },
     },

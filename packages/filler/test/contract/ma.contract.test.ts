@@ -4,11 +4,15 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOffered } from '@evisa/countries';
-import { buildAssistSheet, getMockTarget, mappingFindings, planFilingSheets, targetOverrides, type AssistSheet } from '../../src/index';
+import { buildAssistSheet, mappingFindings, planFilingSheets, targetOverrides, type AssistSheet } from '../../src/index';
+import { getMockTarget } from '../../src/targets/index';
 import { maMockOpenEmailedLink, maMockSolveCaptchaAndSendEmail, maMockTickTravelConditions } from '../mock-only/human-stand-in';
 import { fakeFileBytes, mockRequest } from '../mock-only/loopback-http';
 import { mockAvailability, startMock, type RunningMock } from '../mock-only/mock-server';
-import { syntheticOrder } from '../synthetic-order';
+import { isoDate, syntheticOrder } from '../synthetic-order';
+
+/** The mocks check dates against their own clock, so the order is generated for the real today (printed below). */
+const TODAY = new Date();
 import { bodyFromSheet, reportFindings, stepOf } from './sheet-to-api';
 
 /** What the mock refuses to go on without (its eligibility call, `APPLICANT_FIELDS`, `TRIP_FIELDS`, required documents). */
@@ -33,7 +37,7 @@ describe.skipIf(!available.ok)(`MA contract against the local mock${available.ok
 
   beforeAll(async () => {
     mock = await startMock('MA');
-    const plan = planFilingSheets(config, syntheticOrder(config, { travelers: 3 }));
+    const plan = planFilingSheets(config, syntheticOrder(config, { travelers: 3, today: TODAY }));
     expect(plan).toHaveLength(1);
     sheet = buildAssistSheet(config, plan[0]!.filingData, { overrides: targetOverrides(target) });
   }, 30_000);
@@ -126,7 +130,7 @@ describe.skipIf(!available.ok)(`MA contract against the local mock${available.ok
   });
 
   it('the mock really checks: a value in the live form format is refused', async () => {
-    const liveSheet = buildAssistSheet(config, planFilingSheets(config, syntheticOrder(config, { travelers: 1 }))[0]!.filingData);
+    const liveSheet = buildAssistSheet(config, planFilingSheets(config, syntheticOrder(config, { travelers: 1, today: TODAY }))[0]!.filingData);
     const elig = bodyFromSheet(liveSheet, stepOf(target, 'eligibilityCheck'), 0, { product });
     expect(elig.body['nationality']).toBe('ISRAEL');
     const r = await mockRequest(`${mock.baseUrl}/api/v1/eligibility`, { method: 'POST', json: elig.body });
@@ -139,6 +143,6 @@ describe.skipIf(!available.ok)(`MA contract against the local mock${available.ok
     const reference = (await mockRequest(`${mock.baseUrl}/api/v1/reference`)).json;
     const max = reference.rules.maxBeneficiaries + 1;
     if (config.portal.maxGroup !== max) mockOnlyFindings.push(`the mock takes at most ${max} people per file; config portal.maxGroup is ${config.portal.maxGroup ?? 'not set'}`);
-    reportFindings('MA config vs morocco-evisa-mock', [...findings.map((f) => `${f.kind}: ${f.key} (${f.detail})`), ...mockOnlyFindings.map((f) => `mock: ${f}`)]);
+    reportFindings(`MA config vs morocco-evisa-mock (synthetic order dated ${isoDate(TODAY)})`, [...findings.map((f) => `${f.kind}: ${f.key} (${f.detail})`), ...mockOnlyFindings.map((f) => `mock: ${f}`)]);
   });
 });

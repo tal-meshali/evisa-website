@@ -9,20 +9,64 @@
  *  - A hand-off step is a different, strict shape: `key`, `kind`, `instruction`, optional `movedOn`.
  *    It cannot hold a selector, a click, a value or a script: any other key is a validation error.
  *    `movedOn` only describes how to notice that the person finished; it has no selector either.
- *  - A target without a `finalSubmit` hand-off is invalid, and nothing is filled or uploaded after it.
- *  - `mock` targets may name loopback hosts only; `live` targets may not name one and need the dates
- *    the portal's terms were read and a real filing was watched.
+ *  - A target without a `finalSubmit` hand-off is invalid, and NO automated step may follow it.
+ *  - Every automated step names the config portal step it belongs to (`configStep`); whether that step
+ *    is automatable is checked against the config by `checkTargetAgainstConfig`.
+ *  - The step right before a hand-off may not be a `navigate` step or carry `advance`: the person moves
+ *    the page on into every hand-off.
+ *  - Selectors follow a strict grammar (`ACTION_SELECTOR`, `WATCH_SELECTOR`): ids, names and attribute
+ *    selectors with plain ASCII values only. No CSS escapes, no positional pseudo-classes, no substring
+ *    attribute operators, no text or XPath engines.
+ *  - `api.path` values must be on the target's own `allowedApiPaths` list (no `..`, no `//`).
+ *  - `mock` targets may name loopback hosts only; `live` targets must name public DNS names (no IP
+ *    literal, no `localhost`, no loopback-alias domain) and need the dates the portal's terms were read
+ *    and a real filing was watched.
+ *
+ * These rules are structural. The word guard in `forbidden.ts` is a second, best-effort net on top; a
+ * live target also needs a person's review before any use (README, DESIGN).
  *
  * Targets are JSON-serialisable: no functions, no regular expressions.
  */
 import { z } from 'zod';
 import { AUTOMATABLE_STEP_KINDS, HAND_STEP_KINDS } from '@evisa/countries';
-import { isLoopbackHost } from './loopback';
+import { isLoopbackHost, isPublicDnsName } from './loopback';
 import { TRANSFORM_NAMES } from './transforms';
 
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const StepKey = z.string().regex(/^[a-zA-Z][a-zA-Z0-9]*$/);
-const Selector = z.string().min(1).max(300);
+// ---- selector grammar ----
+const IDENT = '[A-Za-z][A-Za-z0-9_-]{0,79}';
+const TAG = '[a-z][a-z0-9]{0,15}';
+const ATTR = '[a-z][a-z0-9-]{0,39}';
+/** Plain ASCII value in double quotes: no quote, backslash, or anything a CSS escape could hide in. */
+const VALUE = '"[A-Za-z0-9 _.-]{0,80}"';
+const ATTR_EQ = `\\[${ATTR}=${VALUE}\\]`;
+const ATTR_ANY = `\\[${ATTR}(?:=${VALUE})?\\]`;
+/**
+ * A control a program acts on (types into, picks, clicks): exactly one element, named by its id or by an
+ * attribute equal to a plain value. `#surname`, `input[name="surname"]`, `select#title`.
+ */
+export const ACTION_SELECTOR = new RegExp(`^(?:${TAG})?(?:#${IDENT}|${ATTR_EQ})(?:${ATTR_EQ})*$`);
+const WATCH_COMPOUND = `(?:${TAG})?(?:#${IDENT})?(?:${ATTR_ANY})*(?:\\.${IDENT})*(?::not\\((?:\\.${IDENT}|${ATTR_ANY})\\))?`;
+/**
+ * An element a program only watches (`ready`, `next`, `error`): up to three compounds joined by one
+ * space, each a tag, id, attributes, classes and at most one `:not(.x)` / `:not([attr])`.
+ */
+export const WATCH_SELECTOR = new RegExp(`^${WATCH_COMPOUND}(?: ${WATCH_COMPOUND}){0,2}$`);
+const ActionSelector = z
+  .string()
+  .max(200)
+  .regex(ACTION_SELECTOR, 'An action selector is "#id" or "[attr=\"plain value\"]" (optionally after a tag): no escapes, positions or substring matches');
+const WatchSelector = z
+  .string()
+  .max(200)
+  .regex(WATCH_SELECTOR, 'A watch selector uses ids, tags, plain attributes, classes and :not() only: no escapes, positions or substring matches')
+  .refine((v) => v.replace(/[\s]/g, '') !== '', 'empty selector');
+/** An API path of a mock: absolute, no `..`, no `//`, placeholders in braces. */
+const ApiPath = z
+  .string()
+  .regex(/^\/[A-Za-z0-9_\-/{}.]*$/)
+  .refine((p) => !p.includes('..') && !p.includes('//'), 'An API path may not contain ".." or "//"');
 /** A config field key, or `@agencyMailbox` for the address supplied by the caller. */
 export const AGENCY_MAILBOX_KEY = '@agencyMailbox';
 const FieldKey = z.union([
@@ -44,9 +88,9 @@ export const TargetMappingOverride = z.strictObject({
 export const TargetField = z.strictObject({
   key: FieldKey,
   control: z.enum(['text', 'select', 'date', 'radio', 'checkbox']),
-  selector: Selector.optional(),
+  selector: ActionSelector.optional(),
   /** Second input when the portal asks for the value twice. */
-  confirmSelector: Selector.optional(),
+  confirmSelector: ActionSelector.optional(),
   api: ApiName.optional(),
   confirmApi: ApiName.optional(),
   /** This target wants another format than the config's official mapping (mocks take ISO dates and codes). */
@@ -58,8 +102,9 @@ export type TargetField = z.infer<typeof TargetField>;
 export const TargetConstant = z
   .strictObject({
     name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9]*$/),
-    control: z.enum(['text', 'select', 'radio']),
-    selector: Selector.optional(),
+    /** No radio and no checkbox: a constant never ticks or chooses a statement. Product choices are selects. */
+    control: z.enum(['text', 'select']),
+    selector: ActionSelector.optional(),
     api: ApiName.optional(),
     value: z.string().optional(),
     /** Product code (config `products[].code`) -> value. */
@@ -75,7 +120,7 @@ export type TargetConstant = z.infer<typeof TargetConstant>;
 
 export const TargetFile = z.strictObject({
   documentKind: z.enum(['photo', 'passportPage', 'supportingPdf']),
-  selector: Selector.optional(),
+  selector: ActionSelector.optional(),
   /** The mock's name for this upload (`passport_bio`, `photo`). */
   api: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/).optional(),
 });
@@ -85,25 +130,29 @@ export const AutomatedStep = z
   .strictObject({
     key: StepKey,
     kind: z.enum(AUTOMATABLE_STEP_KINDS),
-    /** The config portal step this belongs to. It must be one a program may do (`byHand: false`). */
-    configStep: StepKey.optional(),
+    /**
+     * The config portal step this belongs to. Required: `checkTargetAgainstConfig` refuses a step whose
+     * config step is done by hand or is not of an automatable kind (`fill`, `upload`, `navigate`).
+     */
+    configStep: StepKey,
     /** filing = once; eachTraveler = repeated; lead = first traveler only; others = everyone but the first. */
     appliesTo: z.enum(['filing', 'eachTraveler', 'lead', 'others']).default('filing'),
     /** Element that shows the page is ready to be filled. */
-    ready: Selector.optional(),
+    ready: WatchSelector.optional(),
     fields: z.array(TargetField).default([]),
     constants: z.array(TargetConstant).default([]),
     files: z.array(TargetFile).default([]),
-    /** Button that moves to the next page of the form. Never a submit, payment or consent control. */
-    advance: Selector.optional(),
+    /**
+     * Button that moves to the next page of the form. Never a submit, payment or consent control, and
+     * never on the step right before a hand-off (the person moves the page on into every hand-off).
+     */
+    advance: ActionSelector.optional(),
     /** Element that shows the portal accepted the page. */
-    next: Selector.optional(),
+    next: WatchSelector.optional(),
     /** Element that shows the portal refused the page. */
-    error: Selector.optional(),
-    /** The mock's endpoint for this step. A path only, so it cannot point at another host. */
-    api: z
-      .strictObject({ method: z.enum(['POST', 'PUT']), path: z.string().regex(/^\/[A-Za-z0-9_\-/{}.]*$/) })
-      .optional(),
+    error: WatchSelector.optional(),
+    /** The mock's endpoint for this step. A path only, and it must be on the target's `allowedApiPaths`. */
+    api: z.strictObject({ method: z.enum(['POST', 'PUT']), path: ApiPath }).optional(),
   })
   .superRefine((s, ctx) => {
     if (s.kind === 'fill' && s.fields.length + s.constants.length === 0)
@@ -167,6 +216,11 @@ export const Target = z
     startUrl: z.string().url(),
     /** Every host the form itself lives on. Leaving them (a payment page) stops a runner. */
     allowedHosts: z.array(Host).min(1),
+    /**
+     * Every API path a step of this target may name. Explicit and short, so a reviewer reads each one;
+     * a step's `api.path` that is not listed here is a validation error.
+     */
+    allowedApiPaths: z.array(ApiPath).default([]),
     /** Date the portal's terms of use were read and recorded. Required for a live target. */
     termsCheckedAt: IsoDate.nullable(),
     /** Date a watched real filing confirmed every step. Required for a live target. */
@@ -192,9 +246,11 @@ export const Target = z
     t.allowedHosts.forEach((h, i) => {
       if (t.environment === 'mock' && !isLoopbackHost(h))
         issue(['allowedHosts', i], `A mock target may only name 127.0.0.1 or localhost, not "${h}"`);
-      if (t.environment === 'live' && isLoopbackHost(h)) issue(['allowedHosts', i], 'A live target may not name a loopback host');
+      if (t.environment === 'live' && !isPublicDnsName(h))
+        issue(['allowedHosts', i], `A live target may only name public DNS names (no IP, localhost, private or loopback-alias name), not "${h}"`);
     });
     if (t.environment === 'live') {
+      if (start && !isPublicDnsName(start.hostname)) issue(['startUrl'], 'A live target must start on a public DNS name');
       if (start && start.protocol !== 'https:') issue(['startUrl'], 'A live target must use https');
       if (!t.termsCheckedAt) issue(['termsCheckedAt'], "A live target needs the date the portal's terms were read");
       if (!t.verifiedAt) issue(['verifiedAt'], 'A live target needs the date a watched real filing confirmed it');
@@ -210,9 +266,22 @@ export const Target = z
     if (finalIndex < 0) issue(['steps'], 'A finalSubmit hand-off step is required: a program never submits');
     else
       t.steps.forEach((s, i) => {
-        if (i > finalIndex && (s.kind === 'fill' || s.kind === 'upload'))
-          issue(['steps', i, 'kind'], `Step "${s.key}" fills or uploads after the final submit`);
+        if (i > finalIndex && isAutomatedStep(s))
+          issue(['steps', i, 'kind'], `Step "${s.key}" is automated and comes after the final submit: everything after it is the person's`);
       });
+    t.steps.forEach((s, i) => {
+      const next = t.steps[i + 1];
+      if (!next || !isHandoffStep(next) || !isAutomatedStep(s)) return;
+      if (s.kind === 'navigate')
+        issue(['steps', i, 'kind'], `Step "${s.key}" navigates right before the hand-off "${next.key}": the person moves the page on`);
+      if (s.advance !== undefined)
+        issue(['steps', i, 'advance'], `Step "${s.key}" presses a button right before the hand-off "${next.key}": the person moves the page on`);
+    });
+    const paths = new Set(t.allowedApiPaths);
+    t.steps.forEach((s, i) => {
+      if (isAutomatedStep(s) && s.api && !paths.has(s.api.path))
+        issue(['steps', i, 'api', 'path'], `Step "${s.key}": API path "${s.api.path}" is not on allowedApiPaths`);
+    });
     t.steps.forEach((s, i) => {
       if (isHandoffStep(s) && s.movedOn?.by === 'nextStepReady') {
         const nextAuto = t.steps.slice(i + 1).find((n) => isAutomatedStep(n));

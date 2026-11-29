@@ -20,24 +20,51 @@ from a website; the only network traffic was to the local mocks on 127.0.0.1 dur
    - Vietnam: nothing repeats; one sheet per traveler.
 3. **Lead traveler** = first traveler of the filing. Family: first is `applicant`, others `beneficiary`.
    Group: all `member`. Person: `applicant`.
-4. **Overflow.** `planFilingSheets` splits by `portal.maxGroup` for group and for family filings. Core's
-   `planFilings` splits only groups. Today no family config has `maxGroup` (Morocco's was removed), so the
-   two agree; if a family limit is set later, core and this package must be aligned, and someone has to
-   decide who the applicant of a second family file is.
+4. **Overflow.** The split is core's `planFilings` (groups split by `maxGroup`; families never split). A
+   family larger than `maxGroup` makes `planFilingSheets` throw: who the applicant of a second family file
+   would be is an **open decision (needs Tal)**. Today no family config has `maxGroup`, so nothing throws;
+   the Morocco mock takes at most 6 people per file; whether the live portal has a limit is unverified.
+   A one-member group left by a split gets a warning to check whether the portal wants an individual
+   application; whether Sri Lanka's group form accepts one member is unverified.
 5. **e164** needs a country code in our value (`+…` or `00…`). A national number is not guessed into an
-   international one: the entry is flagged `noCountryCode` and shows no value. The traveler form should
-   therefore store phones with a country code.
-6. **digitsOnly** on a decimal number is flagged, not rounded (Vietnam "intended expenses" is a whole
-   number of dollars by assumption).
+   international one (`noCountryCode`). The country code's length comes from the E.164 code table (1 and 7
+   are one digit, a fixed list two digits, all others three). A `0` right after the country code is a
+   problem unless written `(0)`: in Israel and the UK it is a trunk prefix, but in Italy, San Marino and
+   Côte d'Ivoire it is part of the number, so it is never guessed. An Italian landline therefore shows as
+   a problem; the agent asks. Extensions and alternatives (`/1`, `ext`) are refused.
+6. **digitsOnly** accepts only a whole number written with digits (`^\d+$`) or a non-negative safe
+   integer. Thousands separators (`1,500`, `1 500`) are refused too: in some locales `1,500` is one and a
+   half. Vietnam's "intended expenses" is a whole number of dollars by assumption.
 7. **Mailbox steps are recognised by the words "agency mailbox" in the step label**, because the schema
    has no per-step flag. All three configs word it that way today.
-8. **`displayName`** is given names + surname as answered. It is passport data like the rest of the sheet.
+8. **`displayName`** is given names + surname as answered. It is passport data like the rest of the sheet
+   and carries `sensitive: true`.
+8a. **The traveler's own email** is the field `email` and any trip-level field of type `email`. A
+   traveler-level email field (an emergency contact's address, say) could legitimately be on a form and is
+   not blocked. The mailbox is compared with every email-typed answer of the filing.
+8b. **`upper`** uses JavaScript's full Unicode upper case: `Straße` becomes `STRASSE`, `Zoë` stays `ZOË`.
+   Whether each portal accepts `ß`-expansion and accented capitals is unverified (review N7); passports'
+   own Latin transcription (the MRZ name) is the safer source and is a question for Backend.
 9. **Mock targets' selectors** are copied from the existing fillers' confirmed `targets/mock.js`. They are
    not exercised in this release (no runner, no browser). The mocks' JSON field names in `api` are
    exercised by the contract tests.
-10. **Static guard word list** is ours (CAPTCHA, one-time code, card, declaration and terms, payment,
-    final submit). It errs towards refusing. "ID card" is let through as an identity document.
+10. **Word guard** (best effort, second layer). Stems are ours, for English, French and Vietnamese; any
+    other script is refused as unreadable. Narrow exceptions so ordinary fields pass: "ID card" (identity
+    document), `confirmEmail`-style re-enter boxes, `postal/country/zip code`, `expiry` next to passport or
+    document words, French `pays` (country), `validFrom`/`validTo`, the `autocomplete` attribute name.
+    The real protection is structural (DESIGN decision 9) plus a person's review of any live target.
+10a. **Structural rules and the mock targets.** To meet "the person moves the page on into every
+    hand-off", the mock targets lost a few automated actions: VN `openApply` (startUrl is that page), the
+    `advance` of LK `contact`, MA `attachments`, VN `uploads` and `trip`, and MA `enterEmail`'s API call
+    (the mock's email call carries the CAPTCHA answer). The contract tests never used those.
+10b. **Live hosts.** `isPublicDnsName` makes no DNS lookup: a public-looking name can still resolve to a
+    private address. Before any runner exists it must also resolve and refuse private addresses at
+    connect time (not built: there is no runner).
 11. Placeholders from `packages/core/src/policy.ts`: none used.
+
+12. **Test dates.** Unit tests use a fixed today (2026-11-29). Contract tests use the real date, because
+    the mocks check arrival and expiry dates against their own clock; the date is printed with the
+    findings (review N8, partly).
 
 ## Contract tests: what "the person" does on the mocks
 
@@ -112,9 +139,16 @@ listed by `mappingFindings()` (printed by the contract tests).
   shown like "Missing" with **Report form changed**. Entries with `again: true` are the portal's re-enter
   boxes. `sheet.steps[].pages` and `usesMailbox` / `usesFiles` say where to interleave the by-hand markers,
   the mailbox address and the files card. The whole sheet is passport data: render on the server.
+  New since the review: show `sheet.mailbox` (with `problem: 'sameAsTravelerEmail'` as a blocking
+  "mailbox missing") rather than the raw environment value; show `sheet.filing` ("filing k of n",
+  applicant) and `sheet.warnings`; pass `split` through when building `FilingData` from a split order;
+  handle `AssistSheetError` codes `travelerEmailMapped` and (from `planFilingSheets`) `tooManyTravelers`.
+  The mock targets moved to `@evisa/filler/targets`.
+- **Backend (countries / traveler form)**: store phones as `+<country code><national number without the
+  trunk 0>` and number answers as numbers (review S1, S2), so transforms rarely see refused shapes.
 - **CONTRACTS.md**: the signature is `buildAssistSheet(config, filingData, opts?)`; `planFilingSheets`
   exists too.
-- **Needs Tal**: nothing new. Decision 3 (agency mailbox) is assumed, as in the configs. Before any
+- **Needs Tal**: who is the applicant of a second family file if a family limit is ever set (assumption 4). Decision 3 (agency mailbox) is assumed, as in the configs. Before any
   automation: terms read and one watched real filing per country, then a live target reviewed against
   this schema.
 - **Not verified by anything here**: the live forms. The contract tests prove the sheet satisfies the

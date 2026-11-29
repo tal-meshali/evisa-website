@@ -4,11 +4,15 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOffered } from '@evisa/countries';
-import { buildAssistSheet, getMockTarget, mappingFindings, planFilingSheets, targetOverrides, type AssistSheet } from '../../src/index';
+import { buildAssistSheet, mappingFindings, planFilingSheets, targetOverrides, type AssistSheet } from '../../src/index';
+import { getMockTarget } from '../../src/targets/index';
 import { lkMockAcceptTermsAndOpenDraft } from '../mock-only/human-stand-in';
 import { mockRequest } from '../mock-only/loopback-http';
 import { mockAvailability, startMock, type RunningMock } from '../mock-only/mock-server';
-import { syntheticOrder } from '../synthetic-order';
+import { isoDate, syntheticOrder } from '../synthetic-order';
+
+/** The mocks check dates against their own clock, so the order is generated for the real today (printed below). */
+const TODAY = new Date();
 import { bodyFromSheet, reportFindings, stepOf } from './sheet-to-api';
 
 /** What the mock refuses to go on without (its `APPLICANT_FIELDS`, the start call and the contact call). */
@@ -31,7 +35,7 @@ describe.skipIf(!available.ok)(`LK contract against the local mock${available.ok
 
   beforeAll(async () => {
     mock = await startMock('LK');
-    const plan = planFilingSheets(config, syntheticOrder(config, { travelers: 3 }));
+    const plan = planFilingSheets(config, syntheticOrder(config, { travelers: 3, today: TODAY }));
     expect(plan).toHaveLength(1);
     sheet = buildAssistSheet(config, plan[0]!.filingData, { overrides: targetOverrides(target) });
   }, 30_000);
@@ -85,7 +89,7 @@ describe.skipIf(!available.ok)(`LK contract against the local mock${available.ok
   });
 
   it('the mock really checks: a value in the live form format is refused', async () => {
-    const liveSheet = buildAssistSheet(config, planFilingSheets(config, syntheticOrder(config, { travelers: 1 }))[0]!.filingData);
+    const liveSheet = buildAssistSheet(config, planFilingSheets(config, syntheticOrder(config, { travelers: 1, today: TODAY }))[0]!.filingData);
     const built = bodyFromSheet(liveSheet, stepOf(target, 'applicants'), 0, { product });
     expect(built.missing).toEqual(['homeAddress']); // the config gives it no official mapping
     const draft = await lkMockAcceptTermsAndOpenDraft(mock.baseUrl, { applicationType: 'individual', etaType: 'tourist' });
@@ -100,6 +104,6 @@ describe.skipIf(!available.ok)(`LK contract against the local mock${available.ok
   it('reports where config and mock differ', () => {
     const findings = mappingFindings(target, config);
     expect(findings.filter((f) => f.kind === 'notMappedInConfig').map((f) => f.key)).toEqual(['homeAddress']);
-    reportFindings('LK config vs srilanka-eta-mock', findings.map((f) => `${f.kind}: ${f.key} (${f.detail})`));
+    reportFindings(`LK config vs srilanka-eta-mock (synthetic order dated ${isoDate(TODAY)})`, findings.map((f) => `${f.kind}: ${f.key} (${f.detail})`));
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getOffered, HAND_STEP_KINDS } from '@evisa/countries';
 import { findForbiddenAutomation } from '../forbidden';
-import { assertLoopbackUrl, isLoopbackHost } from '../loopback';
+import { assertLoopbackUrl, isLoopbackHost, isPublicDnsName } from '../loopback';
 import { checkTargetAgainstConfig, mappingFindings, targetOverrides } from '../target-check';
 import { isAutomatedStep, isHandoffStep, parseTarget, Target } from '../target-schema';
 import { getMockTarget, listTargets } from './index';
@@ -66,6 +66,55 @@ describe('registered targets', () => {
     expect(checkTargetAgainstConfig(parseTarget(lkMock), getOffered('MA'))[0]).toMatch(/Target is for LK/);
   });
 
+  it('checkTargetAgainstConfig: every automated step names an automatable, not-by-hand config step (review B1, S5)', () => {
+    const lk = getOffered('LK');
+    // the reviewer's (C) row: no configStep at all (the schema also refuses it; the check stands on its own)
+    const raw = parseTarget(lkMock);
+    const noStep = { ...raw, steps: raw.steps.map((s, i) => (i === 0 ? { ...s, configStep: undefined } : s)) } as unknown as Target;
+    expect(checkTargetAgainstConfig(noStep, lk).join('\n')).toMatch(/"openApply" is automated but names no config portal step/);
+    // a config step of a kind that is not automatable, even when marked byHand: false
+    const odd = structuredClone(lk);
+    odd.portal.steps.find((s) => s.key === 'openApply')!.kind = 'review';
+    (odd.portal.steps.find((s) => s.key === 'openApply') as { byHand: boolean }).byHand = false;
+    expect(checkTargetAgainstConfig(raw, odd).join('\n')).toMatch(/kind review, which is not automatable|done by hand/);
+  });
+
+  it('checkTargetAgainstConfig: a checkbox only for a boolean config field (review B1)', () => {
+    // the reviewer's (C) row: a declaration checkbox through the "occupation" field
+    const t = structuredClone(lkMock) as { steps: Array<Record<string, unknown>> };
+    (t.steps.find((s) => s['key'] === 'applicants')!['fields'] as unknown[]).push({ key: 'occupation', control: 'checkbox', selector: '#chkAgreed' });
+    expect(checkTargetAgainstConfig(parseTarget(t), getOffered('LK')).join('\n')).toMatch(/"occupation" is a \w+, so it may not be ticked/);
+    const ok = structuredClone(lkMock) as { steps: Array<Record<string, unknown>> };
+    (ok.steps.find((s) => s['key'] === 'applicants')!['fields'] as unknown[]).push({ key: 'covidVaccinated', control: 'checkbox', selector: '#covidVaccinated' });
+    expect(checkTargetAgainstConfig(parseTarget(ok), getOffered('LK'))).toEqual([]);
+  });
+
+  it('a live target missing a hand-off of its config is an error; for a mock it is a finding (review S5)', () => {
+    const lk = getOffered('LK');
+    // the reviewer's reproduction: the LK target has no captcha hand-off
+    expect(checkTargetAgainstConfig(getMockTarget('LK')!, lk)).toEqual([]);
+    expect(mappingFindings(getMockTarget('LK')!, lk)).toContainEqual(expect.objectContaining({ kind: 'handStepNotInTarget', key: 'captcha' }));
+    const live = parseTarget({
+      ...structuredClone(lkMock),
+      id: 'lk-live',
+      environment: 'live',
+      startUrl: 'https://eta.example-portal.org/',
+      allowedHosts: ['eta.example-portal.org'],
+      termsCheckedAt: '2026-11-27',
+      verifiedAt: '2026-11-28',
+    });
+    const issues = checkTargetAgainstConfig(live, lk).join('\n');
+    expect(issues).toMatch(/Live target: the config's hand step "captcha" \(captcha\) has no hand-off/);
+    expect(issues).toMatch(/Live target: the config's hand step "covidQuestion" \(declaration\) has no hand-off/);
+    // adding them, in config order, makes it consistent
+    const fixed = structuredClone(live) as Target;
+    const at = (key: string) => fixed.steps.findIndex((s) => s.key === key);
+    fixed.steps.splice(at('review'), 0, { key: 'captcha', kind: 'captcha', configStep: 'captcha', instruction: 'Solve the picture puzzle yourself.' });
+    fixed.steps.splice(at('confirmDetails') + 1, 0, { key: 'covid', kind: 'declaration', configStep: 'covidQuestion', instruction: 'Answer the health question yourself.' });
+    const after = checkTargetAgainstConfig(fixed, lk);
+    expect(after.filter((i) => /has no hand-off/.test(i))).toEqual([]);
+  });
+
   it('overrides: one format per field across a target', () => {
     for (const t of listTargets()) expect(() => targetOverrides(t)).not.toThrow();
     expect(targetOverrides(getMockTarget('LK')!)['dateOfBirth']).toEqual({ transform: 'dateYMD' });
@@ -96,5 +145,16 @@ describe('loopback', () => {
     expect(assertLoopbackUrl('http://127.0.0.1:8094/api').port).toBe('8094');
     for (const u of ['https://127.0.0.1/', 'http://example.com/', 'http://127.0.0.1@example.com/', 'http://user:pw@127.0.0.1/', 'ftp://localhost/', 'not a url'])
       expect(() => assertLoopbackUrl(u), u).toThrow(/Refusing/);
+  });
+
+  it('isPublicDnsName: plain public names only (review S4)', () => {
+    for (const ok of ['evisa.gov.lk', 'www.acces-maroc.ma', 'portal.example-portal.org', 'xn--80ak6aa92e.com']) expect(isPublicDnsName(ok), ok).toBe(true);
+    for (const bad of [
+      '127.0.0.2', '0.0.0.0', '127.0.0.1.nip.io', 'localtest.me', 'foo.localhost', 'localhost.localdomain', 'ip6-localhost',
+      '10.0.0.1', '169.254.169.254', '127.1', '2130706433', '0x7f.0.0.1', '0x7f000001', '[::1]', '::1', 'localhost', 'LOCALHOST.example.org',
+      'app.127-0-0-1.sslip.io', 'x.lvh.me', 'a.10.0.0.1.example.org', 'portal.internal', 'portal.local', 'portal.test', 'portal.example',
+      'portal..org', '-x.org', 'portal.org.', 'portal', 'portal.123', 'localhost-portal.org',
+    ])
+      expect(isPublicDnsName(bad), bad).toBe(false);
   });
 });

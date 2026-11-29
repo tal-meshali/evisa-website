@@ -8,11 +8,15 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOffered } from '@evisa/countries';
-import { buildAssistSheet, getMockTarget, mappingFindings, planFilingSheets, targetOverrides, type AssistSheet } from '../../src/index';
+import { buildAssistSheet, mappingFindings, planFilingSheets, targetOverrides, type AssistSheet } from '../../src/index';
+import { getMockTarget } from '../../src/targets/index';
 import { vnMockValidateWithoutFiling } from '../mock-only/human-stand-in';
 import { fakeFileBytes, mockRequest, multipartFile } from '../mock-only/loopback-http';
 import { mockAvailability, startMock, type RunningMock } from '../mock-only/mock-server';
-import { syntheticOrder } from '../synthetic-order';
+import { isoDate, syntheticOrder } from '../synthetic-order';
+
+/** The mocks check dates against their own clock, so the order is generated for the real today (printed below). */
+const TODAY = new Date();
 import { bodyFromSheet, getPath, reportFindings, stepOf, type BuiltBody } from './sheet-to-api';
 
 /** What the mock's `validate_application` requires, and what it stores without requiring. */
@@ -33,7 +37,7 @@ describe.skipIf(!available.ok)(`VN contract against the local mock${available.ok
 
   beforeAll(async () => {
     mock = await startMock('VN');
-    const plan = planFilingSheets(config, syntheticOrder(config, { travelers: 2 }));
+    const plan = planFilingSheets(config, syntheticOrder(config, { travelers: 2, today: TODAY }));
     expect(plan).toHaveLength(2); // one application, one sheet, per traveler
     sheets = plan.map((p) => buildAssistSheet(config, p.filingData, { overrides: targetOverrides(target) }));
   }, 30_000);
@@ -95,7 +99,7 @@ describe.skipIf(!available.ok)(`VN contract against the local mock${available.ok
     expect(r.status).toBe(422);
     expect(Object.keys(r.json.fields).sort()).toEqual(['declaration', 'personal.religion', 'trip.entryPort']);
 
-    const liveSheet = buildAssistSheet(config, planFilingSheets(config, syntheticOrder(config, { travelers: 1 }))[0]!.filingData);
+    const liveSheet = buildAssistSheet(config, planFilingSheets(config, syntheticOrder(config, { travelers: 1, today: TODAY }))[0]!.filingData);
     const live = formFor(liveSheet);
     const l = await vnMockValidateWithoutFiling(mock.baseUrl, { ...live.body, ...ids }, mock.captchaBypass);
     expect(Object.keys(l.json.fields)).toEqual(expect.arrayContaining(['personal.sex', 'personal.dateOfBirth', 'personal.nationality', 'passport.kind', 'trip.purpose', 'trip.entryPort']));
@@ -110,6 +114,6 @@ describe.skipIf(!available.ok)(`VN contract against the local mock${available.ok
     if (JSON.stringify(option('trip.entryPort')) !== JSON.stringify(mockConfig.ports.map((p: { id: string }) => p.id).sort())) extra.push('port list differs between config and mock');
     if (JSON.stringify(option('trip.province')) !== JSON.stringify([...mockConfig.provinces].sort())) extra.push('province list differs between config and mock');
     extra.push('the mock has one call for form, declaration, CAPTCHA and submit; fields were checked with the declaration unticked');
-    reportFindings('VN config vs vietnam-evisa-mock', [...findings.map((f) => `${f.kind}: ${f.key} (${f.detail})`), ...extra.map((f) => `mock: ${f}`)]);
+    reportFindings(`VN config vs vietnam-evisa-mock (synthetic order dated ${isoDate(TODAY)})`, [...findings.map((f) => `${f.kind}: ${f.key} (${f.detail})`), ...extra.map((f) => `mock: ${f}`)]);
   });
 });

@@ -231,6 +231,19 @@ describe('buildAssistSheet: empty values and problems', () => {
   });
 });
 
+describe('buildAssistSheet: warnings name the traveler (review N6)', () => {
+  it('a problem warning says which traveler, never the value', () => {
+    const { config, data } = filing('LK', 3);
+    const travelers = data.travelers.map((t, i) => (i === 2 ? { ...t, answers: { ...t.answers, dateOfBirth: '1990-02-30' } } : t));
+    const sheet = buildAssistSheet(config, { ...data, travelers });
+    const w = sheet.warnings.filter((x) => x.includes('invalidDate'));
+    expect(w.length).toBeGreaterThan(0);
+    expect(w.every((x) => x.startsWith('traveler 3, '))).toBe(true);
+    expect(w.join()).not.toContain('1990-02-30');
+    expect(sheet.travelers.every((t) => t.sensitive === true)).toBe(true);
+  });
+});
+
 describe('buildAssistSheet: agency mailbox', () => {
   it('returns the mailbox, trimmed and in small letters, with the steps that need it', () => {
     for (const code of ['LK', 'MA', 'VN']) {
@@ -264,10 +277,34 @@ describe('buildAssistSheet: agency mailbox', () => {
     }
   });
 
-  it('warns when the mailbox is the traveler address', () => {
-    const { config, data } = filing('MA', 1);
-    const sheet = buildAssistSheet(config, { ...data, agencyMailbox: 'Traveler.Fake@example.test' });
-    expect(sheet.warnings.some((w) => w.includes("traveler's own email"))).toBe(true);
+  it("refuses a mailbox equal to a traveler's email: no address, a problem and a warning (review S3)", () => {
+    // the reviewer's reproduction, on all three countries
+    for (const code of ['LK', 'MA', 'VN']) {
+      const { config, data } = filing(code, 1);
+      const sheet = buildAssistSheet(config, { ...data, agencyMailbox: ' Traveler.Fake@example.test ' });
+      expect(sheet.mailbox).toMatchObject({ address: null, missing: true, problem: 'sameAsTravelerEmail' });
+      expect(JSON.stringify(sheet)).not.toContain('traveler.fake@example.test');
+      expect(sheet.warnings.some((w) => w.includes("a traveler's own email"))).toBe(true);
+    }
+    // a second traveler's own address (answered at traveler level) counts too
+    const { config, data } = filing('LK', 2);
+    const travelers = data.travelers.map((t, i) => (i === 1 ? { ...t, answers: { ...t.answers, email: 'second.fake@example.test' } } : t));
+    expect(buildAssistSheet(config, { ...data, travelers, agencyMailbox: 'second.fake@example.test' }).mailbox.problem).toBe('sameAsTravelerEmail');
+    expect(buildAssistSheet(config, data).mailbox.problem).toBeUndefined();
+  });
+
+  it("refuses an override or a config mapping of the traveler's email (review S3)", () => {
+    const { config, data } = filing('LK', 1);
+    // the reviewer's reproduction: an override puts the traveler's address on the sheet
+    const page = 'Application form (one page per applicant)';
+    expect(() => buildAssistSheet(config, data, { overrides: { email: { page, name: 'Email', order: 1 } } })).toThrow(
+      expect.objectContaining({ code: 'badOverride' }),
+    );
+    // the reviewer's reproduction: one edit in a country file maps it
+    const edited = mutable(config);
+    edited.fields.find((f) => f.key === 'email')!.official = { page, name: 'Email', order: 1, transform: 'lower' };
+    expect(() => buildAssistSheet(edited, data)).toThrow(expect.objectContaining({ code: 'travelerEmailMapped' }));
+    expect(() => buildAssistSheet(edited, data)).not.toThrow(/traveler\.fake/);
   });
 });
 

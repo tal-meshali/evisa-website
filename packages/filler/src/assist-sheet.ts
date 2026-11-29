@@ -47,10 +47,16 @@ export interface FilingData {
   travelers: readonly FilingTraveler[];
   documents: readonly FilingDocument[];
   /**
-   * The address typed on the government form (plan decision 3). The traveler's own email is deliberately
-   * not mapped and never appears on the sheet. `null` when the order has no mailbox yet.
+   * The address typed on the government form (plan decision 3). The traveler's own email is never on the
+   * sheet: a config mapping or an override of it throws, and a mailbox equal to a traveler's email is
+   * refused (`mailbox.problem`). `null` when the order has no mailbox yet.
    */
   agencyMailbox: string | null;
+  /**
+   * Set by `planFilingSheets` when the order was split into several filings: this filing's position
+   * (from 0) and the number of filings of the order. Absent = the order is this one filing.
+   */
+  split?: { position: number; count: number };
 }
 
 /** A per-field replacement of the config's official mapping, supplied by a target (mock formats). */
@@ -80,6 +86,8 @@ export interface AssistTraveler {
   index: number;
   /** Given names and surname as answered, for the panel's sub-headings. Passport data. */
   displayName: string;
+  /** Marker: `displayName` is passport data, like the sensitive entries. */
+  sensitive: true;
 }
 
 export interface AssistEntry {
@@ -167,13 +175,32 @@ export interface AssistStep {
 }
 
 export interface AssistMailbox {
-  /** The address to type on the government form, trimmed and in small letters. Null when not supplied. */
+  /** The address to type on the government form, trimmed and in small letters. Null when not supplied or refused. */
   address: string | null;
   missing: boolean;
+  /**
+   * Why a supplied address is not shown: it is the email of a traveler of this filing. The agency
+   * mailbox must be the agency's; the panel shows the row as missing with this reason.
+   */
+  problem?: 'sameAsTravelerEmail';
   /** The portal emails a link or code to this address (config `portal.needsMailbox`). */
   portalEmailsIt: boolean;
   /** Steps whose instruction mentions the mailbox. */
   stepKeys: string[];
+}
+
+/** Where this filing sits in its order, and who leads it. */
+export interface AssistFiling {
+  /** From 0. */
+  position: number;
+  /** Number of filings the order was split into (1 when not split). */
+  count: number;
+  /** The order had more travelers than one filing takes and was split (group overflow, or one per person). */
+  split: boolean;
+  /** Ref of the first traveler of this filing. */
+  leadRef: string;
+  /** Ref of the traveler with role `applicant` in this file (family and person filings); null for a group. */
+  applicantRef: string | null;
 }
 
 export interface AssistSheet {
@@ -185,6 +212,8 @@ export interface AssistSheet {
   fieldsVerified: boolean;
   verifiedAt: string | null;
   travelers: AssistTraveler[];
+  /** This filing's place in the order and its applicant. */
+  filing: AssistFiling;
   /** Portal pages in portal order. */
   pages: AssistPage[];
   /** Portal files per traveler, in filing order. */
@@ -205,7 +234,9 @@ export type AssistSheetErrorCode =
   | 'personNeedsOneTraveler'
   | 'tooManyTravelers'
   | 'badRoles'
-  | 'badOverride';
+  | 'badOverride'
+  /** The config maps the traveler's own email to the government form. It never goes on the sheet. */
+  | 'travelerEmailMapped';
 
 /** Messages never contain answers. */
 export class AssistSheetError extends Error {
@@ -293,6 +324,11 @@ function placesOf(fields: MappedField[]): Place[] {
   ]);
 }
 
+/** The traveler's own contact address: the field `email`, and any trip-level email field. */
+export function isTravelerEmailField(field: Pick<Field, 'key' | 'type' | 'level'>): boolean {
+  return field.key === 'email' || (field.type === 'email' && field.level === 'trip');
+}
+
 function mappedFields(config: OfferedCountry, overrides: BuildAssistSheetOptions['overrides']): MappedField[] {
   const out: MappedField[] = [];
   const known = new Set(config.fields.map((f) => f.key));
@@ -300,6 +336,12 @@ function mappedFields(config: OfferedCountry, overrides: BuildAssistSheetOptions
     if (!known.has(key)) throw new AssistSheetError('badOverride', `Override for "${key}": the config has no such field`);
   config.fields.forEach((field, position) => {
     const o = overrides?.[field.key];
+    if (isTravelerEmailField(field)) {
+      if (o) throw new AssistSheetError('badOverride', `Override for "${field.key}": the traveler's own email is never put on the sheet`);
+      if (field.official)
+        throw new AssistSheetError('travelerEmailMapped', `The config maps "${field.key}" (the traveler's own email) to the government form; it is never put on the sheet`);
+      return;
+    }
     if (!field.official && !o) return;
     if (!field.official && (!o?.page || !o.name))
       throw new AssistSheetError(
@@ -373,6 +415,7 @@ export function buildAssistSheet(
     role: t.role,
     index,
     displayName: displayName(t.answers),
+    sensitive: true,
   }));
   const lead = travelers[0] as AssistTraveler;
   const answersOf = (t: AssistTraveler): Answers => (filingData.travelers[t.index] as FilingTraveler).answers;
@@ -413,8 +456,10 @@ export function buildAssistSheet(
   for (const page of pages)
     for (const section of page.sections)
       for (const e of section.entries)
-        if (e.problem)
-          warnings.push(`"${e.officialName}" on page "${page.name}": our value could not be put in the portal's format (${e.problem}).`);
+        if (e.problem) {
+          const who = section.traveler && e.level === 'traveler' ? `traveler ${section.traveler.index + 1}, ` : '';
+          warnings.push(`${who}"${e.officialName}" on page "${page.name}": our value could not be put in the portal's format (${e.problem}).`);
+        }
 
   // ---- files ----
   const wanted = config.documents.filter((d) => d.sentToGovernment);
@@ -462,9 +507,28 @@ export function buildAssistSheet(
   const mailboxWanted = config.portal.needsMailbox || mailboxSteps.length > 0;
   if (given && !valid) warnings.push('The agency mailbox address is not a valid email address.');
   if (!valid && mailboxWanted) warnings.push('This order has no agency mailbox address; the portal form needs one.');
-  const travelerEmail = filingData.trip['email'];
-  if (valid && typeof travelerEmail === 'string' && travelerEmail.trim().toLowerCase() === given)
-    warnings.push("The agency mailbox address is the same as the traveler's own email address.");
+  const emailKeys = config.fields.filter((f) => f.key === 'email' || f.type === 'email').map((f) => f.key);
+  const travelerEmails = new Set(
+    [filingData.trip, ...filingData.travelers.map((t) => t.answers)]
+      .flatMap((answers) => [...emailKeys, 'email'].map((k) => answers[k]))
+      .filter((v): v is string => typeof v === 'string')
+      .map((v) => v.trim().toLowerCase()),
+  );
+  const sameAsTraveler = valid && travelerEmails.has(given);
+  if (sameAsTraveler)
+    warnings.push("The agency mailbox address is the same as a traveler's own email address; it is not shown. Use the agency's mailbox.");
+
+  // ---- the filing within its order ----
+  const split = filingData.split;
+  const count = split?.count ?? 1;
+  const position = split?.position ?? 0;
+  const applicant = travelers.find((t) => t.role === 'applicant') ?? null;
+  if (count > 1 && unit !== 'person')
+    warnings.push(
+      `This order was split: this is ${unit} filing ${position + 1} of ${count}, because the portal takes at most ${config.portal.maxGroup ?? '?'} travelers in one ${unit} filing.`,
+    );
+  if (unit === 'group' && travelers.length === 1 && count > 1)
+    warnings.push('After the split this group filing has one traveler. Check on the portal whether it must be filed as an individual application instead.');
 
   return {
     countryCode: config.code,
@@ -474,12 +538,20 @@ export function buildAssistSheet(
     fieldsVerified: config.verification.fieldsVerified,
     verifiedAt: config.verification.verifiedAt ?? null,
     travelers,
+    filing: {
+      position,
+      count,
+      split: count > 1,
+      leadRef: lead.ref,
+      applicantRef: applicant?.ref ?? null,
+    },
     pages,
     files,
     steps,
     mailbox: {
-      address: valid ? given : null,
-      missing: !valid,
+      address: valid && !sameAsTraveler ? given : null,
+      missing: !valid || sameAsTraveler,
+      ...(sameAsTraveler ? { problem: 'sameAsTravelerEmail' as const } : {}),
       portalEmailsIt: config.portal.needsMailbox,
       stepKeys: mailboxSteps,
     },

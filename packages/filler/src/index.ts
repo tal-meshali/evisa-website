@@ -10,7 +10,7 @@
  *   applyTransform(name, value, map?)            one named transform
  *   parseTarget(input) / Target                  target schema (Zod)
  *   assertNoForbiddenAutomation(target)          static guard
- *   listTargets() / getMockTarget(code)          the localhost mock targets
+ *   listTargets() / getMockTarget(code)          the localhost mock targets (entry point @evisa/filler/targets)
  *   checkTargetAgainstConfig / mappingFindings   target against config
  */
 export * from './transforms';
@@ -21,4 +21,4 @@ export * from './loopback';
 export * from './target-schema';
 export * from './forbidden';
 export * from './target-check';
-export * from './targets/index';
+// The mock targets are a separate entry point (@evisa/filler/targets).

@@ -44,11 +44,39 @@ describe('transforms', () => {
     expect(applyTransform('e164', '+1234567890123456').problem).toBe('invalidPhone');
   });
 
-  it('digitsOnly', () => {
-    expect(v('digitsOnly', 'ID 123-456 78')).toBe('12345678');
+  it('e164: a trunk zero is dropped only as "(0)"; any other 0 after the country code is a problem (review S1)', () => {
+    // the reviewer's reproductions
+    expect(applyTransform('e164', '+972 (0)55-555-0110')).toEqual({ value: '+972555550110', empty: false });
+    expect(applyTransform('e164', '+972 055 555 0110')).toEqual({ value: '', empty: false, problem: 'invalidPhone' });
+    expect(applyTransform('e164', '+44 (0)20 7946 0000')).toEqual({ value: '+442079460000', empty: false });
+    expect(applyTransform('e164', '+972-55-555-0110/1')).toEqual({ value: '', empty: false, problem: 'invalidPhone' });
+    // more shapes
+    expect(v('e164', '+972 ( 0 ) 55 555 0110')).toBe('+972555550110');
+    expect(applyTransform('e164', '+9720555550110').problem).toBe('invalidPhone');
+    expect(applyTransform('e164', '00972 0555550110').problem).toBe('invalidPhone');
+    expect(applyTransform('e164', '+1 (0)212 555 0100').value).toBe('+12125550100');
+    expect(applyTransform('e164', '+39 06 1234 5678').problem).toBe('invalidPhone'); // not guessed, even where 0 is part of the number
+    expect(applyTransform('e164', '+972 55 555 0110 ext 2').problem).toBe('invalidPhone');
+    expect(applyTransform('e164', '+972 (55) (555) 0110').problem).toBe('invalidPhone');
+    expect(applyTransform('e164', '+972+55 555 0110').problem).toBe('invalidPhone');
+  });
+
+  it('digitsOnly: only a whole number written with digits; nothing is stripped (review S2)', () => {
+    expect(v('digitsOnly', '1500')).toBe('1500');
+    expect(v('digitsOnly', ' 0042 ')).toBe('0042');
     expect(v('digitsOnly', 1500)).toBe('1500');
-    expect(applyTransform('digitsOnly', 1500.5).problem).toBe('notDigits');
+    // the reviewer's reproductions: each used to become a different number
+    for (const bad of ['1500.50', '1e3', '-200', 'about 1500 or 2000', 'ID 123-456 78', '1,500', '1 500', '+5'])
+      expect(applyTransform('digitsOnly', bad), bad).toEqual({ value: '', empty: false, problem: 'notDigits' });
+    for (const bad of [-5, 1e21, 1500.5, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(applyTransform('digitsOnly', bad), String(bad)).toEqual({ value: '', empty: false, problem: 'notDigits' });
+    expect(applyTransform('digitsOnly', true).problem).toBe('notDigits');
     expect(applyTransform('digitsOnly', 'none').problem).toBe('notDigits');
+  });
+
+  it('map: a blank option text is unmapped, not a blank row (review N1)', () => {
+    expect(applyTransform('map', 'ISR', { ISR: '' })).toEqual({ value: '', empty: false, problem: 'unmappedValue' });
+    expect(applyTransform('map', 'ISR', { ISR: '   ' }).problem).toBe('unmappedValue');
   });
 
   it('map: our value to the portal option text; booleans use "true" and "false"', () => {

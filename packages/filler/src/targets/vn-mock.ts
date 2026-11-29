@@ -18,11 +18,12 @@ export const vnMock: TargetInput = {
   configVersion: 1,
   startUrl: 'http://127.0.0.1:8089/',
   allowedHosts: ['127.0.0.1', 'localhost'],
+  allowedApiPaths: ['/api/v1/uploads/{kind}'],
   termsCheckedAt: null,
   verifiedAt: null,
   notes: 'Local mock only. The mock does not read the passport picture and has none of the live-only sections.',
   steps: [
-    { key: 'openApply', kind: 'navigate', configStep: 'openApply' },
+    // startUrl is the apply page. No navigate step here: the notice that follows is the person's.
     {
       key: 'noticeDeclaration',
       kind: 'declaration',
@@ -39,8 +40,7 @@ export const vnMock: TargetInput = {
         { documentKind: 'photo', selector: '#photo', api: 'photo' },
         { documentKind: 'passportPage', selector: '#ppimg', api: 'passport' },
       ],
-      advance: '#b1',
-      next: 'section[data-step="2"]:not(.hidden)',
+      // No advance: the prefill check that follows is the person's; they press Next.
       error: '#e1',
       api: { method: 'POST', path: '/api/v1/uploads/{kind}' },
     },
@@ -99,8 +99,7 @@ export const vnMock: TargetInput = {
           reason: 'Single or multiple entry, as the product bought',
         },
       ],
-      advance: '#b3',
-      next: 'section[data-step="4"]:not(.hidden)',
+      // No advance: the review page that follows is the person's.
     },
     {
       key: 'review',

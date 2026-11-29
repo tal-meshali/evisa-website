@@ -16,6 +16,7 @@ export const lkMock: TargetInput = {
   configVersion: 1,
   startUrl: 'http://127.0.0.1:8094/',
   allowedHosts: ['127.0.0.1', 'localhost'],
+  allowedApiPaths: ['/api/v1/applications', '/api/v1/applications/{id}/applicants/{n}', '/api/v1/applications/{id}/contact'],
   termsCheckedAt: null,
   verifiedAt: null,
   notes: 'Local mock only. The mock has no CAPTCHA page and no COVID-19 question.',
@@ -95,8 +96,7 @@ export const lkMock: TargetInput = {
         { key: '@agencyMailbox', control: 'text', selector: '#email', confirmSelector: '#confirmEmail', api: 'email', confirmApi: 'confirmEmail' },
         { key: 'phone', control: 'text', selector: '#phone', api: 'phone' },
       ],
-      advance: '#btn-contact',
-      next: '#step-confirm:not([hidden])',
+      // No advance: the confirm page that follows is the person's (review, declaration, final submit).
       error: '#msg-contact.err',
       api: { method: 'PUT', path: '/api/v1/applications/{id}/contact' },
     },

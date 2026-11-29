@@ -64,15 +64,22 @@ function valueFor(f: Field, i: number, today: string, sofar: Record<string, Answ
   }
 }
 
+/** Fixed "today" for unit tests, so a failure reproduces on any day. */
+export const FIXED_TODAY = new Date('2026-11-29T00:00:00Z');
+
 export interface SyntheticOptions {
   travelers: number;
   /** Leave optional fields empty. */
   skipOptional?: boolean;
+  /**
+   * Defaults to FIXED_TODAY. Contract tests pass the real date on purpose: the mocks check arrival and
+   * expiry dates against their own clock. They print the date they used with their findings.
+   */
   today?: Date;
 }
 
 export function syntheticOrder(config: OfferedCountry, opts: SyntheticOptions): OrderData {
-  const today = isoDate(opts.today ?? new Date());
+  const today = isoDate(opts.today ?? FIXED_TODAY);
   const wanted = (f: Field) => f.required || !opts.skipOptional;
   const trip: Record<string, AnswerValue> = {};
   for (const f of config.fields) if (f.level === 'trip' && wanted(f)) trip[f.key] = valueFor(f, 0, today, trip);

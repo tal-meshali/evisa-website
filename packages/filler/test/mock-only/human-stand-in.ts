@@ -15,7 +15,11 @@
 import { mockRequest, type MockResponse } from './loopback-http';
 
 const must = (r: MockResponse, status: number, what: string): MockResponse => {
-  if (r.status !== status) throw new Error(`mock stand-in: ${what} answered ${r.status}: ${r.text.slice(0, 300)}`);
+  // Status and the mock's error code only: never a value from the response (ground rule 5 habit).
+  if (r.status !== status) {
+    const code = typeof r.json?.error === 'string' && /^[\w .:-]{1,60}$/.test(r.json.error) ? r.json.error : 'no error code';
+    throw new Error(`mock stand-in: ${what} answered ${r.status} (${code})`);
+  }
   return r;
 };
 

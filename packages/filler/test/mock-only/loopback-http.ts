@@ -1,7 +1,12 @@
 /**
  * MOCK-ONLY TEST CODE. A tiny HTTP client that can reach 127.0.0.1 / localhost and nothing else.
  * It uses `node:http` directly (no proxy, no redirects, no TLS) and refuses every other URL before a
- * socket is opened. Nothing in `src` imports this.
+ * socket is opened. `localhost` is connected as 127.0.0.1, so no name lookup happens. Nothing in `src`
+ * imports this.
+ *
+ * It also refuses, before any socket exists, every request a person's step owns on the mocks: the
+ * confirm, submit, payment and decision endpoints (`FILING_PATH_DENYLIST`), and any JSON body that
+ * ticks a `declaration`. So a later edit to a contract test cannot file, confirm or pay by accident.
  */
 import http from 'node:http';
 import { assertLoopbackUrl } from '../../src/loopback';
@@ -21,8 +26,38 @@ export interface MockRequest {
   headers?: Record<string, string>;
 }
 
+/**
+ * Paths on the three mocks that file, confirm, pay or decide an application (and a few generic names
+ * for the same), matched against each path segment. The Vietnam mock's form call
+ * (`POST /api/v1/applications`) is also its declaration and submit; it is let through only with
+ * `declaration: false` (see `ticksADeclaration`).
+ */
+export const FILING_PATH_DENYLIST: readonly RegExp[] = [
+  /^(?:confirm|confirmation|submit|submission|finali[sz]e|finish|complete|send)$/i,
+  /^(?:pay|payment|payments|checkout|callback|charge|purchase)$/i,
+  /^(?:decide|approval|approve|reject|evisa|reset)$/i,
+];
+
+function deniedPath(pathname: string): string | null {
+  const segments = decodeURIComponent(pathname).split('/').filter(Boolean);
+  for (const seg of segments) for (const re of FILING_PATH_DENYLIST) if (re.test(seg)) return seg;
+  return null;
+}
+
+/** True when a JSON body says yes to a declaration anywhere in it. */
+function ticksADeclaration(json: unknown): boolean {
+  if (!json || typeof json !== 'object') return false;
+  if (Array.isArray(json)) return json.some(ticksADeclaration);
+  return Object.entries(json as Record<string, unknown>).some(
+    ([k, v]) => (/declar/i.test(k) && v !== false && v !== undefined && v !== null) || ticksADeclaration(v),
+  );
+}
+
 export async function mockRequest(url: string, req: MockRequest = {}): Promise<MockResponse> {
   const u = assertLoopbackUrl(url); // refuses anything that is not http on loopback, before any socket exists
+  const denied = deniedPath(u.pathname);
+  if (denied) throw new Error(`Refusing: "${denied}" is a person's step on a portal (submit, confirm, pay or decide); tests never call it`);
+  if (ticksADeclaration(req.json)) throw new Error('Refusing: the request ticks a declaration, which only a person may do');
   const body = req.raw ? req.raw.body : req.json !== undefined ? Buffer.from(JSON.stringify(req.json)) : undefined;
   const headers: Record<string, string> = { ...req.headers };
   if (req.raw) headers['Content-Type'] = req.raw.contentType;
@@ -30,7 +65,8 @@ export async function mockRequest(url: string, req: MockRequest = {}): Promise<M
   if (body) headers['Content-Length'] = String(body.length);
   return new Promise((resolve, reject) => {
     const r = http.request(
-      { host: u.hostname, port: u.port, path: u.pathname + u.search, method: req.method ?? 'GET', headers, agent: false },
+      // localhost is connected as 127.0.0.1: no name lookup through the hosts file
+      { host: '127.0.0.1', port: u.port, path: u.pathname + u.search, method: req.method ?? 'GET', headers, agent: false },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (c: Buffer) => chunks.push(c));
