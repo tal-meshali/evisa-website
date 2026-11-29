@@ -210,6 +210,8 @@ describe('transition(): every status x command pair through the service layer', 
             case 'markReady': return svc.transition(t.db, agent, { command, applicationId: appId });
             case 'markSubmitted': return svc.transition(t.db, agent, { command, filingId });
             case 'recordDecision': return svc.transition(t.db, agent, { command, applicationId: appId, outcome: 'approved', govReference: 'R', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } });
+            // Internal command (an edit after "ready" causes it): not reachable through transition().
+            case 'returnToDraft': return svc.transition(t.db, agent, { command, applicationId: appId } as unknown as svc.TransitionInput);
           }
         };
         if (expected) {
@@ -247,12 +249,18 @@ describe('guards on the way', () => {
     expect((await svc.markReady(t.db, agent, { applicationId: appId })).status).toBe('ready_to_submit');
   });
 
-  it('a traveler edit after payment re-runs the checks', async () => {
+  it('a traveler edit after payment (through an info request) re-runs the checks', async () => {
     const o = await paidOrder('VN', 1);
+    // After payment the plain edit path is closed (review B2) ...
+    await refused(svc.saveAnswer(t.db, o.user, { applicationId: o.appIds[0]!, key: 'surname', value: 'X', expectedVersion: 1 }), 'not_editable');
+    // ... and only what an agent asked for can change.
+    await svc.requestInfo(t.db, agent, { applicationId: o.appIds[0]!, items: [{ type: 'field', key: 'surname' }], message: 'Please check the surname.' });
+    await refused(svc.saveAnswer(t.db, o.user, { applicationId: o.appIds[0]!, key: 'givenNames', value: 'X', expectedVersion: 1 }), 'not_editable');
     const r = await svc.saveAnswer(t.db, o.user, { applicationId: o.appIds[0]!, key: 'surname', value: 'כהן', expectedVersion: 1 });
     expect(r.issues).toEqual([{ fieldKey: 'surname', rule: 'type', code: 'not_latin' }]);
     const detail = await svc.getApplicationDetail(t.db, agent, { applicationId: o.appIds[0]! });
     expect(detail.checks).toMatchObject({ trigger: 'traveler_edit', failuresWithoutOverride: 1 });
+    await svc.resolveInfo(t.db, o.user, { applicationId: o.appIds[0]! });
     await refused(svc.markReady(t.db, agent, { applicationId: o.appIds[0]! }), 'check_failures');
   });
 
@@ -269,7 +277,7 @@ describe('guards on the way', () => {
     await refused(svc.tickFilingStep(t.db, system, { filingId, stepKey: 'captcha' }), 'staff_required');
     await refused(svc.tickFilingStep(t.db, o.user, { filingId, stepKey: 'captcha' }), 'staff_required');
     await refused(svc.tickFilingStep(t.db, { ...agent, mfaVerifiedAt: undefined }, { filingId, stepKey: 'captcha' }), 'mfa_required');
-    await refused(svc.tickFilingStep(t.db, { kind: 'staff', id: randomUUID(), role: 'agent', mfaVerifiedAt: new Date() }, { filingId, stepKey: 'captcha' }), 'staff_required');
+    await refused(svc.tickFilingStep(t.db, { kind: 'staff', id: randomUUID(), role: 'agent', mfaVerifiedAt: t.db.deps.now() }, { filingId, stepKey: 'captcha' }), 'staff_required');
     const { steps } = await svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'captcha' });
     expect(steps.find((s) => s.stepKey === 'captcha')).toMatchObject({ done: true, doneByKind: 'staff', doneByStaffId: agent.id, doneByName: 'Dana' });
     expect(steps.find((s) => s.current)!.stepKey).toBe('declaration');
@@ -341,7 +349,7 @@ describe('guards on the way', () => {
 
     // With a file registered beforehand (the two-step dialog).
     const doc = await svc.registerDocument(t.db, agent, { applicationId: appId, kind: 'decision', source: 'government', mime: 'application/pdf', content: PDF });
-    const dec = await svc.recordDecision(t.db, agent, { applicationId: appId, outcome: 'rejected', reference: 'VN-REFUSED', decisionDate: '2026-11-28', documentId: doc.documentId });
+    const dec = await svc.recordDecision(t.db, agent, { applicationId: appId, outcome: 'rejected', reference: 'VN-REFUSED', decisionDate: '2026-11-29', documentId: doc.documentId });
     expect(dec).toMatchObject({ status: 'rejected', documentId: doc.documentId, sha256: doc.sha256 });
     await refused(svc.recordDecision(t.db, agent, base), 'illegal_transition');
     // Refusal: data kept 90 days after it (later than 30 days after this short trip).
@@ -424,15 +432,19 @@ describe('payment event', () => {
     const lines = price.lines.map((l) => ({ kind: l.kind, travelerRef: l.travelerRef, amountMinor: l.amountMinor }));
     const ev = { id: 'evt-A', providerRef: 'ref-A', provider: 'stub', orderPublicNo: d.publicNo, currency: 'ILS' as const, occurredAt: '2026-11-29T08:00:00Z', lines };
     await refused(svc.markPaidFromPaymentEvent(t.db, agent, ev), 'system_required');
-    await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, lines: lines.map((l, i) => (i === 0 ? { ...l, amountMinor: l.amountMinor - 1 } : l)) }), 'payment_mismatch');
-    // One combined line instead of two fee types is a mismatch.
-    await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, lines: [{ kind: 'service_fee', travelerRef: lines[0]!.travelerRef, amountMinor: price.totalMinor }] }), 'payment_mismatch');
-    await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, orderPublicNo: 'DV-00000' }), 'not_found');
+    // Each refused charge is a different charge at the gateway (its own event id and reference).
+    await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, id: 'evt-bad-1', providerRef: 'ref-bad-1', lines: lines.map((l, i) => (i === 0 ? { ...l, amountMinor: l.amountMinor - 1 } : l)) }), 'payment_mismatch');
+    // One combined line instead of two fee types is a mismatch; so is the same line twice (review N3).
+    await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, id: 'evt-bad-2', providerRef: 'ref-bad-2', lines: [{ kind: 'service_fee', travelerRef: lines[0]!.travelerRef, amountMinor: price.totalMinor }] }), 'payment_mismatch');
+    await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, id: 'evt-bad-3', providerRef: 'ref-bad-3', lines: [...lines, { ...lines[0]!, amountMinor: 0 }] }), 'payment_mismatch');
+    await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, id: 'evt-bad-4', providerRef: 'ref-bad-4', orderPublicNo: 'DV-00000' }), 'not_found');
     expect((await q(`SELECT paid_at FROM orders WHERE id = $1`, [d.orderId])).rows[0].paid_at).toBeNull();
+    // The refused charges were kept for an admin to refund (review S2); none counts as the order's payment.
+    expect((await q(`SELECT count(*)::int AS n FROM payments WHERE order_id = $1 AND status = 'unmatched'`, [d.orderId])).rows[0].n).toBe(4);
 
     const first = await svc.markPaidFromPaymentEvent(t.db, system, ev);
     expect(first.alreadyProcessed).toBe(false);
-    const counts = async () => (await q(`SELECT (SELECT count(*) FROM payments WHERE order_id = $1)::int AS payments, (SELECT count(*) FROM filings WHERE order_id = $1)::int AS filings,
+    const counts = async () => (await q(`SELECT (SELECT count(*) FROM payments WHERE order_id = $1 AND status = 'succeeded')::int AS payments, (SELECT count(*) FROM filings WHERE order_id = $1)::int AS filings,
       (SELECT count(*) FROM outbox WHERE order_id = $1 AND topic = 'order.paid')::int AS events, (SELECT count(*) FROM check_runs r JOIN applications a ON a.id = r.application_id WHERE a.order_id = $1)::int AS runs`, [d.orderId])).rows[0];
     const after = await counts();
     expect(after).toEqual({ payments: 1, filings: 2, events: 1, runs: 2 });
@@ -442,7 +454,7 @@ describe('payment event', () => {
     expect(await counts()).toEqual(after);
     // A different charge for an already paid order is refused, not applied twice.
     await refused(svc.markPaidFromPaymentEvent(t.db, system, { ...ev, id: 'evt-C', providerRef: 'ref-C' }), 'already_paid');
-    const p = (await q(`SELECT event_id, provider_ref, occurred_at, amount_minor FROM payments WHERE order_id = $1`, [d.orderId])).rows[0];
+    const p = (await q(`SELECT event_id, provider_ref, occurred_at, amount_minor FROM payments WHERE order_id = $1 AND status = 'succeeded'`, [d.orderId])).rows[0];
     expect(p).toMatchObject({ event_id: 'evt-A', provider_ref: 'ref-A', amount_minor: String(price.totalMinor) });
   });
 
@@ -483,8 +495,9 @@ describe('queue, search and assignment', () => {
 
   it('lists only paid orders, filters, counts per status, and searches by name, order, reference and exact passport', async () => {
     const unpaid = await draft('LK', 1);
-    const o = await paidOrder('LK', 2, { over: { surname: 'ZEBRAFINCH' } });
-    await svc.saveAnswer(t.db, o.user, { applicationId: o.appIds[1]!, key: 'givenNames', value: 'QUOKKA LEE', expectedVersion: 1 });
+    const od = await draft('LK', 2, { over: { surname: 'ZEBRAFINCH' } });
+    await svc.saveAnswer(t.db, od.user, { applicationId: od.appIds[1]!, key: 'givenNames', value: 'QUOKKA LEE', expectedVersion: 1 });
+    const o = { ...od, ...(await pay(od)) };
     await svc.assignToMe(t.db, agent2, { orderId: o.orderId });
     const passport = (await svc.getApplicationDetail(t.db, agent, { applicationId: o.appIds[0]! })).answers['passport.number'] as string;
 
@@ -511,13 +524,17 @@ describe('queue, search and assignment', () => {
     // Partial passport numbers never match.
     expect((await svc.queryQueue(t.db, agent, { term: passport.slice(0, 8) })).rows).toEqual([]);
     // Each passport lookup is logged with who and when, never the number.
-    const log = (await q(`SELECT * FROM access_log WHERE purpose = 'passport_search' ORDER BY at DESC LIMIT 1`)).rows[0];
     expect((await q(`SELECT count(*)::int AS n FROM access_log WHERE purpose = 'passport_search'`)).rows[0].n).toBe(accessBefore + 2);
-    expect(log).toMatchObject({ actor_kind: 'staff', actor_id: agent.id, order_id: null, application_id: null });
+    // The lookup that found someone names whose record came up (review N11); the miss is logged without ids.
+    const log = (await q(`SELECT * FROM access_log WHERE purpose = 'passport_search' AND application_id = $1`, [o.appIds[0]])).rows;
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ actor_kind: 'staff', actor_id: agent.id, order_id: o.orderId, application_id: o.appIds[0] });
     expect(JSON.stringify(log)).not.toContain(passport);
 
     await submitted(o, 'LKREF777');
-    const byRef = await svc.queryQueue(t.db, agent, { term: 'lkref777' });
+    // A passport-shaped term is matched against references exactly, by keyed hash (review B4): no prefix match.
+    expect((await svc.queryQueue(t.db, agent, { term: 'lkref777' })).rows).toEqual([]);
+    const byRef = await svc.queryQueue(t.db, agent, { term: 'lkref777-0' });
     expect(byRef.rows.map((r) => r.matchedBy)).toEqual(['reference', 'reference']);
     expect(byRef.rows[0]).toMatchObject({ status: 'submitted', governmentReference: 'LKREF777-0' });
     expect(byRef.rows[0]!.filedAt).toBeInstanceOf(Date);
@@ -639,11 +656,17 @@ describe('documents and access log', () => {
     await refused(svc.issueDocumentLink(t.db, { ...agent, mfaVerifiedAt: undefined }, { documentId: doc.documentId }), 'mfa_required');
     await refused(svc.getApplicationDetail(t.db, o.user, { applicationId: o.appIds[0]! }), 'staff_required');
 
-    // Upload rules come from the config.
-    await refused(svc.registerDocument(t.db, o.user, { applicationId: o.appIds[0]!, kind: 'photo', mime: 'application/pdf', content: JPEG }), 'document_type_not_accepted');
-    await refused(svc.registerDocument(t.db, o.user, { applicationId: o.appIds[0]!, kind: 'selfie', mime: 'image/jpeg', content: JPEG }), 'unknown_document_kind');
-    await refused(svc.registerDocument(t.db, o.user, { applicationId: o.appIds[0]!, kind: 'photo', mime: 'image/jpeg', content: Buffer.alloc(2_000_001, 1) }), 'document_too_large');
-    await refused(svc.registerDocument(t.db, o.user, { applicationId: o.appIds[0]!, kind: 'decision', source: 'government', mime: 'application/pdf', content: PDF }), 'forbidden');
+    // After payment a traveler uploads only what an agent asked for (review B2).
+    await refused(svc.registerDocument(t.db, o.user, { applicationId: o.appIds[0]!, kind: 'photo', mime: 'image/jpeg', content: JPEG }), 'not_editable');
+    // Upload rules come from the config, and the bytes must be what the mime type claims (review N5).
+    const u = await draft('MA', 1);
+    const up = (x: Partial<svc.RegisterDocumentInput>) => svc.registerDocument(t.db, u.user, { applicationId: u.appIds[0]!, kind: 'photo', mime: 'image/jpeg', content: JPEG, ...x });
+    await refused(up({ mime: 'application/pdf' }), 'document_type_not_accepted');
+    await refused(up({ content: PDF }), 'document_type_not_accepted');
+    await refused(up({ content: Buffer.from('<html>not a photo</html>') }), 'document_type_not_accepted');
+    await refused(up({ kind: 'selfie' }), 'unknown_document_kind');
+    await refused(up({ content: Buffer.concat([JPEG, Buffer.alloc(2_000_001, 1)]) }), 'document_too_large');
+    await refused(up({ kind: 'decision', source: 'government', mime: 'application/pdf', content: PDF }), 'forbidden');
 
     // The merged activity list holds actions, field names and purposes only.
     const activity = await svc.listActivity(t.db, agent, { orderId: o.orderId });
@@ -675,7 +698,7 @@ describe('admin: countries, staff, form reports', () => {
     const created = await svc.createStaff(t.db, admin, { email: 'New.Agent@Staff.Test', displayName: 'New Agent', role: 'agent' });
     await refused(svc.createStaff(t.db, agent, { email: 'x@staff.test', displayName: 'X', role: 'agent' }), 'admin_required');
     await refused(svc.createStaff(t.db, admin, { email: 'new.agent@staff.test', displayName: 'Dup', role: 'agent' }), 'conflict');
-    const fresh: Actor = { kind: 'staff', id: created.staffId, role: 'agent', mfaVerifiedAt: new Date() };
+    const fresh: Actor = { kind: 'staff', id: created.staffId, role: 'agent', mfaVerifiedAt: t.db.deps.now() };
     expect((await svc.listStaff(t.db, fresh)).map((s) => s.displayName)).toEqual(expect.arrayContaining(['Dana', 'Yoav', 'Admin', 'New Agent']));
     await svc.updateStaff(t.db, admin, { staffId: created.staffId, active: false });
     await refused(svc.listStaff(t.db, fresh), 'staff_inactive');

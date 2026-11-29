@@ -5,10 +5,10 @@
  * (field names only, never values) in that transaction, and refuses with a typed `ServiceError`.
  * See README.md for the full reference.
  */
-export { createDb, createDbFromEnv, type CountryResolver, type Db, type DbDeps } from './client';
-export { attempt, isServiceError, ServiceError, type RefusalCode, type ServiceResult } from './errors';
+export { createDb, createDbFromEnv, DEFAULT_MFA_MAX_AGE_MS, versionedCountries, type CountryResolver, type Db, type DbDeps } from './client';
+export { attempt, isServiceError, ServiceError, toServiceError, type RefusalCode, type ServiceResult } from './errors';
 export { LocalDiskFileStore, type LocalDiskFileStoreOptions } from './localFileStore';
-export { migrate } from './migrate';
+export { adminUrlFromEnv, ensureRuntimeRole, migrate } from './migrate';
 export { devCountries } from './devCountries';
 export * as schema from './schema';
 export type { AccessPurpose, InfoRequestItem } from './schema';
@@ -28,8 +28,8 @@ export {
 } from './services/payments';
 // Documents.
 export {
-  getDecisionFileForTraveler, issueDecisionLink, issueDocumentLink, listDocuments, listOrderDocuments, registerDocument,
-  type DocumentSource, type DocumentView, type RegisterDocumentInput,
+  getDecisionFileForTraveler, issueDecisionLink, issueDocumentLink, listDocuments, listOrderDocuments, registerDocument, STAFF_DOCUMENT_KINDS,
+  type DocumentSource, type StaffDocumentKind, type DocumentView, type RegisterDocumentInput,
 } from './services/documents';
 // Back office.
 export {

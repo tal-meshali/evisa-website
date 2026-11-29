@@ -9,7 +9,114 @@ from a client component.
 - `applications.status` is written in exactly one place (`services/transition.ts`); a database trigger
   refuses any other write.
 
-Contents: [setup](#setup) · [the Db handle](#the-db-handle) · [actors](#actors-and-who-may-call-what) ·
+## Changes after review
+
+What the two apps must know after the backend review (`docs/reviews/backend.md`). Every function name and input
+shape still works; the changes are additions or stricter refusals. Test file: `src/review.test.ts`.
+
+**1. Database role and environment (B1).** The apps connect as a non-superuser login role that is a member of
+`evisa_app`; migrations and the seed connect as the owner. Proposed `.env` lines (the role is created, with
+this dev-only password, by `pnpm --filter @evisa/db migrate` outside production):
+
+```sh
+DATABASE_URL=postgres://evisa_app_dev:evisa_app_dev_only@127.0.0.1:5432/evisa_dev   # apps (application role)
+DATABASE_ADMIN_URL=postgres://evisa:evisa@127.0.0.1:5432/evisa_dev                  # migrate + seed (owner)
+TEST_DATABASE_ADMIN_URL=postgres://evisa:evisa@127.0.0.1:5432/postgres              # unchanged
+# optional, tests only: TEST_DATABASE_APP_ROLE=evisa_app_test  TEST_DATABASE_APP_PASSWORD=evisa_app_test_dev_only
+```
+
+  Until `.env` changes, `DATABASE_URL` still names the owner and everything keeps working (migrate prints a
+  warning). Under the app role: `schema_migrations` is not readable, `activity_log`/`access_log`/`decisions`
+  are insert-only by grant, money and consent rows cannot be deleted, `order_lines` rows only while the order
+  is unpaid. `evisa_dev` already has migration `0004_review.sql` and the role `evisa_app_dev`. Production: create
+  the login role by hand (`CREATE ROLE … LOGIN; GRANT evisa_app TO …`); `ensureRuntimeRole` refuses there.
+
+**2. After payment, travelers edit only through an info request (B2).** `saveAnswers`, `saveAnswer`,
+`saveTripAnswers`, `recordPassportScan` and traveler `registerDocument` on a paid order refuse
+`not_editable { reason: 'paid' }` unless the application is `needs_info`, and then only for the field keys /
+document kinds the open request names (`{ reason: 'not_requested', key }`). Trip answers: only requested trip
+fields, while some traveler of the order is `needs_info`. Unpaid drafts are unchanged.
+- An edit to trip answers after payment sends every `ready_to_submit` traveler of the order back to `draft`
+  (internal command `returnToDraft`, logged `status.returnToDraft`, outbox `application.status_changed`) and
+  re-runs the checks. `transition()` does not accept `returnToDraft`.
+- `markReady` refuses **`checks_stale`** when the latest check run was made for older answers or trip answers
+  (run `runChecks` again); `markSubmitted` refuses `checks_stale { applicationId }` when that holds for any
+  traveler of the filing. Edits always re-run checks, so the apps normally never see it.
+
+**3. Config versions (B3).** `CountryResolver` is now `(code, version?) => CountryConfig | undefined`; a
+one-argument resolver still type-checks. Wire **`versionedCountries`** (exported here; `getCountry` /
+`getCountryVersion` of `@evisa/countries`), in development `devCountries(versionedCountries)`. Paid orders use
+exactly `orders.config_version`; a resolver that ignores the version refuses **`config_version_unavailable`**
+on paid orders once the config changes. Unpaid drafts are re-pinned to the newest version by `resumeOrder`.
+
+**4. Database errors (B4).** Every database failure leaves the service layer as a `ServiceError` with
+`details: { pgCode, constraint?, table?, retry? }` and no SQL, values or driver message: unique violation and
+serialization failure → `conflict` (`retry: true` for the latter), malformed value (bad uuid, NUL byte, number
+out of range) → `invalid_input`, anything else → **`database_error`**. `toServiceError(e)` is exported. Search:
+a term that could be a passport number (or holds passport-shaped data) is looked up by keyed hash only, so a
+government reference is then found only by its exact value (case, spaces and dashes ignored), not by prefix.
+
+**5. Price and payment (S1, S2, S3, N3, N8).**
+- Changing `dateOfBirth` or `nationality` on an unpaid order drops the frozen price (`price: null`; quote and
+  `startPayment` again). After payment such a change queues `admin.alert { kind: 'price_basis_changed' }`.
+- `freezePriceSnapshot` runs the same pay gate as `startPayment` (`country_not_live`, `order_incomplete`,
+  `consents_missing`) and refuses staff (`forbidden`). Prefer `startPayment`.
+- A verified charge the service refuses (`already_paid`, `payment_mismatch`, `no_price_snapshot`,
+  `order_purged`, `trip_dates_missing`, `not_found`, `config_version_unavailable`) is **recorded** as a
+  `payments` row with `status: 'unmatched'` and `unmatched_reason`, and queues **`payment.unmatched`** for an
+  admin to refund. The refusal then carries `details.recorded = true` and `details.paymentId` (null when the
+  order number is unknown: then only the outbox event holds the gateway reference). **Answer the gateway 200**
+  in that case; a retry changes nothing. `getOrderMoney().payments[]` has `status` and `unmatchedReason`;
+  unmatched rows are not in `totals`.
+- An event with the same traveler and fee type twice is `payment_mismatch { reason: 'duplicate_line' }`; the
+  same gateway reference for two orders is `payment_mismatch { reason: 'provider_ref_used_for_another_order' }`.
+- Paid after the country's last safe filing moment: `admin.alert { kind: 'paid_after_last_safe_filing' }`.
+
+**6. Filing checklist (S4).** When an application leaves `ready_to_submit` for anything but `submitted`
+(`requestInfo`, or a trip edit), its filing's ticks are cleared (logged `filing.steps_reset`); the payment step
+keeps its tick when a government fee payment was recorded. The agent ticks the steps again.
+
+**7. Documents and decisions (S5, S6, N5).**
+- Staff `registerDocument`: `kind` must be one of `STAFF_DOCUMENT_KINDS` (`decision`, `govFeeReceipt`,
+  `portalConfirmation`, `other`) else `unknown_document_kind`; the bytes must be PDF, JPEG, PNG, HEIC or WebP
+  (`document_type_not_accepted`); the stored `mime` is the sniffed type, not the claim.
+- Traveler uploads: the bytes must be the type claimed in `mime` (and one the config accepts).
+- `derivedFrom` and `filingId` must belong to the same order (`not_found`).
+- `recordDecision`: `decisionDate` must be on or before today and on or after the payment date (Israel time),
+  else `invalid_input { field: 'decisionDate' }`; a `documentId` must be a `decision` document from the
+  government, else `decision_incomplete`; the file must be a PDF or image by content.
+- Travelers: `issueDocumentLink`, `listDocuments` and `listOrderDocuments` cover the traveler's own uploads
+  only; anything else is `not_found`. The decision file goes through `issueDecisionLink` /
+  `getDecisionFileForTraveler`. Every link (staff or traveler) re-hashes the stored bytes first
+  (`file_integrity_failed`).
+
+**8. Free text (S7).** The passport-data filter now folds full-width and other Unicode digits, every dash,
+Hebrew month names, `23-Jul-85`, `850723`, month-and-year of a known date of birth, and 5-character fragments of
+a known passport number. It is applied to every staff free-text field: info-request message, override reason,
+refund note and gateway reference, fee-payment note, card label and portal reference, form-report description,
+portal page and resolution note. A government reference that *contains* a traveler's passport number or date
+of birth is `reference_is_passport_number`. Outbox `last_error` and provider ids are blanked where they look
+like passport data.
+
+**9. Retention (S8).** `purge_after` is recomputed when trip dates change after payment and on every decision
+(kept at least 30 days after a decision, 90 after a refusal). The purge also clears refund notes, fee-payment
+notes, form-report text and override reasons.
+
+**10. Staff second factor (S10).** `mfaVerifiedAt` must be a valid `Date`, not more than 5 minutes in the future
+and not older than `DbDeps.mfaMaxAgeMs` (default `DEFAULT_MFA_MAX_AGE_MS`, 12 hours; set with
+`createDb({ mfaMaxAgeMs })` / `createDbFromEnv({ mfaMaxAgeMs })`). Otherwise `mfa_required { reason }`. Pass the
+session's real verification time, not `new Date()`.
+
+**11. Input checks (S11, N4).** Every id must be a UUID and paging values positive integers, else
+`invalid_input { field }`. `runChecks` takes `trigger` from the actor (a traveler's run is `traveler_edit`).
+
+**12. Other.** New refusal codes: `checks_stale`, `config_version_unavailable`, `database_error`. New outbox
+topics: `payment.unmatched`, `admin.alert`. The passport-search access log row now names the matched order and
+application. Two filings can no longer get the same government reference in parallel. New exports:
+`versionedCountries`, `toServiceError`, `DEFAULT_MFA_MAX_AGE_MS`, `STAFF_DOCUMENT_KINDS`, `ensureRuntimeRole`,
+`adminUrlFromEnv`; `createTestDatabase()` connects as the app role and adds `owner`, `ownerConnectionString`, `appRole`.
+
+Contents: [changes after review](#changes-after-review) · [setup](#setup) · [the Db handle](#the-db-handle) · [actors](#actors-and-who-may-call-what) ·
 [refusals](#refusals) · [traveler calls](#traveler-calls) · [payment](#payment) · [documents](#documents) ·
 [back office calls](#back-office-calls) · [admin and jobs](#admin-and-jobs) · [tables](#tables) ·
 [database guards](#database-guards) · [testing](#testing) · [seed](#seed) · [not included](#not-included)
@@ -18,7 +125,7 @@ Contents: [setup](#setup) · [the Db handle](#the-db-handle) · [actors](#actors
 
 ```sh
 node scripts/dev-keys.mjs                  # writes the three dev keys into .env (see .env.example)
-pnpm --filter @evisa/db migrate            # applies migrations/*.sql to DATABASE_URL
+pnpm --filter @evisa/db migrate            # applies migrations/*.sql as DATABASE_ADMIN_URL; creates the DATABASE_URL role (dev)
 pnpm --filter @evisa/db seed               # fake data only; safe to run twice
 pnpm --filter @evisa/db typecheck
 pnpm --filter @evisa/db test               # needs Postgres; each test file creates and drops its own database
@@ -28,34 +135,37 @@ Environment variables read by `createDbFromEnv`, the migrate script and the seed
 
 | Variable | Meaning |
 |---|---|
-| `DATABASE_URL` | default `postgres://evisa:evisa@127.0.0.1:5432/evisa_dev` |
+| `DATABASE_URL` | the application role the apps connect as (member of `evisa_app`, not a superuser), e.g. `postgres://evisa_app_dev:evisa_app_dev_only@127.0.0.1:5432/evisa_dev` |
+| `DATABASE_ADMIN_URL` | the owner, for `migrate` and `seed` only (`MIGRATE_DATABASE_URL` also accepted); falls back to `DATABASE_URL` |
 | `ANSWERS_MASTER_KEY` | 32 bytes, base64. Wraps the per-order data keys (local wrapper; production uses a KMS-backed `KeyWrapper`) |
 | `PASSPORT_HMAC_KEY` | 32 bytes, base64. Key of the passport-number blind index |
 | `FILE_LINK_SIGNING_KEY` | 32 bytes, base64. Signs short-lived file links |
 | `FILE_STORE_DIR` | local-disk file store directory, default `.data/files` |
 | `TEST_DATABASE_ADMIN_URL` | used by `createTestDatabase`, default `postgres://evisa:evisa@127.0.0.1:5432/postgres` |
+| `TEST_DATABASE_APP_ROLE` / `TEST_DATABASE_APP_PASSWORD` | the login role tests connect as, default `evisa_app_test` / `evisa_app_test_dev_only` |
 
 Migrations are hand-written SQL in `migrations/` (`0001_init.sql` tables and CHECKs, `0002_guards.sql`
-triggers, `0003_grants.sql` the `evisa_app` role). `migrate(connectionString)` is exported; it records
+triggers, `0003_grants.sql` the `evisa_app` role, `0004_review.sql` the review fixes; `0100`/`0200` are the
+apps' own auth schemas). `migrate(connectionString)` is exported; it records
 applied files in `schema_migrations` and runs each file in a transaction. `src/schema.ts` is the Drizzle
 mirror of the SQL (`import { schema } from '@evisa/db'` or `@evisa/db/schema`); the SQL is the source of truth.
 
 ## The Db handle
 
 ```ts
-import { createDbFromEnv, devCountries } from '@evisa/db';
-import { getCountry } from '@evisa/countries';
+import { createDbFromEnv, devCountries, versionedCountries } from '@evisa/db';
 
 export const db = createDbFromEnv({
-  countries: process.env.NODE_ENV === 'production' ? getCountry : devCountries(getCountry),
+  countries: process.env.NODE_ENV === 'production' ? versionedCountries : devCountries(versionedCountries),
   fileBaseUrl: `${process.env.SITE_URL}/files`,   // the app route that serves signed links
 });
 ```
 
-- `createDb({ connectionString, max?, keyWrapper, passportHmacKey, fileStore, countries, now? }): Db`
-- `createDbFromEnv({ countries, fileBaseUrl, env? }): Db & { fileStore: LocalDiskFileStore }`
-- `Db = { pool, orm, deps, close() }`. `deps: DbDeps = { keyWrapper, passportHmacKey, fileStore, countries, now }`.
-- `CountryResolver = (code: string) => CountryConfig | undefined` (`getCountry` from `@evisa/countries` fits).
+- `createDb({ connectionString, max?, keyWrapper, passportHmacKey, fileStore, countries, now?, mfaMaxAgeMs? }): Db`
+- `createDbFromEnv({ countries, fileBaseUrl, env?, mfaMaxAgeMs? }): Db & { fileStore: LocalDiskFileStore }`
+- `Db = { pool, orm, deps, close() }`. `deps: DbDeps = { keyWrapper, passportHmacKey, fileStore, countries, now, mfaMaxAgeMs }`.
+- `CountryResolver = (code: string, version?: number) => CountryConfig | undefined`. Use `versionedCountries`
+  (current config without `version`, exactly that version with it), so paid orders keep their rules.
 
 Create one `Db` per process. Both apps must use the same three keys and the same file store directory.
 
@@ -96,7 +206,8 @@ This package keeps only `staff(id, email, display_name, role, active, created_at
 2. On each request build `{ kind: 'staff', id: staff.id, role, mfaVerifiedAt }`. `mfaVerifiedAt` is the time
    the second factor was verified in this session.
 3. Every staff call re-reads the `staff` row: the row's `role` and `active` decide, not `actor.role`.
-   No `mfaVerifiedAt` refuses `mfa_required`; an inactive row refuses `staff_inactive`.
+   No `mfaVerifiedAt`, an invalid one, one in the future or one older than `mfaMaxAgeMs` (default 12 hours)
+   refuses `mfa_required`; an inactive row refuses `staff_inactive`.
 
 `updateStaff(db, admin, { staffId, role?, active?, displayName? })` changes a row. Staff rows are never deleted.
 
@@ -112,18 +223,21 @@ if (!r.ok) return showMessage(r.code, r.details);   // r.value otherwise
 ```
 
 `ServiceError { code: RefusalCode; details: Record<string, unknown> }`. The message is the code itself.
-`details` holds only non-personal facts (ids, order numbers, step keys, counts), so both are safe to log.
+`details` holds only non-personal facts (ids, order numbers, step keys, counts, a SQLSTATE and constraint name).
+Database failures are converted to a `ServiceError` at the service boundary (`database_error`, `conflict` or
+`invalid_input`, see `toServiceError`), so no SQL text or bound value leaves this package. That makes a
+`ServiceError` safe to log. Errors from your own code, or from calls outside this package, are not covered.
 Map codes to text in the app; never show the code.
 
 | Group | Codes |
 |---|---|
 | Who is asking | `staff_required` `admin_required` `mfa_required` `traveler_required` `system_required` `staff_inactive` `forbidden` |
-| Request | `not_found` `invalid_input {field}` `version_conflict {currentVersion}` `conflict` |
-| Country and order | `country_not_offered` `country_not_live` `cannot_go_live {reason}` `unknown_product` `nationality_not_served` `order_paid` `order_not_paid` `order_purged` `already_paid` `not_editable {status}` `trip_dates_missing` `too_many_travelers {max}` `last_traveler` |
+| Request | `not_found` `invalid_input {field}` `version_conflict {currentVersion}` `conflict {pgCode?, retry?}` `database_error {pgCode}` |
+| Country and order | `country_not_offered` `country_not_live` `cannot_go_live {reason}` `unknown_product` `nationality_not_served` `order_paid` `order_not_paid` `order_purged` `already_paid` `not_editable {status, reason?, key?}` `config_version_unavailable` `trip_dates_missing` `too_many_travelers {max}` `last_traveler` |
 | Answers, documents, consents | `unknown_field {key}` `unknown_document_kind` `document_type_not_accepted {accept}` `document_too_large {maxBytes}` `file_deleted` `file_integrity_failed` `unknown_declaration` |
 | Money | `fx_rate_missing` `fx_rate_invalid` `no_price_snapshot` `payment_mismatch` `refund_exceeds_line {refundableMinor}` `price_changed {totalMinor, governmentFeeMinor, serviceFeeMinor}` `consents_missing {missing}` `order_incomplete {completeness}` |
 | Back office | `already_assigned {assignedTo, assignedToName}` `sensitive_data_in_text {field, matches}` `info_request_open` `no_open_info_request` `step_not_found` `step_out_of_order {stepKey, currentStepKey}` `step_not_ticked {stepKey, label}` `step_not_by_person {stepKey, label}` `use_record_gov_fee_payment` `filing_submitted` `reference_missing` `reference_duplicate {orderNo}` `reference_is_passport_number` `gov_fee_not_recorded` `not_ready {applicationId}` `not_overridable` |
-| Status machine (`TransitionRefusal` from `@evisa/core`) | `illegal_transition {status}` `info_request_missing` `info_items_not_replaced {items}` `checks_not_rerun` `no_check_run` `check_failures` `filing_missing` `by_hand_step_not_ticked` `by_hand_step_not_ticked_by_staff` `government_reference_missing` `decision_missing` `decision_incomplete {field}` |
+| Status machine (`TransitionRefusal` from `@evisa/core`) | `illegal_transition {status}` `info_request_missing` `info_items_not_replaced {items}` `checks_not_rerun` `no_check_run` `checks_stale` `check_failures` `filing_missing` `by_hand_step_not_ticked` `by_hand_step_not_ticked_by_staff` `government_reference_missing` `decision_missing` `decision_incomplete {field}` |
 
 The back office design writes codes in capitals; they are the same words in lower case:
 `STEP_NOT_TICKED` → `step_not_ticked`, `STEP_NOT_BY_PERSON` → `step_not_by_person`,
@@ -132,8 +246,10 @@ The back office design writes codes in capitals; they are the same words in lowe
 `CONFLICT` → `conflict`.
 
 `sensitive_data_in_text`: free text typed by staff (info-request message, notes, reasons, form reports,
-card labels) is refused when it contains a passport number or date of birth of the order, or anything shaped
-like a passport number, a long digit run or a date. `matches` names the kinds found, never the text.
+card labels, portal references, refund notes and references, form reports) is refused when it contains a
+passport number (or 5+ characters of one) or date of birth of the order in any script or date form, or anything
+shaped like a passport number, a long digit run or a past date. `matches` names the kinds and positions found,
+never the text. It is a filter for mistakes, not a proof.
 
 Every call can also refuse with the "who is asking" codes of its actor, `not_found`, and `invalid_input`;
 the lists below name the others.
@@ -155,16 +271,16 @@ Actor: the traveler who owns the order, unless noted.
 | `updateTrip` | `{ orderId, arrivalDate?, exitDate?, productCode? }` | `OrderView` | `order_paid` `order_purged` `unknown_product` |
 | `addTraveler` | `{ orderId }` | `{ applicationId, position }` | `order_paid` `too_many_travelers` |
 | `removeTraveler` | `{ applicationId }` | | `order_paid` `last_traveler` |
-| `saveAnswers` | `{ applicationId, answers, expectedVersion }` | `SaveResult` | `not_editable` `version_conflict` `unknown_field` `order_purged` |
+| `saveAnswers` | `{ applicationId, answers, expectedVersion }` | `SaveResult` | `not_editable {status, reason?: 'paid' \| 'not_requested', key?}` `version_conflict` `unknown_field` `order_purged` |
 | `saveAnswer` | `{ applicationId, key, value, expectedVersion }` | `SaveResult` | as `saveAnswers` |
 | `saveTripAnswers` | `{ orderId, answers, expectedVersion }` | `SaveResult` | as `saveAnswers` |
 | `recordPassportScan` | `{ applicationId, mrz, expectedVersion, documentId? }` | `{ outcome: 'unreadable', reason }` or `{ outcome: 'read', version, fields }` | `not_editable` `version_conflict` |
 | `recordConsents` | `{ orderId, consents: [{ key, version, locale? }] }` | `{ recorded, missing }` | `unknown_declaration` `order_purged` |
 | `recordCollectionNoticeShown` | `{ orderId, contentHash }` (64 hex chars) | `{ recorded }` | |
 | `quoteOrder` | `{ orderId, fx: FxRate[] }` | `Quote` (from `@evisa/core`); stores nothing | `fx_rate_missing` `fx_rate_invalid` `trip_dates_missing` |
-| `freezePriceSnapshot` | `{ orderId, fx }` | `PriceSnapshotView` | as `quoteOrder`, `order_paid` |
+| `freezePriceSnapshot` | `{ orderId, fx }` (owner or system) | `PriceSnapshotView` | as `quoteOrder`, `order_paid`, `country_not_live` `order_incomplete` `consents_missing` `forbidden` |
 | `startPayment` | `{ orderId, fx, expectedTotalMinor }` | `{ orderPublicNo, payerEmail, price }` | `order_incomplete` `consents_missing` `price_changed` `country_not_live` `order_paid` |
-| `runChecks` | `{ applicationId }` | `CheckRunView` | `order_not_paid` |
+| `runChecks` | `{ applicationId }` | `CheckRunView` (trigger comes from the actor) | `order_not_paid` |
 | `resolveInfo` | `{ applicationId }` or `{ infoRequestId }` | `{ status, failuresWithoutOverride }` | `no_open_info_request` `info_items_not_replaced` `illegal_transition` |
 | `registerDocument`, `listDocuments`, `listOrderDocuments`, `getDecisionFileForTraveler`, `issueDecisionLink` | see [documents](#documents) | | |
 
@@ -185,8 +301,10 @@ Notes:
   `SaveResult = { version, issues: ValidationIssue[] }`. The version is per application (one more for the trip
   answers). Send the returned `version` as the next `expectedVersion`. Only keys the config declares at that
   level are accepted. Saving a field or uploading a document named in an open info request marks that item
-  replaced. Saving on a paid order re-runs the checks. Any change that can move the price drops the frozen
-  price.
+  replaced. **After payment** a traveler can only change what an open info request names, while that traveler
+  is `needs_info` (trip fields: while any traveler is), and each such save re-runs the checks; a trip edit sends
+  `ready_to_submit` travelers back to `draft`. Any change that can move the price (trip, product, travelers,
+  date of birth, nationality) drops the frozen price of an unpaid order.
 - **Trip dates.** `saveTripAnswers` copies the country's arrival and exit keys (`tripDateKeys(config)` from
   `@evisa/countries`) into `orders.arrival_date` and `orders.exit_date`; `updateTrip` and `createDraftOrder`
   copy the other way. Either route is fine.
@@ -224,10 +342,12 @@ await markPaidFromPaymentEvent(db, SYSTEM_ACTOR, { ...event, provider: gateway.d
   Result `{ orderId, alreadyProcessed, filingIds, filingDeadlineAt }`.
   Idempotent on the provider reference **or** the event id, both stored in `payments`: a replay returns
   `alreadyProcessed: true` and changes nothing. The lines must equal the active frozen price line for line,
-  otherwise `payment_mismatch` and nothing is written. On success, in one transaction: payment row,
+  otherwise `payment_mismatch` and the order is not paid. A refused charge is kept as an `unmatched` payment
+  row with a `payment.unmatched` outbox event, and the refusal has `details.recorded: true`: answer the gateway
+  200 then (see [changes after review](#changes-after-review), item 5). On success, in one transaction: payment row,
   `orders.paid_at`, filings and their steps (from the country's filing unit), the deadlines, a first check run
   per traveler, and an `order.paid` outbox event. Application status stays `draft`.
-  Refusals: `payment_mismatch` `already_paid` `no_price_snapshot` `trip_dates_missing` `order_purged`.
+  Refusals: `payment_mismatch` `already_paid` `no_price_snapshot` `trip_dates_missing` `order_purged` `config_version_unavailable`.
 - **`getOrderMoney(db, staff, { orderId } | { orderNo })`** → `OrderMoney`: payments, each line with
   `refundedMinor` and `refundableMinor`, totals, refunds.
 - **`recordRefund(db, admin, { orderLineId } | { orderId, travelerRef, line }, plus { amountMinor, reasonCode, note?, providerRef?, refundedOn? })`**
@@ -244,18 +364,21 @@ Files are stored unchanged under `orders/<orderId>/<documentId>`; the SHA-256 an
 | `registerDocument` | owner or staff | `{ applicationId?, orderId?, filingId?, kind, mime, content: Uint8Array, source?, derivedFrom? }` | `{ documentId, sha256, bytes, state: 'accepted' }` |
 | `listDocuments` | owner or staff | `{ applicationId, includeSuperseded? }` | `DocumentView[]` |
 | `listOrderDocuments` | owner or staff | `{ orderId }` | `DocumentView[]` |
-| `issueDocumentLink` | staff | `{ documentId, purpose? }` (`document_open` default, `portal_upload`, `assist_view`) | `{ url, expiresAt, mime, sha256 }` |
+| `issueDocumentLink` | staff, or the owner for their own uploads | `{ documentId, purpose? }` (`document_open` default, `portal_upload`, `assist_view`) | `{ url, expiresAt, mime, sha256 }` |
 | `getDecisionFileForTraveler` | owner | `{ applicationId }` or `{ decisionId }` | `{ bytes, mime, sha256, outcome, decisionDate }` |
 | `issueDecisionLink` | owner | `{ decisionId }` or `{ applicationId }` | `{ url, expiresAt, mime, sha256, outcome }` |
 
-- A traveler upload must name a document kind of the country config, match its `accept` list and `maxBytes`,
-  and the application must be `draft` or `needs_info`. Refusals: `unknown_document_kind`
-  `document_type_not_accepted` `document_too_large` `not_editable` `order_purged`. A new upload of the same
-  kind supersedes the old one.
+- A traveler upload must name a document kind of the country config, match its `accept` list and `maxBytes`
+  (and its bytes must be the type claimed in `mime`), and the application must be `draft`, or `needs_info` with
+  that kind requested once the order is paid. Refusals: `unknown_document_kind` `document_type_not_accepted`
+  `document_too_large` `not_editable` `order_purged`. A new upload of the same kind supersedes the old one.
 - `state` is always `accepted`: image checks (photo size, face, background) are not built.
-- Staff may store any kind (`decision`, `govFeeReceipt`); a traveler may not set `source` to anything but
-  `traveler` (`forbidden`).
-- Every file open is written to `access_log`. Decision downloads re-hash the stored bytes and refuse
+- Staff store one of `STAFF_DOCUMENT_KINDS` (`decision`, `govFeeReceipt`, `portalConfirmation`, `other`) as a
+  PDF, JPEG, PNG, HEIC or WebP (by content; the stored `mime` is the detected type); a traveler may not set
+  `source` to anything but `traveler` (`forbidden`). `derivedFrom` and `filingId` must be of the same order.
+- The owner sees and links only their own uploads; staff-side files do not exist for them (`not_found`), and
+  the decision file goes through `issueDecisionLink` / `getDecisionFileForTraveler`.
+- Every file open is written to `access_log`. Every link and download re-hashes the stored bytes and refuses
   `file_integrity_failed` when they differ from the recorded hash; `file_deleted` after the purge.
 
 ## Back office calls
@@ -284,7 +407,8 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 - **Search and passport numbers.** `term` matches surname, given names, order number and government
   reference. When it looks like a full passport number it is also looked up through the HMAC blind index
   (exact match only), and **that lookup is written to `access_log`** with purpose `passport_search`, whether
-  or not it matched. The term itself is never stored or logged; a match shows `matchedBy: 'passport'` and
+  or not it matched (one row per matched application, naming it). Such a term is never sent to the database as
+  text: government references are then matched exactly by keyed hash, not by prefix. The term itself is never stored or logged; a match shows `matchedBy: 'passport'` and
   never the number. Do not put the term in a URL.
 - **`getApplicationDetail`** returns decrypted `answers` and `tripAnswers`, the latest check run (`checks`,
   with overrides and `failuresWithoutOverride`), `documents`, `openInfoRequest`, `filing`, `decision`,
@@ -306,23 +430,25 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 | `overrideCheck` | admin | `{ checkResultId, reason }` | `{ checkResultId, failuresWithoutOverride }` | `admin_required` `not_overridable` `sensitive_data_in_text` |
 | `previewInfoRequest` | staff | `InfoRequestInput` | `InfoRequestPreview`; writes nothing | as `requestInfo` |
 | `requestInfo` | staff | `{ applicationId, items[{ type, key }], message, templateKey? }` | `{ infoRequestId, status, labels }` | `illegal_transition` `order_not_paid` `unknown_field` `unknown_document_kind` `sensitive_data_in_text` |
-| `markReady` | staff | `{ applicationId }` | `{ status }` | `no_check_run` `checks_not_rerun` `check_failures` `illegal_transition` |
+| `markReady` | staff | `{ applicationId }` | `{ status }` | `no_check_run` `checks_stale` `check_failures` `illegal_transition` `order_not_paid` |
 | `tickFilingStep` | staff | `{ filingId, stepKey, undo? }` | `{ steps }` | `not_ready` `step_not_found` `step_out_of_order` `use_record_gov_fee_payment` `filing_submitted` |
 | `setGovernmentReference` | staff | `{ filingId, reference }` | `{ reference }` | `reference_missing` `reference_duplicate` `reference_is_passport_number` `filing_submitted` |
 | `recordGovFeePayment` | staff | `{ filingId, amountMinor, currency, cardLabel, paidAt?, portalRef?, receiptDocumentId?, note? }` | `{ govFeePaymentId, steps }` | `not_ready` `step_out_of_order` `filing_submitted` `sensitive_data_in_text` |
-| `markSubmitted` | staff | `{ filingId }` | `{ applicationIds, governmentReference, submittedAt }` | `not_ready` `step_not_ticked` `step_not_by_person` `gov_fee_not_recorded` `reference_missing` `reference_duplicate` `filing_submitted` `conflict` |
-| `recordDecision` | staff | `RecordDecisionInput` | `{ decisionId, documentId, sha256, status }` | `illegal_transition` `decision_incomplete` `file_deleted` |
+| `markSubmitted` | staff | `{ filingId }` | `{ applicationIds, governmentReference, submittedAt }` | `not_ready` `step_not_ticked` `step_not_by_person` `gov_fee_not_recorded` `reference_missing` `reference_duplicate` `checks_stale {applicationId}` `filing_submitted` `conflict` |
+| `recordDecision` | staff | `RecordDecisionInput` | `{ decisionId, documentId, sha256, status }` | `illegal_transition` `decision_incomplete` `document_type_not_accepted` `invalid_input {field: 'decisionDate'}` `reference_is_passport_number` `file_deleted` `file_integrity_failed` |
 | `transition` | as the command | `{ command, ...input of the named call }` | `{ applicationIds, status }` | those of the named call |
 | `reportFormChanged` | staff | `{ countryCode?, filingId?, portalPage?, changeKind, description, canFinishByHand }` | `{ formReportId }` | `sensitive_data_in_text` |
-| `resolveFormReport` | admin | `{ formReportId, note? }` | | `conflict` (already resolved) |
+| `resolveFormReport` | admin | `{ formReportId, note? }` | | `conflict` (already resolved) `sensitive_data_in_text` |
 | `recordRefund` | admin | see [payment](#payment) | | |
 
 - **Statuses.** `draft → needs_info → draft`, `draft → ready_to_submit → submitted → approved | rejected`,
-  and `ready_to_submit → needs_info`. `transition(db, actor, { command: 'requestInfo' | 'travelerResolved' |
+  `ready_to_submit → needs_info`, and `ready_to_submit → draft` when the trip answers change after payment
+  (internal; not a command the apps call). Leaving `ready_to_submit` for anything but `submitted` clears the
+  filing's ticks. `transition(db, actor, { command: 'requestInfo' | 'travelerResolved' |
   'markReady' | 'markSubmitted' | 'recordDecision', ... })` and the named calls are the same code.
 - **`overrideCheck`** needs a reason and applies to one failed result of the latest run. A new run (after any
   answer change) starts without overrides. `markReady` needs a run made for the current answers version
-  with no failure lacking an override.
+  and trip answers version with no failure lacking an override (else `checks_stale` / `check_failures`).
 - **`requestInfo`** pauses the promise clock and enqueues `info.requested` with `labels` (the English labels
   of the requested fields and documents from the country config). The email is built from `labels` only;
   **the agent's `message` is never in the outbox payload or any email**. It is stored on the info request
@@ -334,18 +460,20 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
   last ticked step. The payment step is ticked only by `recordGovFeePayment`. All travelers of the filing
   must be `ready_to_submit` first.
 - **`setGovernmentReference`** refuses a reference already used on another filing (`reference_duplicate`,
-  with the other order's number) and a reference equal to the passport number of any traveler on the order
-  (`reference_is_passport_number`, compared through the blind index).
+  with the other order's number; checked under a lock, so two filings cannot race to the same reference) and a
+  reference that equals or contains a passport number or date of birth of any traveler on the order
+  (`reference_is_passport_number`).
 - **`recordGovFeePayment`**: `cardLabel` is a label such as "Company card ending 4821"; card numbers are
   refused. Zero records "the portal asked for no payment".
 - **`markSubmitted`** moves every traveler of the filing to `submitted` together and enqueues
   `filing.submitted`. It needs every step ticked, by-hand steps ticked by staff, the government fee recorded
   (when the filing has a payment step) and the reference set.
 - **`recordDecision`** is the only way to `approved` or `rejected`. It needs the outcome, the government
-  reference (`govReference`, alias `reference`), a decision date not in the future, and the government's file
-  (`file: { bytes, mime }` or the `documentId` of a stored government document). The file is stored byte for
-  byte with its hash. A CHECK constraint refuses a final status without a decision row. Rejected starts the
-  90-day deletion clock. Enqueues `decision.recorded` (ids and outcome only).
+  reference (`govReference`, alias `reference`), a decision date between the payment date and today (Israel
+  time), and the government's file (`file: { bytes, mime }`, a PDF or image by content, or the `documentId` of a
+  stored `decision` document from the government). The file is stored byte for byte with its hash. A CHECK
+  constraint refuses a final status without a decision row. Rejected starts the 90-day deletion clock; any
+  decision keeps the data at least 30 days. Enqueues `decision.recorded` (ids and outcome only).
 - **`reportFormChanged`** stores a row in `form_reports` (a table added beyond the CONTRACTS list) for the
   admin to act on. `FORM_CHANGE_KINDS`: `new_field field_gone field_renamed options_or_format new_step other`.
   It does not change the country's state; switch the country to Draft with `setCountryState` if needed.
@@ -366,7 +494,8 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 - **`setCountryState`** to `live` asks `canGoLive(config)` from `@evisa/countries` and refuses
   `cannot_go_live {reason}`. Draft is always allowed; existing orders continue.
 - **`purgeExpired`** deletes, for each order past `purge_after`: every stored file, the encrypted answers,
-  the wrapped data key, names, the passport index and the info-request messages. It keeps the order number,
+  the wrapped data key, names, the passport index, the info-request messages, refund and fee-payment notes,
+  form-report text and override reasons. It keeps the order number,
   payer email, money rows, statuses, government reference and the logs. Orders with a submitted, undecided
   application are skipped. Run it daily.
 - **Outbox.** The service layer only enqueues; a worker in the app claims, sends and completes. Payloads
@@ -378,6 +507,8 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
   | `info.requested` | `orderId, publicNo, applicationId, infoRequestId, labels` | action needed |
   | `filing.submitted` | `orderId, publicNo, filingId, applicationIds` | filed |
   | `decision.recorded` | `orderId, publicNo, applicationId, decisionId, outcome` | decision ready |
+  | `payment.unmatched` | `orderId, publicNo, paymentId, reason, amountMinor` (or `providerRef, eventId` when the order is unknown) | none: admin refunds at the gateway |
+  | `admin.alert` | `kind` (`price_basis_changed`, `paid_after_last_safe_filing`), `orderId, publicNo`, ids | none: admin looks |
   | `application.status_changed` | `orderId, applicationId, from, to, command` | none |
 
   `claimOutbox` locks rows with `SKIP LOCKED` and counts an attempt; `completeOutbox({ id })` marks it done,
@@ -397,7 +528,8 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
   the purge.
 - `access_log(at, actor_kind, actor_id, purpose, order_id, application_id, document_id)`. `purpose` is one of
   `detail_view assist_view document_open portal_upload passport_search decision_download`.
-- `payments` has `provider_ref` and `event_id` (both unique) and `occurred_at`.
+- `payments` has `provider_ref` and `event_id` (both unique), `occurred_at`, and `status` `succeeded` or
+  `unmatched` (a charge to refund, with `unmatched_reason`).
 - `orders.public_no` is the order number (`formatOrderNo` in `@evisa/core`), safe for URLs and emails.
 - Money is integer minor units. `order_lines` keeps both the ILS amount and the original amount and currency.
 
@@ -407,13 +539,21 @@ Enforced in Postgres as well as in code (`migrations/0002_guards.sql`):
 
 - `applications.status` changes only inside a transaction that set `evisa.transition` to
   `<applicationId>:<newStatus>`; only the transition writer does.
-- `approved` or `rejected` requires a decision row; `submitted` requires a filing with a government reference.
+- `approved` or `rejected` requires a decision row; `submitted` requires the application's filing to hold the
+  same government reference and every by-hand step ticked by staff; `ready_to_submit` requires a check run for
+  the current answers version; `ready_to_submit → draft` is legal (an edit after "ready").
+- Encrypted answers cannot be rewritten once an application is submitted or decided (only nulled by the purge).
+- `order_lines` rows can be deleted only while the order is unpaid; never truncated.
 - `activity_log`, `access_log` and `decisions` are insert-only (no update, delete or truncate).
 - `orders.paid_at` and `orders.public_no` cannot change once set.
 - A by-hand filing step can only be marked done by staff.
 - `order_lines.kind` is `government_fee` or `service_fee`; amounts are never negative.
-- `0003_grants.sql` creates the role `evisa_app` (no login) with only the rights the service layer needs.
-  Production should connect as a login role that is a member of it, not as the owner.
+- `0003_grants.sql` creates the role `evisa_app` (no login) with only the rights the service layer needs;
+  `0004` adds default privileges so tables added by later migrations get them too (a later migration that adds
+  an insert-only or money table must revoke UPDATE/DELETE itself). The apps connect as a login role that is a
+  member of it, never as the owner: the owner (a superuser locally) could switch the triggers off.
+- These guards repeat the service rules so a forged `evisa.transition` token alone is not enough; they are not a
+  full second implementation (for example, the trigger does not check check-run failures or overrides).
 
 ## Testing
 
@@ -422,19 +562,22 @@ import { createTestDatabase } from '@evisa/db/testing';
 
 const t = await createTestDatabase();          // or { countries: getCountry }
 afterAll(() => t.drop());
-const admin = await t.staffActor('admin');     // staff row + actor with a fresh second factor
+const admin = await t.staffActor('admin');     // staff row + actor whose second factor is always fresh (reads the test clock)
 t.setNow(new Date('2026-12-01T08:00:00Z'));    // fixed clock; null = real time
 ```
 
-Returns `{ db, connectionString, name, fileStore, fileDir, setNow, staffActor, drop }`. Each call creates a
-database named `evisa_test_<random>`, migrates it, and uses random keys, a temp-dir file store and the
+Returns `{ db, connectionString, ownerConnectionString, owner, appRole, name, fileStore, fileDir, setNow, staffActor, drop }`.
+Each call creates a database named `evisa_test_<random>`, migrates it as the owner, and gives a `db` connected as
+the application role (`evisa_app_test`, created if missing; member of `evisa_app`, not a superuser), as the apps
+connect. `owner` is a `pg.Pool` as the owner for tests that must bypass the app role on purpose. It uses random keys, a temp-dir file store and the
 fixture countries of `@evisa/core/fixtures` (`MA` family, `LK` group, `VN` person, `TZ` unverified).
 One per test file; always `drop()`.
 
 ## Seed
 
-`pnpm --filter @evisa/db seed` (after `migrate`, with the dev keys in `.env`). Uses the real registry of
-`@evisa/countries` through `devCountries`, switches LK, MA and VN to Live, and creates:
+`pnpm --filter @evisa/db seed` (with the dev keys in `.env`). It runs the migrations, connects as the owner
+(`DATABASE_ADMIN_URL`), uses the real registry of `@evisa/countries` through `devCountries(versionedCountries)`,
+switches LK, MA and VN to Live, and creates:
 
 - staff `admin@staff.test` (admin) and `agent@staff.test` (agent);
 - seven orders, each for its own traveler (`traveler1@example.test` … `traveler7@example.test`): unpaid draft, paid, needs info, ready, submitted, approved, rejected.

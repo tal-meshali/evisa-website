@@ -5,15 +5,15 @@
  *
  *   pnpm --filter @evisa/db migrate && pnpm --filter @evisa/db seed
  *
- * Needs DATABASE_URL, ANSWERS_MASTER_KEY, PASSPORT_HMAC_KEY, FILE_LINK_SIGNING_KEY (repo-root .env; keys from
+ * Needs DATABASE_ADMIN_URL (owner; falls back to DATABASE_URL), DATABASE_URL (application role, created if missing), ANSWERS_MASTER_KEY, PASSPORT_HMAC_KEY, FILE_LINK_SIGNING_KEY (repo-root .env; keys from
  * scripts/dev-keys.mjs). Uses the real country configs through `devCountries()` (dev-only "verified").
  */
 import { randomUUID } from 'node:crypto';
 import { getCountry, listCountries, tripDateKeys, type Field, type OfferedCountry } from '@evisa/countries';
 import { addDays, POLICY, zonedDate, type Actor, type Answers, type FxRate } from '@evisa/core';
-import { createDbFromEnv } from './client';
+import { createDbFromEnv, versionedCountries } from './client';
 import { devCountries } from './devCountries';
-import { migrate } from './migrate';
+import { adminUrlFromEnv, migrateFromEnv } from './migrate';
 import * as svc from './index';
 import { staff } from './schema';
 
@@ -65,9 +65,9 @@ async function main() {
   if (process.env.NODE_ENV === 'production') throw new Error('The seed script creates fake data and must not run in production.');
   for (const k of ['ANSWERS_MASTER_KEY', 'PASSPORT_HMAC_KEY', 'FILE_LINK_SIGNING_KEY'])
     if (!process.env[k]) throw new Error(`${k} is not set. Run "node scripts/dev-keys.mjs >> .env" in the repo root first.`);
-  const url = process.env.DATABASE_URL ?? 'postgres://evisa:evisa@127.0.0.1:5432/evisa_dev';
-  await migrate(url);
-  const db = createDbFromEnv({ countries: devCountries(getCountry), fileBaseUrl: `${process.env.BACKOFFICE_URL ?? 'http://localhost:3001'}/files` });
+  // Migrations and the seed run as the owner (DATABASE_ADMIN_URL); the apps connect as the application role (DATABASE_URL).
+  for (const line of await migrateFromEnv()) console.log(line);
+  const db = createDbFromEnv({ countries: devCountries(versionedCountries), fileBaseUrl: `${process.env.BACKOFFICE_URL ?? 'http://localhost:3001'}/files`, env: { ...process.env, DATABASE_URL: adminUrlFromEnv() } });
   try {
     const existing = await db.orm.select().from(staff);
     if (existing.some((s) => s.email === 'admin@staff.test')) {

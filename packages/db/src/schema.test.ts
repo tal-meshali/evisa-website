@@ -5,7 +5,9 @@ import { TABLES } from './schema';
 import { createTestDatabase, type TestDatabase } from './testing';
 
 let t: TestDatabase;
+// Everything here runs as the application role (as the apps do); `oq` is the owner, used only where noted.
 const q = (text: string, params: unknown[] = []) => t.db.pool.query(text, params);
+const oq = (text: string, params: unknown[] = []) => t.owner.query(text, params);
 beforeAll(async () => { t = await createTestDatabase(); });
 afterAll(async () => { await t.drop(); });
 
@@ -14,7 +16,8 @@ const CONTRACT_TABLES = ['users', 'staff', 'orders', 'applications', 'filings', 
 
 describe('schema', () => {
   it('has every table named in CONTRACTS.md (plus form_reports and schema_migrations)', async () => {
-    const { rows } = await q(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`);
+    // Owner view: the application role cannot even see schema_migrations.
+    const { rows } = await oq(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`);
     const names = rows.map((r) => r.table_name).sort();
     expect(names).toEqual([...CONTRACT_TABLES, 'form_reports', 'schema_migrations'].sort());
   });
@@ -35,8 +38,12 @@ async function rawOrder(paid = true) {
   await q(`INSERT INTO orders (id, email, country_code, product_code, nationality, config_version, paid_at) VALUES ($1, 'raw@example.test', 'MA', 'p', 'ISR', 1, $2)`, [orderId, paid ? new Date() : null]);
   await q(`INSERT INTO filings (id, order_id, position, unit) VALUES ($1, $2, 0, 'family')`, [filingId, orderId]);
   await q(`INSERT INTO applications (id, order_id, position, filing_id) VALUES ($1, $2, 0, $3)`, [appId, orderId, filingId]);
+  // A check run for the current answers (version 0): the trigger wants one before ready_to_submit.
+  await q(`INSERT INTO check_runs (application_id, trigger, answers_version, trip_answers_version, created_by_kind, created_by_id) VALUES ($1, 'staff', 0, 0, 'staff', $2)`, [appId, staffId]);
   return { staffId, orderId, appId, filingId };
 }
+/** Give the filing its government reference (what setGovernmentReference does), so `submitted` can match it. */
+const filingRef = (o: { filingId: string }, ref: string) => q(`UPDATE filings SET gov_reference = $2 WHERE id = $1`, [o.filingId, ref]);
 /** Move a status the way transition() does: with the transaction-local token. */
 async function withToken(appId: string, status: string, set = 'status = $2') {
   const c = await t.db.pool.connect();
@@ -93,15 +100,19 @@ describe('status guard: direct writes are refused', () => {
     const o = await rawOrder();
     for (const s of ['submitted', 'approved', 'rejected']) await expect(withToken(o.appId, s), s).rejects.toThrow(/illegal status change|needs|gov_reference|decision/);
     await withToken(o.appId, 'ready_to_submit');
-    await expect(withToken(o.appId, 'draft')).rejects.toThrow(/illegal status change/);
+    await expect(withToken(o.appId, 'rejected')).rejects.toThrow(/illegal status change/);
+    // ready_to_submit -> draft is legal since review B2 (an edit after "ready" sends the application back).
+    await withToken(o.appId, 'draft');
+    await expect(withToken(o.appId, 'submitted')).rejects.toThrow(/illegal status change/);
     await expect(withToken(o.appId, 'approved')).rejects.toThrow(/illegal status change|decision/);
   });
 
   it('submitted needs a government reference', async () => {
     const o = await rawOrder();
     await withToken(o.appId, 'ready_to_submit');
-    await expect(withToken(o.appId, 'submitted')).rejects.toThrow(/applications_gov_reference_required/);
-    await expect(withToken(o.appId, 'submitted', `status = $2, gov_reference = '  '`)).rejects.toThrow(/applications_gov_reference_required/);
+    await expect(withToken(o.appId, 'submitted')).rejects.toThrow(/applications_gov_reference_required|government reference of the filing/);
+    await expect(withToken(o.appId, 'submitted', `status = $2, gov_reference = '  '`)).rejects.toThrow(/applications_gov_reference_required|government reference of the filing/);
+    await filingRef(o, 'REF-1');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-1'`);
     await expect(q(`UPDATE applications SET gov_reference = 'OTHER' WHERE id = $1`, [o.appId])).rejects.toThrow(/cannot change after submission/);
   });
@@ -109,12 +120,14 @@ describe('status guard: direct writes are refused', () => {
   it('approved and rejected need a decision row for this application with that outcome', async () => {
     const o = await rawOrder();
     await withToken(o.appId, 'ready_to_submit');
+    await filingRef(o, 'REF-1');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-1'`);
     await expect(withToken(o.appId, 'approved')).rejects.toThrow(/applications_decision_required|recorded decision/);
     await expect(withToken(o.appId, 'rejected')).rejects.toThrow(/applications_decision_required|recorded decision/);
     // A decision that belongs to another application is refused.
     const other = await rawOrder();
     await withToken(other.appId, 'ready_to_submit');
+    await filingRef(other, 'REF-2');
     await withToken(other.appId, 'submitted', `status = $2, gov_reference = 'REF-2'`);
     const foreign = await rawDecision(other, 'approved');
     await expect(withToken(o.appId, 'approved', `status = $2, decision_id = '${foreign.decId}'`)).rejects.toThrow(/does not belong/);
@@ -129,6 +142,7 @@ describe('status guard: direct writes are refused', () => {
     const o = await rawOrder();
     await expect(rawDecision(o)).rejects.toThrow(/submitted application/);
     await withToken(o.appId, 'ready_to_submit');
+    await filingRef(o, 'R');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'R'`);
     const docId = randomUUID();
     await q(`INSERT INTO documents (id, order_id, kind, source, storage_key, sha256, mime, bytes, uploaded_by_kind, uploaded_by_id) VALUES ($1, $2, 'photo', 'traveler', 'k', $3, 'image/jpeg', 3, 'traveler', 'x')`, [docId, o.orderId, 'b'.repeat(64)]);
@@ -188,6 +202,7 @@ describe('insert-only tables', () => {
   beforeAll(async () => {
     const o = await rawOrder();
     await withToken(o.appId, 'ready_to_submit');
+    await filingRef(o, 'R');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'R'`);
     await rawDecision(o);
     await q(`INSERT INTO activity_log (actor_kind, actor_id, action) VALUES ('system', 't', 'test')`);
@@ -196,9 +211,12 @@ describe('insert-only tables', () => {
 
   it.each(tables)('%s: UPDATE, DELETE and TRUNCATE are refused by trigger, even for the owner', async (table) => {
     const col = table === 'decisions' ? `gov_reference = 'X'` : `actor_id = 'someone-else'`;
-    await expect(q(`UPDATE ${table} SET ${col}`)).rejects.toThrow(/insert-only \(UPDATE refused\)/);
-    await expect(q(`DELETE FROM ${table}`)).rejects.toThrow(/insert-only \(DELETE refused\)/);
-    await expect(q(`TRUNCATE ${table} CASCADE`)).rejects.toThrow(/insert-only \(TRUNCATE refused\)/);
+    await expect(oq(`UPDATE ${table} SET ${col}`)).rejects.toThrow(/insert-only \(UPDATE refused\)/);
+    await expect(oq(`DELETE FROM ${table}`)).rejects.toThrow(/insert-only \(DELETE refused\)/);
+    await expect(oq(`TRUNCATE ${table} CASCADE`)).rejects.toThrow(/insert-only \(TRUNCATE refused\)/);
+    // The application role does not even get as far as the trigger.
+    await expect(q(`UPDATE ${table} SET ${col}`)).rejects.toThrow(/permission denied/);
+    await expect(q(`DELETE FROM ${table}`)).rejects.toThrow(/permission denied/);
     expect(Number((await q(`SELECT count(*) AS n FROM ${table}`)).rows[0].n)).toBeGreaterThan(0);
   });
 
@@ -215,5 +233,76 @@ describe('insert-only tables', () => {
 
   it('access_log refuses an unknown purpose', async () => {
     await expect(q(`INSERT INTO access_log (actor_kind, actor_id, purpose) VALUES ('staff', 't', 'curiosity')`)).rejects.toThrow(/check/);
+  });
+});
+
+// Review B1: the service layer runs as a login role that is a member of evisa_app, never as owner or superuser.
+describe('application role (review B1)', () => {
+  it('the test handle connects as a non-superuser member of evisa_app, not as the owner', async () => {
+    const { rows } = await q(`SELECT current_user AS u, r.rolsuper, r.rolcreaterole, r.rolbypassrls, pg_has_role(current_user, 'evisa_app', 'member') AS member
+                              FROM pg_roles r WHERE r.rolname = current_user`);
+    expect(rows[0]).toEqual({ u: t.appRole, rolsuper: false, rolcreaterole: false, rolbypassrls: false, member: true });
+    const owner = (await q(`SELECT tableowner FROM pg_tables WHERE tablename = 'applications'`)).rows[0].tableowner;
+    expect(owner).not.toBe(t.appRole);
+  });
+
+  it('cannot switch the guard triggers off, nor replicate around them (the reviewer\'s two statements)', async () => {
+    const o = await rawOrder();
+    await expect(q(`ALTER TABLE activity_log DISABLE TRIGGER activity_log_insert_only`)).rejects.toThrow(/must be owner|permission denied/);
+    const c = await t.db.pool.connect();
+    try {
+      await c.query('BEGIN');
+      await expect(c.query(`SET LOCAL session_replication_role = replica`)).rejects.toThrow(/permission denied/);
+    } finally { await c.query('ROLLBACK'); c.release(); }
+    await expect(q(`UPDATE applications SET status = 'rejected' WHERE id = $1`, [o.appId])).rejects.toThrow(/transition\(\)/);
+  });
+
+  it('order lines can be deleted only while the order is unpaid; never truncated', async () => {
+    const paid = await rawOrder(true), unpaid = await rawOrder(false);
+    for (const o of [paid, unpaid]) {
+      const snap = randomUUID();
+      await q(`INSERT INTO price_snapshots (id, order_id, config_version, currency, government_total_minor, service_total_minor, total_minor) VALUES ($1, $2, 1, 'ILS', 0, 100, 100)`, [snap, o.orderId]);
+      await q(`INSERT INTO order_lines (order_id, price_snapshot_id, application_id, kind, amount_minor, currency, original_amount_minor, original_currency) VALUES ($1, $2, $3, 'service_fee', 100, 'ILS', 100, 'ILS')`, [o.orderId, snap, o.appId]);
+    }
+    await expect(q(`DELETE FROM order_lines WHERE order_id = $1`, [paid.orderId])).rejects.toThrow(/paid order cannot be deleted/);
+    expect((await q(`DELETE FROM order_lines WHERE order_id = $1`, [unpaid.orderId])).rowCount).toBe(1);
+    await expect(q(`TRUNCATE order_lines`)).rejects.toThrow(/permission denied|refused/);
+  });
+
+  it('tables added by a later migration get the app role\'s rights by default', async () => {
+    await oq(`CREATE TABLE later_table (id int)`);
+    try {
+      await q(`INSERT INTO later_table VALUES (1)`);
+      expect((await q(`SELECT count(*)::int AS n FROM later_table`)).rows[0].n).toBe(1);
+    } finally { await oq(`DROP TABLE later_table`); }
+  });
+});
+
+// Review S9: a forged token alone is no longer enough for ready_to_submit or submitted.
+describe('status guard repeats the service rules (review S9)', () => {
+  it('ready_to_submit needs a check run made for the current answers version', async () => {
+    const o = await rawOrder();
+    await oq(`UPDATE applications SET answers_version = 3 WHERE id = $1`, [o.appId]);
+    await expect(withToken(o.appId, 'ready_to_submit')).rejects.toThrow(/check run for the current answers/);
+  });
+
+  it('submitted needs the filing\'s own reference and every by-hand step ticked by staff', async () => {
+    const o = await rawOrder();
+    await q(`INSERT INTO filing_steps (filing_id, position, step_key, label, kind, by_hand) VALUES ($1, 0, 'captcha', 'c', 'captcha', true)`, [o.filingId]);
+    await withToken(o.appId, 'ready_to_submit');
+    await filingRef(o, 'REF-OK');
+    await expect(withToken(o.appId, 'submitted', `status = $2, gov_reference = 'INVENTED'`)).rejects.toThrow(/government reference of the filing/);
+    await expect(withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-OK'`)).rejects.toThrow(/by-hand step ticked by staff/);
+    await q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'staff', done_by_staff_id = $2 WHERE filing_id = $1`, [o.filingId, o.staffId]);
+    await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-OK'`);
+  });
+
+  it('answers cannot be rewritten by SQL once submitted (only nulled by the purge)', async () => {
+    const o = await rawOrder();
+    await withToken(o.appId, 'ready_to_submit');
+    await filingRef(o, 'R9');
+    await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'R9'`);
+    await expect(q(`UPDATE applications SET answers_enc = '\\x01' WHERE id = $1`, [o.appId])).rejects.toThrow(/answers cannot change after submission/);
+    await q(`UPDATE applications SET answers_enc = NULL WHERE id = $1`, [o.appId]);
   });
 });

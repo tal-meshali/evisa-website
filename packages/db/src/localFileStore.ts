@@ -24,7 +24,8 @@ export class LocalDiskFileStore implements FileStore {
   }
 
   #path(key: string): string {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(key) || key.includes('..')) throw new Error('invalid_storage_key');
+    // Every segment starts with a letter or digit: no empty (`a//b`), `.` or `..` segments, so one file has one key.
+    if (typeof key !== 'string' || key.length > 512 || !key.split('/').every((s) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s)) || key.includes('..')) throw new Error('invalid_storage_key');
     const p = resolve(join(this.#root, key));
     if (!p.startsWith(this.#root + sep)) throw new Error('invalid_storage_key');
     return p;

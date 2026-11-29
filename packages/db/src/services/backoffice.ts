@@ -120,7 +120,10 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
       const nameMatch = words.length && term.length >= 2
         ? sql.join(words.map((w) => sql`(coalesce(a.surname, '') || ' ' || coalesce(a.given_names, '')) ILIKE ${'%' + like(w) + '%'}`), sql` AND `)
         : sql`false`;
-      const refMatch = passportShaped ? sql`f.gov_reference_hmac = ${referenceIndex(ctx, term)}`
+      // A term that holds something shaped like passport data (a number inside other text) is not bound as a
+      // pattern either: references are then matched exactly, by keyed hash.
+      const holdsSensitive = findSensitiveInText(term, {}, { referenceYear: ctx.now.getUTCFullYear() }).length > 0;
+      const refMatch = passportShaped || holdsSensitive ? sql`f.gov_reference_hmac = ${referenceIndex(ctx, term)}`
         : hasDigit ? sql`(a.gov_reference ILIKE ${like(term) + '%'} OR f.gov_reference ILIKE ${like(term) + '%'})` : sql`false`;
       const passportMatch = passportShaped ? sql`a.passport_hmac = ${blindIndex(ctx.deps.passportHmacKey, normalized)}` : sql`false`;
       passportSearched = passportShaped;
@@ -751,6 +754,12 @@ export function markSubmitted(db: Db, actor: Actor, input: { filingId: string })
     if (gap) {
       const [s] = gap.stepKey ? await ctx.tx.select().from(filingSteps).where(and(eq(filingSteps.filingId, filing.id), eq(filingSteps.stepKey, gap.stepKey))) : [];
       refuse(gap.code, { ...(gap.stepKey ? { stepKey: gap.stepKey, label: s?.label } : {}), ...(gap.applicationId ? { applicationId: gap.applicationId } : {}) });
+    }
+    // What the agent checked is what gets filed: every traveler's latest check run must be for the answers and
+    // trip answers stored now (review B2). Edits after "ready" already send a traveler back; this is the backstop.
+    for (const a of apps) {
+      const run = await latestRun(ctx, a.id);
+      if (!run || run.run.answersVersion !== a.answersVersion || run.run.tripAnswersVersion !== order.tripAnswersVersion) refuse('checks_stale', { applicationId: a.id });
     }
     await lockReference(ctx, order.countryCode, filing.govReference!);
     const [dup] = await ctx.tx.select({ orderNo: orders.publicNo }).from(filings).innerJoin(orders, eq(orders.id, filings.orderId))

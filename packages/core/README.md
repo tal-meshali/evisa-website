@@ -25,7 +25,7 @@ business time zone is `POLICY.workWeek.timeZone` (`Asia/Jerusalem`). Results car
 interface Actor { kind: 'traveler' | 'staff' | 'system'; id: string; role?: 'agent' | 'admin'; mfaVerifiedAt?: Date }
 SYSTEM_ACTOR(name): Actor
 type ApplicationStatus = 'draft' | 'needs_info' | 'ready_to_submit' | 'submitted' | 'approved' | 'rejected'   // APPLICATION_STATUSES
-type Command = 'requestInfo' | 'travelerResolved' | 'markReady' | 'markSubmitted' | 'recordDecision'          // COMMANDS
+type Command = 'requestInfo' | 'travelerResolved' | 'markReady' | 'returnToDraft' | 'markSubmitted' | 'recordDecision'   // COMMANDS
 type AnswerValue = string | number | boolean | null
 type Answers = Record<string, AnswerValue>      // flat: the config field key ("passport.number") is the property name
 type FeeKind = 'government_fee' | 'service_fee'
@@ -56,12 +56,13 @@ Pure decision. `TransitionFacts` is `{ status, actor, orderPaid }` plus what the
 |---|---|---|---|
 | `requestInfo` | draft, ready_to_submit → needs_info | `infoRequestCreated` | `staff_required`, `mfa_required`, `info_request_missing` |
 | `travelerResolved` | needs_info → draft | `unreplacedInfoItems`, `checksRerun` | `traveler_required`, `info_items_not_replaced`, `checks_not_rerun` |
-| `markReady` | draft → ready_to_submit | `latestCheckRun: { failuresWithoutOverride } \| null` | `staff_required`, `mfa_required`, `no_check_run`, `check_failures` |
+| `markReady` | draft → ready_to_submit | `latestCheckRun: { failuresWithoutOverride, current? } \| null` (`current: false` = run made for older answers or trip answers) | `staff_required`, `mfa_required`, `no_check_run`, `checks_stale`, `check_failures` |
+| `returnToDraft` | ready_to_submit → draft | `answersChanged` (any actor; it follows from an edit after payment, never a person's choice) | `illegal_transition` when nothing changed |
 | `markSubmitted` | ready_to_submit → submitted | `filing: { governmentReference, byHandSteps: [{ done, doneByKind }] }` | `staff_required`, `mfa_required`, `filing_missing`, `by_hand_step_not_ticked`, `by_hand_step_not_ticked_by_staff`, `government_reference_missing` |
 | `recordDecision` | submitted → approved or rejected | `decision: { outcome, governmentReference, decisionDate, fileSha256 }` | `staff_required`, `mfa_required`, `decision_missing`, `decision_incomplete` |
 
 Every command: wrong starting status → `illegal_transition`; unpaid order → `order_not_paid`. "Staff" means
-`actor.kind === 'staff'` with a `role` and `mfaVerifiedAt`. Only `transition()` in `@evisa/db` acts on the result.
+`actor.kind === 'staff'` with a `role` and a valid `mfaVerifiedAt` (an Invalid Date is refused; its age is checked in `@evisa/db`). Only `transition()` in `@evisa/db` acts on the result.
 
 ## Fees (`fees.ts`)
 
@@ -200,9 +201,16 @@ redactSensitive(text, known?, opts?): string
 // SensitiveMatch = { kind: 'known_passport_number' | 'known_date_of_birth' | 'passport_number_shape' | 'date_of_birth_shape'; index; length }
 ```
 
-Known values are found in any case, spacing or date format (`15/03/1990`, `15 March 1990`, `19900315`, ...).
-With `shapes` on, anything shaped like a passport number (1 or 2 letters + 6 to 8 digits, or 7 to 9 digits)
-and any full date in a past year is flagged too. Order numbers (`DV-20418`) are not flagged.
+The text is normalised first (`normalizeForMatching`: NFKC, every Unicode decimal digit to 0-9, every dash to
+`-`); positions are reported against the text as typed. Known values are found in any case, spacing, digit
+script or date form (`15/03/1990`, `15–03–1990`, `15\03\1990`, `15 March 1990`, `15-Mar-90`, `15mar1990`,
+`15 במרץ 1990`, `19900315`, `900315`, and month-and-year `March 1990`), and five or more consecutive characters
+of a known passport number count. With `shapes` on, anything shaped like a passport number (1 to 3 letters +
+6 to 9 digits, a space or dash allowed between, or 7+ digits alone or in groups) and any full date in a past
+year is flagged too. Order numbers (`DV-20418`), phone numbers written with `+`, and dates this year or later
+are not flagged. It is a filter for mistakes, not a proof.
+
+`convertToIls` throws `RangeError` when the result would leave the safe integer range.
 
 ## Filing planner (`filing.ts`), files (`files.ts`)
 
