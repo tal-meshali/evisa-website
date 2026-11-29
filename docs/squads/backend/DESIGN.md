@@ -1,0 +1,139 @@
+# Backend squad design: `@evisa/core` and `@evisa/db`
+
+Scope: `packages/core` (pure rules) and `packages/db` (schema, migrations, service layer). Precise API
+reference lives in each package's `README.md`; this file records the shape and the reasons.
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| `@evisa/core` has two entry points: `@evisa/core` (browser-safe) and `@evisa/core/server` (uses `node:crypto`) | The validator must run in the browser; crypto must never be bundled there |
+| Service functions take a `Db` handle made by `createDb(...)` that carries the pool, Drizzle, and injected dependencies (key wrapper, HMAC key, file store, link key, country resolver, clock) | Keeps the `(db, actor, input)` signature while making crypto, files, config and time replaceable in tests and in production (KMS, S3) |
+| Country configs are resolved through an injected `countries(code)` function, never imported statically | Config stays in files (critique, revised position); `@evisa/db` does not break while the registry is being written |
+| Answers are one encrypted JSON blob per application plus one for trip-level fields on the order, AES-256-GCM, with a per-order data key wrapped by the master key | Deleting `orders.wrapped_dek` makes answers unreadable, also in backups |
+| Search columns `surname`, `given_names` (plain) and `passport_hmac` (HMAC blind index) sit next to the blob | Queue search without decrypting; passport number is never stored in plain |
+| `applications.gov_reference` is a copy of the filing's reference, written by `transition()` at `markSubmitted` | A CHECK constraint cannot look at another table; the copy lets the database refuse `submitted` without a reference |
+| The status trigger checks a transaction-local setting `evisa.transition = '<applicationId>:<newStatus>'`, the legal from/to pairs, and that a decision row for this application with the matching outcome exists | A stray `UPDATE applications SET status` fails even from a superuser session; the token cannot be reused for another row or status |
+| Filings and their steps are created at payment (not at "ready") | The task brief asks for it; the checklist is visible as soon as the order is in the queue |
+| Promise clock is stored as `promise_deadline_at` + `promise_remaining_ms` + `promise_paused_at` on the order | Pause and resume during `needs_info` is exact and needs no history replay. `hard_deadline_at` never pauses. `filing_deadline_at` is the earlier of the two |
+| Per-filing government fee and per-order service fee are carried by the lead traveler's line; other travelers get a zero line of the same kind | Keeps "one line per traveler per fee type" true for every country, so refunds and receipts always have a line to point at |
+| Files are not encrypted by the app; the store does it (critique, revised position). Decision files are hashed (SHA-256) at upload and re-hashed on every traveler download | Signed links must work; integrity is still provable |
+| Staff calls require `actor.kind === 'staff'`, a role, and `mfaVerifiedAt` | Mandatory second factor is a plan rule; the service layer refuses a staff actor without it |
+
+## Modules
+
+`packages/core/src`
+
+| File | Contents |
+|---|---|
+| `types.ts` | `Actor`, `ApplicationStatus`, `Command`, `CheckResult`, `Answers`, `Money`, well-known field keys |
+| `status.ts` | `STATUSES`, `COMMANDS`, `decideTransition(facts, command)` and reason codes |
+| `fees.ts` | `quoteOrder(config, input)`, `convertToIls`, `FxRate` |
+| `worktime.ts` | Zone-aware working-hours maths: `addWorkingMs`, `workingMsBetween`, `zonedParts`, `zonedTimeToUtc` |
+| `deadline.ts` | `computeFilingDeadline`, `pausePromise`, `resumePromise`, `lastSafeApplyDate` |
+| `timing.ts` | `checkApplyWindow`, `checkPassportValidity`, date helpers |
+| `rules.ts` | Named rules, `compileValidator(fields)`, `validateAnswers`, `RULE_NAMES`, `unknownRules` |
+| `checks.ts` | `runApplicationChecks`, `checkMrzAgainstAnswers`, `checkDocuments` |
+| `mrz.ts` | `parseMrzTd3`, `mrzCheckDigit` |
+| `redaction.ts` | `findSensitiveInText`, `containsPassportOrDobShape` |
+| `filing.ts` | `planFilings(config, travelerRefs)` |
+| `files.ts` | `FileStore` interface |
+| `server.ts` → `crypto.ts`, `filelinks.ts` | `KeyWrapper`, `LocalKeyWrapper`, `generateDataKey`, `encryptJson`, `decryptJson`, `blindIndex`, `sha256Hex`, `signFileLink`, `verifyFileLink` |
+
+`packages/db`
+
+| File | Contents |
+|---|---|
+| `migrations/0001_init.sql`, `0002_guards.sql`, `0003_grants.sql` | Tables; constraints and triggers; app role and grants |
+| `src/schema.ts` | Drizzle tables mirroring the SQL (a test compares columns with the live catalog) |
+| `src/migrate.ts` | `migrate(connectionString)`; CLI `pnpm --filter @evisa/db migrate` |
+| `src/client.ts` | `createDb`, `createDbFromEnv`, `Db`, `DbDeps` |
+| `src/testing.ts` | `createTestDatabase()`, fixtures |
+| `src/localFileStore.ts` | `LocalDiskFileStore` |
+| `src/services/*.ts` | Service layer (below) |
+| `src/seed.ts` | Fake data seed |
+
+## Tables (columns)
+
+All ids are `uuid default gen_random_uuid()`. Times are `timestamptz`. Dates are `date`.
+
+- `users`: id, email (unique, lower case), created_at
+- `staff`: id, email (unique), display_name, role (`agent`|`admin`), active, created_at
+- `orders`: id, public_no (unique, `DV-` + sequence), user_id, email, country_code, product_code, nationality,
+  config_version, arrival_date, exit_date, trip_answers_enc, trip_answers_version, wrapped_dek, paid_at,
+  assigned_to, assigned_at, promise_deadline_at, promise_paused_at, promise_remaining_ms, hard_deadline_at,
+  filing_deadline_at, purge_after, purged_at, created_at, updated_at
+- `applications`: id, order_id, position (0 = lead), status, status_changed_at, answers_enc, answers_version,
+  surname, given_names, passport_hmac, filing_id, gov_reference, decision_id, created_at, updated_at
+- `filings`: id, order_id, position, unit (`family`|`group`|`person`), gov_reference, gov_reference_set_by,
+  gov_reference_set_at, submitted_at, created_at
+- `filing_steps`: id, filing_id, position, step_key, label, kind, by_hand, done_at, done_by_kind, done_by_staff_id
+- `documents`: id, order_id, application_id, filing_id, kind, source (`traveler`|`derived`|`government`),
+  storage_key, sha256, mime, bytes, derived_from, uploaded_by_kind, uploaded_by_id, superseded_at, deleted_at, created_at
+- `check_runs`: id, application_id, trigger, answers_version, created_by_kind, created_by_id, created_at
+- `check_results`: id, run_id, field_key, document_id, rule, result (`pass`|`fail`|`unverified`), detail,
+  override_by, override_reason, override_at
+- `info_requests`: id, application_id, from_status, items (jsonb), template_key, message, created_by, created_at, resolved_at
+- `decisions` (insert-only): id, application_id (unique), outcome, gov_reference, decision_date, document_id, recorded_by, created_at
+- `price_snapshots`: id, order_id, config_version, currency, government_total_minor, service_total_minor,
+  total_minor, fx (jsonb), frozen_at, superseded_at
+- `order_lines`: id, order_id, price_snapshot_id, application_id, kind (`government_fee`|`service_fee`),
+  amount_minor, currency, original_amount_minor, original_currency, created_at
+- `payments`: id, order_id, provider, provider_ref (unique), amount_minor, currency, status, received_at
+- `refunds`: id, order_id, order_line_id, amount_minor, currency, reason_code, note, provider_ref, recorded_by, created_at
+- `gov_fee_payments`: id, filing_id, amount_minor, currency, paid_at, card_label, reference, recorded_by, created_at
+- `activity_log` (insert-only): id, at, actor_kind, actor_id, action, order_id, application_id, filing_id,
+  from_status, to_status, fields (text[]; names only), meta (jsonb; non-personal)
+- `access_log` (insert-only): id, at, actor_kind, actor_id, what, order_id, application_id, document_id
+- `consents`: id, order_id, user_id, country_code, declaration_key, version, text_sha256, locale, accepted_at
+- `country_state`: country_code (pk), state (`draft`|`live`), updated_by, updated_at
+- `outbox`: id, topic, order_id, payload (jsonb; ids only), created_at, processed_at, attempts, last_error
+- `email_log`: id, order_id, kind, to_email, outbox_id, status, provider_message_id, sent_at
+
+## Service functions
+
+All are `async (db: Db, actor: Actor, input) => result`, run in one transaction, and write `activity_log`
+(field names only). Errors are `ServiceError` with a stable `code`.
+
+```ts
+ensureUser(db, actor, { email }): Promise<{ userId }>
+createStaff(db, actor, { email, displayName, role }): Promise<{ staffId }>
+createDraftOrder(db, actor, { countryCode, productCode, email, arrivalDate, exitDate?, travelerCount, nationality? }): Promise<OrderView>
+resumeOrder(db, actor, { orderId } | { publicNo }): Promise<OrderView>
+listMyOrders(db, actor, {}): Promise<OrderSummary[]>
+updateTrip(db, actor, { orderId, arrivalDate?, exitDate?, productCode? }): Promise<OrderView>
+addTraveler(db, actor, { orderId }): Promise<{ applicationId }>
+removeTraveler(db, actor, { applicationId }): Promise<void>
+saveAnswer(db, actor, { applicationId, key, value, expectedVersion }): Promise<SaveResult>
+saveAnswers(db, actor, { applicationId, answers, expectedVersion }): Promise<SaveResult>
+saveTripAnswers(db, actor, { orderId, answers, expectedVersion }): Promise<SaveResult>
+runChecks(db, actor, { applicationId, trigger? }): Promise<CheckRunView>
+overrideCheckResult(db, actor, { checkResultId, reason }): Promise<void>
+quoteOrder(db, actor, { orderId, fx }): Promise<Quote>
+freezePriceSnapshot(db, actor, { orderId, fx }): Promise<PriceSnapshotView>
+recordConsents(db, actor, { orderId, consents: [{ key, version, locale? }] }): Promise<{ recorded }>
+markPaidFromPaymentEvent(db, actor, { orderPublicNo, provider, providerRef, currency: 'ILS', lines }): Promise<{ orderId, alreadyProcessed }>
+queryQueue(db, actor, { status?, countryCode?, assigned?, search?, limit?, offset? }): Promise<{ rows, counts, total }>
+assignToMe(db, actor, { orderId }): Promise<{ assignedTo }>
+reassign(db, actor, { orderId, staffId }): Promise<void>
+getApplicationDetail(db, actor, { applicationId }): Promise<ApplicationDetail>   // logs access
+getFilingData(db, actor, { filingId }): Promise<FilingData>                      // logs access
+requestInfo(db, actor, { applicationId, items, message, templateKey? }): Promise<{ infoRequestId }>
+resolveInfo(db, actor, { applicationId }): Promise<{ status }>
+markReady(db, actor, { applicationId }): Promise<{ status }>
+tickFilingStep(db, actor, { filingId, stepKey, done? }): Promise<FilingStepView>
+setGovernmentReference(db, actor, { filingId, reference }): Promise<void>
+recordGovFeePayment(db, actor, { filingId, amountMinor, currency, paidAt, cardLabel, reference? }): Promise<{ id }>
+markSubmitted(db, actor, { filingId }): Promise<{ applicationIds }>
+recordDecision(db, actor, { applicationId, outcome, govReference, decisionDate, file: { bytes, mime } }): Promise<{ decisionId, documentId, sha256 }>
+transition(db, actor, { applicationId, command, ... }): Promise<{ from, to }>     // the only status writer
+registerDocument(db, actor, { orderId, applicationId?, kind, mime, content | { storageKey, sha256, bytes } }): Promise<{ documentId, sha256 }>
+issueDocumentLink(db, actor, { documentId }): Promise<{ url, expiresAt }>          // staff issue logged
+getDecisionFileForTraveler(db, actor, { applicationId }): Promise<{ bytes, mime, sha256 }>
+setCountryState(db, actor, { countryCode, state }): Promise<void>
+getCountryStates(db): Promise<Record<string, 'draft' | 'live'>>
+recordRefund(db, actor, { orderLineId, amountMinor, reasonCode, note?, providerRef? }): Promise<{ refundId }>
+purgeExpired(db, actor, { now? }): Promise<{ purgedOrderIds }>
+claimOutbox(db, actor, { limit? }) / completeOutbox(db, actor, { id, error? }) / logEmail(db, actor, {...})
+listActivity(db, actor, { orderId }): Promise<ActivityRow[]>
+```

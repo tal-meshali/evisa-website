@@ -1,0 +1,125 @@
+/* @evisa/ui layout and utility classes. They replace the ~500 inline style= attributes of the design screens
+   (mapping table: docs/squads/traveler-frontend/UI-DESIGN.md). Tokens only, logical properties only.
+   Part 1 is the helper block of docs/design-source/dv-theme.css, unchanged. */
+
+/* ---------- Part 1: helpers from dv-theme.css ---------- */
+/* Pages respond to their own width, so the same screen works in a 1440 frame and a 390 frame */
+.dv-page { container-type: inline-size; background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 16px; line-height: 24px; }
+.dv-wrap { box-sizing: border-box; width: 100%; max-width: calc(var(--container-page) + 2 * var(--space-8)); margin-inline: auto; padding-inline: var(--space-8); }
+.dv-section { padding-block: var(--space-16); }
+.dv-display { margin: 0; font-family: var(--font-serif); font-size: 48px; line-height: 52px; font-weight: 500; letter-spacing: -0.01em; }
+.dv-show-narrow { display: none !important; }
+@container (max-width: 700px) {
+  .dv-wrap { padding-inline: var(--space-4); }
+  .dv-section { padding-block: var(--space-12); }
+  .dv-display { font-size: 32px; line-height: 38px; }
+  .dv-hide-narrow { display: none !important; }
+  .dv-show-narrow { display: inline-flex !important; }
+  .dv-stack-narrow { flex-direction: column; align-items: stretch !important; }
+}
+
+/* ---------- Part 2: page structure ---------- */
+/* 1. Page shell: header, growing content, footer */
+.dv-shell { display: flex; flex-direction: column; min-height: 100dvh; }
+.dv-shell > main, .dv-shell > .dv-backdrop { flex: 1 0 auto; }
+/* 2. Main column of a page (used with .dv-wrap) */
+.dv-main { display: flex; flex-direction: column; gap: var(--space-8); padding-block: var(--space-8) var(--space-16); }
+.dv-main--top-lg { padding-block-start: var(--space-10); }
+.dv-main--flush-top { padding-block-start: 0; }
+/* 3. Decorative backdrop behind the apply flow. No image ships with the package: the app sets
+      --dv-backdrop-image: url(...) on this class from its own stylesheet. */
+.dv-backdrop { position: relative; isolation: isolate; overflow: hidden; }
+.dv-backdrop::before {
+  content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+  background: var(--dv-backdrop-image, none) center / cover no-repeat; opacity: 0.3;
+  -webkit-mask-image: linear-gradient(to top right, transparent 15%, black 100%);
+  mask-image: linear-gradient(to top right, transparent 15%, black 100%);
+}
+/* 4. Full-width band on the surface colour */
+.dv-band { background: var(--surface); border-block: 1px solid var(--border); }
+/* 5. Split: main content with an aside that wraps under it when space runs out */
+.dv-split { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: flex-start; }
+.dv-split__main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-6); }
+.dv-split__aside { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.dv-split__aside--first { order: -1; flex-basis: 280px; }
+.dv-split--hero { gap: var(--space-10); align-items: center; }
+.dv-split--hero > .dv-split__main { flex-basis: 480px; gap: var(--space-4); }
+.dv-split--hero > .dv-split__aside { flex-basis: 360px; }
+.dv-split--dense { gap: var(--space-5); }
+.dv-split--dense > .dv-split__main { flex-basis: 560px; gap: var(--space-5); }
+.dv-split--dense > .dv-split__aside { flex-basis: 340px; }
+/* 6. Centered single column */
+.dv-narrow { width: 100%; max-width: var(--container-form); margin-inline: auto; }
+.dv-narrow--md { max-width: 720px; }
+.dv-narrow--lg { max-width: 880px; }
+
+/* ---------- Part 3: flow primitives ---------- */
+/* 7. Stack: vertical flow with one gap */
+.dv-stack { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.dv-stack > * { margin-block: 0; }
+/* 8. Cluster: wrapping row, centred on the cross axis */
+.dv-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.dv-cluster--start { align-items: flex-start; }
+/* 9. Row with the two ends pushed apart */
+.dv-row-between { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.dv-row-between > * { margin-block: 0; }
+.dv-row-between--baseline { align-items: baseline; }
+.dv-row-between--end { align-items: flex-end; }
+.dv-row-between--wrap { flex-wrap: wrap; }
+/* 10. Back / Continue row at the end of an apply step */
+.dv-actions { display: flex; justify-content: space-between; gap: var(--space-3); padding-block-start: var(--space-2); }
+/* 11. Tiles: equal children that wrap (stats, how-it-works steps, traveler cards, documents) */
+.dv-tiles { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.dv-tiles > * { flex: 1 1 150px; min-width: 0; }
+.dv-tiles--md > * { flex-basis: 240px; }
+/* 12. Auto grid: as many 300px columns as fit (upload tiles) */
+.dv-grid-auto { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-4); align-items: start; }
+/* 13. Gap scale for stack, cluster, row, tiles, split and grid */
+.dv-gap-1 { gap: var(--space-1); }
+.dv-gap-2 { gap: var(--space-2); }
+.dv-gap-3 { gap: var(--space-3); }
+.dv-gap-4 { gap: var(--space-4); }
+.dv-gap-5 { gap: var(--space-5); }
+.dv-gap-6 { gap: var(--space-6); }
+.dv-gap-8 { gap: var(--space-8); }
+.dv-gap-10 { gap: var(--space-10); }
+/* 14. Flex children */
+.dv-grow { flex: 1 1 160px; min-width: 0; }
+.dv-spacer { flex-grow: 1; }
+.dv-basis-full { flex-basis: 100%; }
+
+/* ---------- Part 4: type ---------- */
+/* 15-18. Headings. The tag gives the level; the class gives the look. */
+.dv-h1 { margin: 0; font-family: var(--font-serif); font-size: 32px; line-height: 38px; font-weight: 500; letter-spacing: -0.01em; }
+.dv-h2 { margin: 0; font-family: var(--font-serif); font-size: 24px; line-height: 30px; font-weight: 500; }
+.dv-h3 { margin: 0; font-family: var(--font-sans); font-size: 18px; line-height: 26px; font-weight: 600; }
+.dv-h4 { margin: 0; font-family: var(--font-sans); font-size: 16px; line-height: 24px; font-weight: 600; }
+/* 19-24. Text */
+.dv-lead { margin: 0; font-size: 18px; line-height: 28px; color: var(--ink-muted); }
+.dv-text { margin: 0; }
+.dv-text-sm { margin: 0; font-size: 14px; line-height: 20px; }
+.dv-text-xs { margin: 0; font-size: 12px; line-height: 16px; }
+.dv-muted { color: var(--ink-muted); }
+.dv-strong { color: var(--ink); font-weight: 500; }
+.dv-measure { max-width: 60ch; }
+/* 25. Text with an icon on one line */
+.dv-inline { display: inline-flex; align-items: center; gap: var(--space-2); }
+.dv-inline--brand { color: var(--brand); font-weight: 500; }
+
+/* ---------- Part 5: lists ---------- */
+/* 26. Lists */
+.dv-list-plain { margin: 0; padding: 0; list-style: none; }
+.dv-list-plain--stack { display: flex; flex-direction: column; gap: var(--space-1); }
+.dv-list-rows { margin: 0; padding: 0; list-style: none; }
+.dv-list-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-block: var(--space-3); border-top: 1px solid var(--border); }
+.dv-list-bullets { margin: 0; padding-inline-start: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); }
+/* 27. Definition rows: label at the start, value at the end (review screen) */
+.dv-deflist { margin: 0; font-size: 14px; line-height: 20px; }
+.dv-deflist__row { display: flex; justify-content: space-between; gap: var(--space-4); padding-block: var(--space-2); border-top: 1px solid var(--border); }
+.dv-deflist dt { color: var(--ink-muted); }
+.dv-deflist dd { margin: 0; text-align: end; }
+/* 28. Facts: label above value, in a wrapping row (country page) */
+.dv-facts { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-6); margin: 0; }
+.dv-facts__item { flex: 1 1 140px; display: flex; flex-direction: column; gap: var(--space-1); }
+.dv-facts dt { font-size: 14px; line-height: 20px; color: var(--ink-muted); }
+.dv-facts dd { margin: 0; font-weight: 500; }
