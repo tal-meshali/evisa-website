@@ -17,7 +17,10 @@ export function FlushForm({ action, children, className, encType }: { action: st
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
   useEffect(() => {
-    const reset = () => setBusy(false);
+    const reset = () => {
+      pass.current = false;
+      setBusy(false);
+    };
     window.addEventListener('pageshow', reset);
     return () => window.removeEventListener('pageshow', reset);
   }, []);
@@ -26,23 +29,18 @@ export function FlushForm({ action, children, className, encType }: { action: st
     event.preventDefault();
     if (busy) return;
     const form = event.currentTarget;
-    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
     setBusy(true);
     setBlocked(null);
-    console.log('DBG flush start');
     const result = await flushAll();
-    console.log('DBG flush result', JSON.stringify(result));
     if (!result.ok) {
       setBusy(false);
       setBlocked(t(result.reason === 'conflict' ? 'conflict.blocked' : result.reason === 'uploading' ? 'docs.blocked.uploading' : 'save.blocked'));
       return;
     }
+    // form.submit() posts without a second submit event (requestSubmit from an async handler was not
+    // dispatched in Chromium). The submit buttons carry no name, so nothing from the submitter is lost.
     pass.current = true;
-    console.log('DBG requestSubmit', form.checkValidity(), Array.from(form.elements).map((e) => `${e.tagName}#${e.id}:${(e as HTMLInputElement).validity?.valid}`).join(','), submitter?.outerHTML);
-    form.addEventListener('submit', (e) => setTimeout(() => console.log('DBG native submit prevented?', e.defaultPrevented)), { once: true });
-    try {
-      form.requestSubmit(submitter instanceof HTMLButtonElement ? submitter : undefined);
-    } catch (err) { console.log('DBG threw', String(err)); }
+    HTMLFormElement.prototype.submit.call(form);
   };
   return (
     <form method="post" action={action} className={className} onSubmit={onSubmit} encType={encType} noValidate={false}>

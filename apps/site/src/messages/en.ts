@@ -580,6 +580,10 @@ export const en = {
   "trips.travelers.label": "Travelers",
   "fix.trip.title": "Trip details",
   "fix.open.title": "Something is still needed",
+  // Timing values the config marks illustrative (unconfirmed) are not stated as facts.
+  "home.card.facts.short": "{entries} · stay up to {stayDays} days",
+  "confirm.timeline.check.meta.unconfirmed": "A person on our team checks every detail against the passport and files it once it is ready, Sunday to Thursday. If something needs fixing, we email you.",
+  "confirm.timeline.decision.meta.unconfirmed": "The {adjective} government decides. We email you when it is ready. You sign in and download its document exactly as issued.",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -32,7 +32,7 @@ describe('messages', () => {
 
   it('names a traveler, or numbers them when no name is known', () => {
     expect(travelerName({ givenNames: 'NOA', surname: 'TESTER' }, 1)).toBe('NOA TESTER');
-    expect(travelerName({}, 2)).toBe('Traveler 2');
+    expect(travelerName({}, 1)).toBe('Traveler 2');
   });
 
   it('follows the tone rules: no "please", no exclamation marks, every plural has .one and .other', () => {

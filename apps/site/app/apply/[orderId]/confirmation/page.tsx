@@ -20,6 +20,8 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
   if (!order.paidAt) redirect(`/apply/${order.orderId}/review`);
   const fees = paidFees(order, config);
   const timing = config.timing;
+  // Values the config marks illustrative are not stated as facts.
+  const unconfirmed = new Set<string>(timing.illustrative ?? []);
   const [before, after] = t('confirm.body', { orderNo: '\u0001', email: order.email }).split('\u0001');
   return (
     <Main id="main" topLarge>
@@ -42,13 +44,15 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
           <Timeline
             items={[
               { key: 'paid', state: 'done', title: t('confirm.timeline.paid.title'), meta: formatInstant(order.paidAt, true) },
-              { key: 'check', state: 'current', title: t('confirm.timeline.check.title'), meta: t('confirm.timeline.check.meta', { promise: plural('time.workingHours', timing.filingPromiseHours) }) },
+              { key: 'check', state: 'current', title: t('confirm.timeline.check.title'), meta: unconfirmed.has('filingPromiseHours') ? t('confirm.timeline.check.meta.unconfirmed') : t('confirm.timeline.check.meta', { promise: plural('time.workingHours', timing.filingPromiseHours) }) },
               { key: 'filed', state: 'upcoming', title: t('confirm.timeline.filed.title'), meta: t('confirm.timeline.filed.meta') },
               {
                 key: 'decision',
                 state: 'upcoming',
                 title: t('confirm.timeline.decision.title'),
-                meta: t('confirm.timeline.decision.meta', { adjective: config.content.adjective.en, decision: plural('time.workingDays', timing.typicalDecisionDays) }),
+                meta: unconfirmed.has('typicalDecisionDays')
+                  ? t('confirm.timeline.decision.meta.unconfirmed', { adjective: config.content.adjective.en })
+                  : t('confirm.timeline.decision.meta', { adjective: config.content.adjective.en, decision: plural('time.workingDays', timing.typicalDecisionDays) }),
               },
             ]}
           />

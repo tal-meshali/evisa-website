@@ -192,7 +192,7 @@ export function AssistPanel(p: AssistPanelProps) {
                 {f.documentId && !f.missing && !f.problem ? (
                   <div className="bo-row">
                     <PortalDownload documentId={f.documentId} orderNo={p.orderNo} kind={f.kind} n={f.n} action={p.openAction} label={t('assist.files.download')} name={t('assist.download.name', { name: f.downloadName })} failed={t('assist.download.failed')} />
-                    <DocumentOpen documentId={f.documentId} action={p.openAction} labels={{ ...f.viewer, open: t('assist.files.preview') }} variant="ghost" testId="assist-preview" />
+                    <DocumentOpen documentId={f.documentId} action={p.openAction} labels={{ ...f.viewer, open: t('assist.files.preview'), openName: t('assist.files.preview.name', { name: f.title }) }} variant="ghost" testId="assist-preview" />
                   </div>
                 ) : null}
               </li>

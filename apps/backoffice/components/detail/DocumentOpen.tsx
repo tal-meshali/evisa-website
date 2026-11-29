@@ -37,9 +37,11 @@ export function DocumentOpen({ documentId, action, labels, variant = 'secondary'
   const titleId = `viewer-${documentId}`;
   return (
     <>
-      <Button type="button" size="sm" variant={variant} onClick={ask} aria-label={labels.openName} data-testid={testId ?? 'doc-open'}>{labels.open}</Button>
+      <Button type="button" size="sm" variant={variant} onClick={ask}
+        // The accessible name must start with the visible words (WCAG 2.5.3); otherwise the visible text is the name.
+        aria-label={labels.openName.toLowerCase().startsWith(labels.open.toLowerCase()) ? labels.openName : undefined} data-testid={testId ?? 'doc-open'}>{labels.open}</Button>
       {open ? (
-        <ModalDialog titleId={titleId} wide className="bo-viewer" onClose={() => setOpen(false)} data-testid="viewer">
+        <ModalDialog titleId={titleId} wide className="bo-viewer" onClose={((e?: { stopPropagation?: () => void }) => { e?.stopPropagation?.(); setOpen(false); }) as () => void} data-testid="viewer">
           <DialogHeader titleId={titleId} title={labels.title} closeLabel={labels.close} />
           <DialogBody>
             {pending || (!url && !state.error) ? <p role="status">{labels.loading}</p> : null}

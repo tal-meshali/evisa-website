@@ -102,10 +102,13 @@ export function travelersCount(count: number): string {
   return plural('count.travelers', count);
 }
 
-/** "{givenNames} {surname}", or "Traveler 2" when both are empty. */
+/**
+ * "{givenNames} {surname}", or "Traveler 2" when both are empty. `position` is the service layer's 0-based
+ * application position; the label counts from 1.
+ */
 export function travelerName(answers: { givenNames?: unknown; surname?: unknown } | null | undefined, position: number): string {
   const name = [answers?.givenNames, answers?.surname].filter((v): v is string => typeof v === 'string' && v.trim() !== '').join(' ');
-  return name || t('travelers.unnamed', { n: position });
+  return name || t('travelers.unnamed', { n: position + 1 });
 }
 
 /** Text of a config value ({ en, he }) in the current locale. */

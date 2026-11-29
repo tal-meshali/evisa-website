@@ -75,7 +75,8 @@ async function main() {
     const fixtureFile = join(tmp, 'countries.json');
     await writeFile(fixtureFile, JSON.stringify(fixture));
 
-    // 3. The site, in development mode (the stub gateway and the file mailer run only there).
+    // 3. The site, in development mode (the stub gateway and the file mailer run only there). Webpack, not
+    //    Turbopack: Turbopack watches the whole monorepo, and the sibling app's build output reloads our pages.
     const serverEnv: NodeJS.ProcessEnv = {
       ...process.env,
       NODE_ENV: 'development',
@@ -93,7 +94,7 @@ async function main() {
       RATE_LIMIT_IP: '200',
       RATE_LIMIT_EMAIL: '50',
     };
-    server = spawn(join(siteDir, 'node_modules/.bin/next'), ['dev', '-p', String(PORT)], { cwd: siteDir, env: serverEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    server = spawn(join(siteDir, 'node_modules/.bin/next'), ['dev', '--webpack', '-p', String(PORT)], { cwd: siteDir, env: serverEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     server.stdout?.on('data', (d: Buffer) => process.env.E2E_SERVER_LOG && process.stdout.write(d));
     server.stderr?.on('data', (d: Buffer) => process.stderr.write(d));
     await waitFor(`${BASE}/robots.txt`, 120_000);

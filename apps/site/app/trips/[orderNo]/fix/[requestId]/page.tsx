@@ -9,6 +9,7 @@ import { DocumentTile } from '@/components/DocumentTile';
 import { ErrorSummary } from '@/components/ErrorSummary';
 import { FlushForm, FlushSubmit } from '@/components/FlushForm';
 import { FormRenderer, type RendererSection } from '@/components/FormRenderer';
+import { SaveStatus } from '@/components/SaveStatus';
 import { countryOptions } from '@/lib/countryNames';
 import { db } from '@/lib/data';
 import { isUuid, loadMyOrder } from '@/lib/order';
@@ -165,6 +166,7 @@ export default async function FixPage({ params, searchParams }: Props) {
             </GridAuto>
           ) : null}
         </Stack>
+        {requestedFields.length > 0 ? <SaveStatus signInHref={`/sign-in?next=${encodeURIComponent(base)}`} /> : null}
         <Text size="sm" muted>
           {t('fix.disagree', { supportEmail: POLICY.brand.supportEmail })}
         </Text>

@@ -34,11 +34,13 @@ export default async function HomePage() {
           {product && fees && c.availability === 'offered' ? (
             <>
               <Text size="sm" muted>
-                {t('home.card.facts', {
-                  entries: t(`product.entries.${product.entries}`),
-                  stayDays: product.stayDays,
-                  decision: plural('time.workingDays', c.timing.typicalDecisionDays),
-                })}
+                {(c.timing.illustrative ?? []).includes('typicalDecisionDays')
+                  ? t('home.card.facts.short', { entries: t(`product.entries.${product.entries}`), stayDays: product.stayDays })
+                  : t('home.card.facts', {
+                      entries: t(`product.entries.${product.entries}`),
+                      stayDays: product.stayDays,
+                      decision: plural('time.workingDays', c.timing.typicalDecisionDays),
+                    })}
               </Text>
               <Fees view={fees} size="sm" showTotal={false} compact />
             </>

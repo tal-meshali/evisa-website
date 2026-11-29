@@ -1,6 +1,0 @@
-{
-  "version": 3,
-  "sources": [],
-  "sections": [
-    {"offset": {"line": 4, "column": 0}, "map": {"version":3,"sources":["file:///home/claude/evisa-service/apps/backoffice/app/(app)/not-found.tsx"],"sourcesContent":["import Link from 'next/link';\nimport { t } from '@/messages/en';\n\nexport default function NotFound() {\n  return (\n    <div className=\"bo-stack\">\n      <h1 className=\"dv-app__title\">{t('error.notFound.title')}</h1>\n      <p className=\"bo-p\">{t('error.notFound.body')}</p>\n      <p className=\"bo-p\"><Link className=\"dv-btn dv-btn--secondary\" href=\"/applications\">{t('error.route.toQueue')}</Link></p>\n    </div>\n  );\n}\n"],"names":["NotFound","className","href"],"mappings":";;;;;AAAA;AACA;;;;AAEe,SAASA;IACtB,qBACE,ubAAC;QAAIC,WAAU;;0BACb,ubAAC;gBAAGA,WAAU;0BAAiB,IAAA,yIAAC,EAAC;;;;;;0BACjC,ubAAC;gBAAEA,WAAU;0BAAQ,IAAA,yIAAC,EAAC;;;;;;0BACvB,ubAAC;gBAAEA,WAAU;0BAAO,cAAA,ubAAC,mYAAI;oBAACA,WAAU;oBAA2BC,MAAK;8BAAiB,IAAA,yIAAC,EAAC;;;;;;;;;;;;;;;;;AAG7F"}}]
-}

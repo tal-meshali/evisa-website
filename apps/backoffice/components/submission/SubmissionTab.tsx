@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { buildAssistSheet, type AssistSheet } from '@evisa/filler';
+import { AssistSheetError, buildAssistSheet, type AssistSheet } from '@evisa/filler';
 import { Checklist, ChecklistItem, Notice, type ChecklistState } from '@evisa/ui';
 import type { OfferedCountry } from '@evisa/countries';
 import { markSubmittedAction, openDocumentAction, saveReferenceAction, savePaymentAction, tickStepAction } from '@/app/(app)/orders/actions';
@@ -137,14 +137,31 @@ export async function SubmissionTab(p: SubmissionProps) {
 
   const govDeclarations = config.declarations.filter((x) => x.source === 'government');
   const consentOf = (key: string, version: number) => f.consents.find((c) => c.key === key && c.version === version);
-  const mailbox = ENV.agencyMailbox;
+
+  // The sheet is built once (it holds passport data; the read above was logged). Its mailbox decides the
+  // mailbox steps: a missing address, or one that is a traveler's own email, blocks them.
+  const wantSheet = !submitted || p.showSheet;
+  let sheet: AssistSheet | null = null;
+  let sheetError: string | null = null;
+  try {
+    sheet = buildAssistSheet(config, toFilingData({
+      unit, orderNo: order.orderNo, tripAnswers: f.tripAnswers, travelers: f.travelers, config, agencyMailbox: ENV.agencyMailbox,
+      split: { position: summary.position, count: order.filings.length },
+    }));
+  } catch (e) {
+    sheetError = e instanceof AssistSheetError ? e.code : 'unknown';
+  }
+  const mailbox = sheet ? sheet.mailbox.address : null;
+  const mailboxBlocked = config.portal.needsMailbox && (!sheet || !mailbox || sheet.mailbox.missing || !!sheet.mailbox.problem);
+  const filingLine = sheet && sheet.filing.count > 1 && unit !== 'person' ? t('sub.filing.of', { k: sheet.filing.position + 1, n: sheet.filing.count }) : null;
+  const applicantRef = sheet?.filing.applicantRef ?? null;
 
   f.steps.forEach((step, i) => {
     const text = STEP_TEXT[step.kind] ?? STEP_TEXT.navigate!;
     let state: ChecklistState = step.done ? 'done' : step.current && !submitted ? 'current' : 'upcoming';
     let blockedText: string | null = null;
     if (!step.done && step.kind === 'declaration' && govDeclarations.some((x) => !consentOf(x.key, x.version))) { state = step.current ? 'blocked' : state; blockedText = t('step.declaration.missing'); }
-    if (!step.done && step.kind === 'emailLink' && config.portal.needsMailbox && !mailbox) { state = step.current ? 'blocked' : state; blockedText = t('step.mailbox.missing'); }
+    if (!step.done && (step.kind === 'emailLink' || step.kind === 'otp') && mailboxBlocked) { state = step.current ? 'blocked' : state; blockedText = t('step.mailbox.missing'); }
     const meta = step.done ? t('sub.doneMeta', { name: step.doneByName ?? t('activity.someone'), instant: formatInstant(step.doneAt!, { year: false }) }) : undefined;
     const canUndo = !submitted && step.done && lastDone?.stepKey === step.stepKey && step.doneByStaffId === p.s.actor.id && step.kind !== 'payment';
 
@@ -261,6 +278,9 @@ export async function SubmissionTab(p: SubmissionProps) {
     <section className="bo-card bo-submission__card" aria-labelledby="sub-title" data-testid="submission-card">
       <h2 className="bo-h2" id="sub-title" tabIndex={-1}>{t('sub.title', { country: config.content.name.en })}</h2>
       <p className="bo-p bo-muted">{subtitle}</p>
+      {filingLine ? <p className="bo-p" data-testid="filing-of">{filingLine}</p> : null}
+      {applicantRef && unit === 'family' ? <p className="bo-p bo-small">{t('sub.applicant', { name: nameOf(applicantRef) })}</p> : null}
+      {sheet?.mailbox.problem ? <Notice tone="danger">{t('step.mailbox.travelerEmail')}</Notice> : null}
       <p className="bo-row">
         <a className="dv-btn dv-btn--secondary dv-btn--sm" href={portalUrlOf(config)} target="_blank" rel="noopener noreferrer" data-testid="portal-link">{t('sub.portal')}</a>
         <span className="bo-small bo-muted">{t('sub.formVersion', { n: order.configVersion })}</span>
@@ -305,17 +325,13 @@ export async function SubmissionTab(p: SubmissionProps) {
         <Link className="dv-btn dv-btn--secondary dv-btn--sm" href={p.selfHref({ sheet: '1' })}>{t('assist.show')}</Link>
       </section>
     );
-  } else {
-    let sheet: AssistSheet | null = null;
-    try {
-      sheet = buildAssistSheet(config, toFilingData({ unit, orderNo: order.orderNo, tripAnswers: f.tripAnswers, travelers: f.travelers, config, agencyMailbox: mailbox }));
-    } catch {
-      sheet = null;
-    }
+  } else if (wantSheet) {
     const reports = await openFormReports(p.s.actor, order.countryCode).catch(() => []);
     assist = sheet ? <AssistPanel {...assistProps(sheet, f, config, order.orderNo, p, reports.filter((x) => !x.resolvedAt).map((x) => `${x.reportedByName ?? ''} · ${formatDate(x.createdAt, { year: false })}: ${x.portalPage ?? t('report.page.whole')}`))} />
       : (
-        <Notice tone="danger" icon="alert" role="alert" action={<Link className="dv-btn dv-btn--secondary dv-btn--sm" href={p.selfHref({})}>{t('common.tryAgain')}</Link>}>{t('assist.error')}</Notice>
+        <Notice tone="danger" icon="alert" role="alert" action={<Link className="dv-btn dv-btn--secondary dv-btn--sm" href={p.selfHref({})}>{t('common.tryAgain')}</Link>}>
+          {sheetError === 'travelerEmailMapped' ? t('assist.error.travelerEmail') : sheetError === 'tooManyTravelers' ? t('assist.error.tooMany') : t('assist.error')}
+        </Notice>
       );
   }
 

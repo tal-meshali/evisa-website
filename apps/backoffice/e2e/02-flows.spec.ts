@@ -9,6 +9,8 @@ const FAKE_PDF = Buffer.from('%PDF-1.4\n% FAKE government decision for an end-to
 async function travelerLinks(page: Page, orderNo: string): Promise<string[]> {
   await page.goto(`/orders/${orderNo}`);
   await page.waitForURL(new RegExp(`/orders/${orderNo}/[0-9a-f-]{36}`));
+  await expect(page.locator('#page-title')).toBeVisible();
+  await page.waitForLoadState('networkidle');
   const links = page.locator('.bo-person');
   const n = await links.count();
   if (n === 0) return [new URL(page.url()).pathname];
@@ -20,7 +22,20 @@ async function travelerLinks(page: Page, orderNo: string): Promise<string[]> {
 /** Details tab → (run checks if needed) → Mark ready → confirm. */
 async function markReady(page: Page, path: string) {
   await page.goto(path);
-  if (!(await page.getByTestId('open-mark-ready').isVisible())) return;
+  await expect(page.locator('.bo-detail__aside')).toBeVisible();
+  // Failed checks on fake data: an agent overrides each one with a reason (DESIGN.md 5.3).
+  for (let guard = 0; guard < 10 && (await page.getByTestId('open-override').count()); guard++) {
+    await page.getByTestId('open-override').first().click();
+    await page.locator('textarea[name="reason"]').fill('Checked against the passport page by hand (end-to-end test).');
+    await page.getByTestId('confirm-override').click();
+    await expect(page.getByTestId('done-notice')).toBeVisible();
+    await page.goto(path);
+    await expect(page.locator('.bo-detail__aside')).toBeVisible();
+  }
+  if (!(await page.getByTestId('open-mark-ready').isVisible())) {
+    if (/ready to submit/i.test(await page.locator('.dv-app__header').innerText())) return;
+    throw new Error(`Mark ready not offered: ${await page.locator('.bo-detail__aside').innerText()}`);
+  }
   await page.getByTestId('open-mark-ready').click();
   await page.getByTestId('confirm-ready').click();
   const done = page.getByTestId('done-notice');
@@ -47,7 +62,7 @@ async function tickAll(page: Page) {
       const key = (await tick.getAttribute('data-testid'))!.slice(5);
       await tick.check();
       await page.getByTestId(`save-${key}`).click();
-      await expect(page.getByTestId('done-notice')).toBeVisible();
+      await expect(page.getByTestId(`tick-${key}`)).toHaveCount(0);
       continue;
     }
     if (await pay.isVisible().catch(() => false)) {
@@ -55,7 +70,7 @@ async function tickAll(page: Page) {
       if (await amount.count()) { if (!(await amount.inputValue())) await amount.fill('50.00'); }
       await page.getByTestId('fee-statement').check();
       await page.getByTestId('save-payment').click();
-      await expect(page.getByTestId('done-notice')).toBeVisible();
+      await expect(page.getByTestId('payment-form')).toHaveCount(0);
       continue;
     }
     return;
@@ -96,7 +111,10 @@ async function recordDecision(page: Page, path: string, outcome: 'approved' | 'r
   await expect(page.getByTestId('decision-checked')).toBeDisabled();
   await page.getByTestId('open-stored-file').click();
   await expect(page.getByTestId('viewer')).toBeVisible();
+  await expect(page.getByTestId('viewer-frame').or(page.getByTestId('viewer').getByRole('alert'))).toBeVisible();
+  await expect(page.getByTestId('viewer').getByRole('alert')).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('viewer')).toHaveCount(0);
   await page.getByTestId('decision-checked').check();
   await page.getByTestId('record-decision').click();
   await expect(page.getByTestId('done-notice')).toBeVisible();

@@ -140,6 +140,8 @@ export function toFilingData(input: {
   travelers: readonly FilingTravelerLike[];
   config: Pick<OfferedCountry, 'documents'>;
   agencyMailbox: string;
+  /** This filing's place when the order was split into several filings (one per person, or group overflow). */
+  split?: { position: number; count: number };
 }): FilingData {
   const sent = input.config.documents.filter((d) => d.sentToGovernment).map((d) => d.kind);
   const documents: Array<FilingData['documents'][number]> = [];
@@ -160,6 +162,7 @@ export function toFilingData(input: {
     })),
     documents,
     agencyMailbox: input.agencyMailbox || null,
+    ...(input.split && input.split.count > 1 ? { split: input.split } : {}),
   };
 }
 
