@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { AssistSheetError, buildAssistSheet, type AssistSheet } from '@evisa/filler';
 import { Checklist, ChecklistItem, Notice, type ChecklistState } from '@evisa/ui';
 import type { OfferedCountry } from '@evisa/countries';
@@ -327,7 +328,8 @@ export async function SubmissionTab(p: SubmissionProps) {
     );
   } else if (wantSheet) {
     const reports = await openFormReports(p.s.actor, order.countryCode).catch(() => []);
-    assist = sheet ? <AssistPanel {...assistProps(sheet, f, config, order.orderNo, p, reports.filter((x) => !x.resolvedAt).map((x) => `${x.reportedByName ?? ''} · ${formatDate(x.createdAt, { year: false })}: ${x.portalPage ?? t('report.page.whole')}`))} />
+    const shortcuts = (await cookies()).get('bo_shortcuts')?.value !== 'off';
+    assist = sheet ? <AssistPanel {...assistProps(sheet, f, config, order.orderNo, p, reports.filter((x) => !x.resolvedAt).map((x) => `${x.reportedByName ?? ''} · ${formatDate(x.createdAt, { year: false })}: ${x.portalPage ?? t('report.page.whole')}`), shortcuts)} />
       : (
         <Notice tone="danger" icon="alert" role="alert" action={<Link className="dv-btn dv-btn--secondary dv-btn--sm" href={p.selfHref({})}>{t('common.tryAgain')}</Link>}>
           {sheetError === 'travelerEmailMapped' ? t('assist.error.travelerEmail') : sheetError === 'tooManyTravelers' ? t('assist.error.tooMany') : t('assist.error')}
@@ -345,7 +347,7 @@ export async function SubmissionTab(p: SubmissionProps) {
   );
 }
 
-function assistProps(sheet: AssistSheet, f: FilingView, config: OfferedCountry, orderNo: string, p: SubmissionProps, reports: string[]) {
+function assistProps(sheet: AssistSheet, f: FilingView, config: OfferedCountry, orderNo: string, p: SubmissionProps, reports: string[], shortcuts: boolean) {
   const flat = assistRows(sheet);
   const pages: AssistPageView[] = sheet.pages.map((page, pi) => ({
     id: `portal-page-${pi + 1}`,
@@ -388,6 +390,7 @@ function assistProps(sheet: AssistSheet, f: FilingView, config: OfferedCountry, 
     verified: sheet.fieldsVerified && sheet.verifiedAt ? { ok: true, text: t('assist.verified', { date: sheet.verifiedAt }) } : { ok: false, text: t('assist.unverified') },
     portalUrl: portalUrlOf(config),
     popoutHref: p.popout ? null : `/filings/${f.filingId}/assist`,
+    shortcuts,
     reportHref: p.selfHref({ dialog: 'report-form' }),
     reports,
     pages,

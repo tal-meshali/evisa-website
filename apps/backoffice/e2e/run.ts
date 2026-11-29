@@ -75,7 +75,9 @@ async function main() {
     const fixtureFile = join(tmp, 'staff.json');
     await writeFile(fixtureFile, JSON.stringify({ invites }));
 
-    // 3. The back office, in development mode, in its own build folder.
+    // 3. The back office, in development mode, in its own build folder, compiled from scratch each run
+    //    (a persisted Turbopack cache from an earlier run can serve stale server-action ids).
+    await rm(join(appDir, '.next-e2e'), { recursive: true, force: true });
     server = spawn(join(appDir, 'node_modules/.bin/next'), ['dev', '-p', String(PORT)], { cwd: appDir, env: { ...appEnv, NEXT_DIST_DIR: '.next-e2e' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     server.stdout?.on('data', (d: Buffer) => process.env.E2E_SERVER_LOG && process.stdout.write(d));
     server.stderr?.on('data', (d: Buffer) => process.stderr.write(d));

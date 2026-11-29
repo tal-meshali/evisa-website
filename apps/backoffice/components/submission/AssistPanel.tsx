@@ -33,6 +33,8 @@ export interface AssistPanelProps {
   verified: { ok: boolean; text: string };
   portalUrl: string;
   popoutHref: string | null;
+  /** Single-letter keys (j, k, n, p), from the account preference. Arrow keys always work. */
+  shortcuts: boolean;
   reportHref: string;
   reports: string[];
   pages: AssistPageView[];
@@ -84,9 +86,10 @@ export function AssistPanel(p: AssistPanelProps) {
     const id = target.dataset.copy;
     if (!id || e.altKey || e.ctrlKey || e.metaKey) return;
     const i = copyable.findIndex((r) => r.id === id);
-    if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); focusRow(copyable[i + 1]?.id); }
-    if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); focusRow(copyable[i - 1]?.id); }
-    if (e.key === 'n' || e.key === 'p') {
+    const letters = p.shortcuts;
+    if ((letters && e.key === 'j') || e.key === 'ArrowDown') { e.preventDefault(); focusRow(copyable[i + 1]?.id); }
+    if ((letters && e.key === 'k') || e.key === 'ArrowUp') { e.preventDefault(); focusRow(copyable[i - 1]?.id); }
+    if (letters && (e.key === 'n' || e.key === 'p')) {
       const page = p.pages.findIndex((pg) => pg.sections.some((s) => s.rows.some((r) => r.id === id)));
       const to = p.pages[page + (e.key === 'n' ? 1 : -1)];
       const first = to?.sections.flatMap((s) => s.rows).find((r) => r.state === 'value');

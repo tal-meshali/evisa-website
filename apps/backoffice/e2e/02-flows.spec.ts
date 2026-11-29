@@ -141,6 +141,14 @@ test('Sri Lanka group order: Draft → Ready → Submitted → decisions', async
   await page.goto(`${people[0]}?tab=submission`);
   await expect(page.getByTestId('assist-panel')).toBeVisible();
   await axe(page, 'submission tab with assist panel');
+  // The pop-out window shows the same filing without the navigation.
+  const filingId = await page.locator('input[name="filingId"]').first().inputValue();
+  await page.goto(`/filings/${filingId}/assist`);
+  await expect(page.getByTestId('assist-panel')).toBeVisible();
+  await expect(page.getByTestId('submission-card')).toBeVisible();
+  await expect(page.locator('nav[aria-label="Back office"]')).toHaveCount(0);
+  await axe(page, 'assist pop-out');
+  await page.goto(`${people[0]}?tab=submission`);
   await submitFiling(page, 'LK-ETA-E2E-0001');
 
   await recordDecision(page, people[0]!, 'approved', 'LK-ETA-E2E-0001');
@@ -176,8 +184,11 @@ test('a passport-number search never reaches the address bar', async ({ page }) 
 
 test('an agent cannot use admin actions', async ({ page }) => {
   await signIn(page, 'agent@staff.test');
-  const r = await page.goto('/orders/DV-20002/refunds/new');
-  expect(r?.status()).toBe(403);
+  // The 403 page (the status code itself is lost once the shell's loading state has started streaming).
+  await page.goto('/orders/DV-20002/refunds/new');
+  await expect(page.getByTestId('forbidden')).toBeVisible();
+  await expect(page.getByTestId('refund-form')).toHaveCount(0);
+  await axe(page, 'forbidden page');
   await page.goto('/countries');
   await expect(page.getByTestId('countries-table')).toBeVisible();
   await expect(page.locator('[data-testid^="switch-"]')).toHaveCount(0);
@@ -195,13 +206,22 @@ test('admin: countries, Live refused for an unverified config, refund recorded, 
   await axe(page, 'country detail');
 
   // Every config here is unverified (BO_COUNTRIES_AS_IS=1), so Draft → Live is refused by the service.
+  // VN (its orders are all decided by now): Live → Draft is allowed, Draft → Live is then refused.
   await page.goto('/countries');
-  const toLive = page.locator('[data-testid^="switch-"]', { hasText: /live/i }).first();
-  if (await toLive.count()) {
-    await toLive.click();
+  if (/draft/i.test(await page.getByTestId('switch-VN').innerText())) {
+    await page.getByTestId('switch-VN').click();
+    await expect(page.getByTestId('switch-dialog')).toBeVisible();
+    await expect(page).toHaveTitle(/Countries/);
+    await axe(page, 'switch confirmation');
     await page.getByTestId('confirm-switch').click();
-    await expect(page.getByTestId('form-error')).toContainText(/cannot go live|authenticator/i);
+    await expect(page.getByTestId('done-notice')).toBeVisible();
   }
+  await expect(page.getByTestId('state-VN')).toHaveText(/draft/i);
+  await page.getByTestId('switch-VN').click();
+  await page.getByTestId('confirm-switch').click();
+  await expect(page.getByTestId('form-error')).toContainText(/cannot go live/i);
+  await page.goto('/countries');
+  await expect(page.getByTestId('state-VN')).toHaveText(/draft/i);
 
   await page.goto('/orders/DV-20002/refunds/new');
   await axe(page, 'refund form');

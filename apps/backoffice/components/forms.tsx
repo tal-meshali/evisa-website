@@ -74,7 +74,10 @@ export function ActionForm({ action, children, onDone, reloadLabel = 'Reload', s
           {state.stepUp ? stepUp ?? <StepUpForm /> : null}
         </div>
       ) : null}
-      <form ref={formRef} action={run} noValidate {...rest}>
+      {/* React resets a form after its action. Successful actions here navigate away; after a refusal the
+          person's input must stay, and a reset controlled <select> or checkbox would show one value while
+          React state holds another (and the next press would send the shown one). */}
+      <form ref={formRef} action={run} noValidate onReset={(e) => e.preventDefault()} {...rest}>
         {children}
       </form>
     </Ctx.Provider>
