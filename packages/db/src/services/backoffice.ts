@@ -3,7 +3,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
-  isIsoDate, isOrderNumber, pausePromise, POLICY, resumePromise, zonedDate,
+  findSensitiveInText, isIsoDate, isOrderNumber, pausePromise, POLICY, resumePromise, zonedDate,
   type Actor, type Answers, type ApplicationStatus, type DecisionOutcome, APPLICATION_STATUSES,
 } from '@evisa/core';
 import { blindIndex, normalizePassportNumber } from '@evisa/core/server';
@@ -14,10 +14,10 @@ import {
   orderLines, orders, priceSnapshots, staff, type AccessPurpose, type InfoRequestItem,
 } from '../schema';
 import { runChecksIn, toResultView, type CheckRunView } from './checks';
-import { storeDocument, toDocumentView, type DocumentView } from './documents';
+import { isPdfOrImage, sniffMime, storeDocument, toDocumentView, verifiedBytes, type DocumentView } from './documents';
 import {
-  configFor, dataKey, enqueue, inTx, knownSensitive, latestRun, loadApplication, loadOrder, logAccess, logActivity, needUuid, orderApplications, purgeAfter,
-  readAnswers, readTripAnswers, refuseSensitiveText, requireOwner, requireStaff, tripEnd, type ApplicationRow, type Ctx, type OrderRow,
+  configFor, configOrNone, dataKey, enqueue, inTx, knownSensitive, latestRun, loadApplication, loadOrder, logAccess, logActivity, needUuid, NOTHING_KNOWN, orderApplications,
+  readAnswers, readTripAnswers, referenceIndex, refreshPurgeAfter, refuseSensitiveText, requireOwner, requireStaff, type ApplicationRow, type Ctx, type OrderRow,
 } from './internal';
 import { applyTransition } from './transition';
 
@@ -86,9 +86,11 @@ export interface QueueResult {
 export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promise<QueueResult> {
   return inTx(db, async (ctx) => {
     const me = await requireStaff(ctx, actor);
-    const pageSize = Math.min(Math.max(input.pageSize ?? 50, 1), 200);
-    const page = Math.max(input.page ?? 1, 1);
-    const term = (input.term ?? '').trim();
+    const whole = (v: unknown, fallback: number, field: string): number => (v == null ? fallback : Number.isInteger(v) && (v as number) >= 1 ? (v as number) : refuse('invalid_input', { field }));
+    const pageSize = Math.min(whole(input.pageSize, 50, 'pageSize'), 200);
+    const page = Math.min(whole(input.page, 1, 'page'), 100_000);
+    if (input.term != null && (typeof input.term !== 'string' || input.term.length > 100 || /[\u0000-\u001f\u007f]/.test(input.term))) refuse('invalid_input', { field: 'term' });
+    const term = (input.term ?? '').normalize('NFKC').trim();
     const tz = POLICY.workWeek.timeZone;
     const todayStr = zonedDate(ctx.now, tz);
 
@@ -107,16 +109,19 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
     let passportSearched = false;
     if (term) {
       const hasDigit = /\d/.test(term);
-      const digitsOnly = /^\d{5,}$/.test(term);
+      const normalized = normalizePassportNumber(term);
+      // A term that could be a passport number is never sent to the database as text (it would sit in the
+      // server's statement log): it is looked up by keyed hash only, against passports and references.
+      const passportShaped = hasDigit && !/^DV-/i.test(term) && (/^\d{7,9}$/.test(normalized) || (/^[A-Z0-9]{6,9}$/.test(normalized) && /[A-Z]/.test(normalized)));
+      const digitsOnly = /^\d{5,6}$/.test(term);
       const like = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
       const orderMatch = isOrderNumber(term.toUpperCase()) || /^DV-\d+$/i.test(term) ? sql`o.public_no ILIKE ${like(term) + '%'}` : digitsOnly ? sql`o.public_no LIKE ${'DV-' + term + '%'}` : sql`false`;
       const words = !hasDigit ? term.split(/\s+/).filter((w) => w.length > 0) : [];
       const nameMatch = words.length && term.length >= 2
         ? sql.join(words.map((w) => sql`(coalesce(a.surname, '') || ' ' || coalesce(a.given_names, '')) ILIKE ${'%' + like(w) + '%'}`), sql` AND `)
         : sql`false`;
-      const refMatch = hasDigit ? sql`(a.gov_reference ILIKE ${like(term) + '%'} OR f.gov_reference ILIKE ${like(term) + '%'})` : sql`false`;
-      const normalized = normalizePassportNumber(term);
-      const passportShaped = hasDigit && !/^DV-/i.test(term) && /^[A-Z0-9]{6,9}$/.test(normalized);
+      const refMatch = passportShaped ? sql`f.gov_reference_hmac = ${referenceIndex(ctx, term)}`
+        : hasDigit ? sql`(a.gov_reference ILIKE ${like(term) + '%'} OR f.gov_reference ILIKE ${like(term) + '%'})` : sql`false`;
       const passportMatch = passportShaped ? sql`a.passport_hmac = ${blindIndex(ctx.deps.passportHmacKey, normalized)}` : sql`false`;
       passportSearched = passportShaped;
       matchedBy = sql`CASE WHEN ${orderMatch} THEN 'order' WHEN ${nameMatch} THEN 'name' WHEN ${refMatch} THEN 'reference' WHEN ${passportMatch} THEN 'passport' END`;
@@ -152,7 +157,12 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
              count(DISTINCT o.id) FILTER (WHERE o.assigned_to IS NULL AND ${open})::int AS unassigned
       ${base} WHERE ${where}${statusFilter}`)).rows as Array<Record<string, number>>;
 
-    if (passportSearched) await logAccess(ctx, actor, 'passport_search', {});
+    if (passportSearched) {
+      // Who searched, when, and whose record came up (never the number). No match is logged too.
+      const found = (await ctx.tx.execute(sql`SELECT a.id, a.order_id FROM applications a WHERE a.passport_hmac = ${blindIndex(ctx.deps.passportHmacKey, normalizePassportNumber(term))} LIMIT 20`)).rows as Array<{ id: string; order_id: string }>;
+      if (found.length === 0) await logAccess(ctx, actor, 'passport_search', {});
+      for (const f of found) await logAccess(ctx, actor, 'passport_search', { orderId: f.order_id, applicationId: f.id });
+    }
 
     const counts = Object.fromEntries(APPLICATION_STATUSES.map((s) => [s, 0])) as Record<ApplicationStatus, number>;
     for (const r of countRows.rows as Array<{ status: ApplicationStatus; n: number }>) counts[r.status] = r.n;
@@ -183,7 +193,8 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
 export function assignOrder(db: Db, actor: Actor, input: { orderId: string; toStaffId?: string | null; onlyIfUnassigned?: boolean }): Promise<{ assignedTo: string | null; assignedToName: string | null }> {
   return inTx(db, async (ctx) => {
     const me = await requireStaff(ctx, actor);
-    const to = input.toStaffId === undefined ? me.id : input.toStaffId;
+    needUuid(input.orderId, 'orderId');
+    const to = input.toStaffId == null ? (input.toStaffId === null ? null : me.id) : needUuid(input.toStaffId, 'toStaffId');
     const onlyIfUnassigned = input.onlyIfUnassigned ?? me.role !== 'admin';
     if (me.role !== 'admin' && (to !== me.id || !onlyIfUnassigned)) refuse('admin_required');
     let toName: string | null = null;
@@ -237,7 +248,7 @@ async function overview(ctx: Ctx, order: OrderRow): Promise<OrderOverview> {
   const apps = await orderApplications(ctx, order.id);
   const fs = await ctx.tx.select().from(filings).where(eq(filings.orderId, order.id)).orderBy(filings.position);
   const [agent] = order.assignedTo ? await ctx.tx.select().from(staff).where(eq(staff.id, order.assignedTo)) : [];
-  const config = ctx.deps.countries(order.countryCode);
+  const config = configOrNone(ctx, order);
   return {
     orderId: order.id, orderNo: order.publicNo, countryCode: order.countryCode, productCode: order.productCode, configVersion: order.configVersion,
     filingUnit: config?.availability === 'offered' ? config.portal.filingUnit : null,
@@ -338,12 +349,18 @@ export interface FilingView {
   /** Consent records of the order (key, version, when), to compare with the config's government declarations. */
   consents: Array<{ key: string; version: number; acceptedAt: Date; locale: string }>;
   /** What "mark as submitted" still needs, as refusal codes with the step or traveler concerned. Empty = can submit. */
-  missing: Array<{ code: 'not_ready' | 'step_not_ticked' | 'step_not_by_person' | 'gov_fee_not_recorded' | 'reference_missing'; stepKey?: string; applicationId?: string }>;
+  missing: Array<{ code: 'not_ready' | 'checks_stale' | 'step_not_ticked' | 'step_not_by_person' | 'gov_fee_not_recorded' | 'reference_missing'; stepKey?: string; applicationId?: string }>;
 }
 
 async function submissionGaps(ctx: Ctx, filingId: string, apps: ApplicationRow[], filing: typeof filings.$inferSelect): Promise<FilingView['missing']> {
   const missing: FilingView['missing'] = [];
-  for (const a of apps) if (a.status !== 'ready_to_submit') missing.push({ code: 'not_ready', applicationId: a.id });
+  for (const a of apps) {
+    if (a.status !== 'ready_to_submit') { missing.push({ code: 'not_ready', applicationId: a.id }); continue; }
+    // Every traveler of the filing must have been checked against the answers stored now.
+    const [o] = await ctx.tx.select({ v: orders.tripAnswersVersion }).from(orders).where(eq(orders.id, a.orderId));
+    const run = await latestRun(ctx, a.id);
+    if (!run || run.run.answersVersion !== a.answersVersion || run.run.tripAnswersVersion !== o?.v) missing.push({ code: 'checks_stale', applicationId: a.id });
+  }
   const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filingId)).orderBy(asc(filingSteps.position));
   for (const s of steps) {
     if (!s.doneAt) missing.push({ code: 'step_not_ticked', stepKey: s.stepKey });
@@ -358,7 +375,7 @@ async function submissionGaps(ctx: Ctx, filingId: string, apps: ApplicationRow[]
 }
 
 async function loadFiling(ctx: Ctx, filingId: string) {
-  const [peek] = await ctx.tx.select().from(filings).where(eq(filings.id, filingId));
+  const [peek] = await ctx.tx.select().from(filings).where(eq(filings.id, needUuid(filingId, 'filingId')));
   if (!peek) return refuse('not_found', { what: 'filing' });
   const order = await loadOrder(ctx, { orderId: peek.orderId });
   const [filing] = await ctx.tx.select().from(filings).where(eq(filings.id, filingId)).for('update');
@@ -432,7 +449,10 @@ export function listActivity(db: Db, actor: Actor, input: { orderId: string; app
   return inTx(db, async (ctx) => {
     await requireStaff(ctx, actor);
     const order = await loadOrder(ctx, { orderId: input.orderId }, false);
-    const limit = Math.min(Math.max(input.limit ?? 100, 1), 500);
+    if (input.limit != null && (!Number.isInteger(input.limit) || input.limit < 1)) refuse('invalid_input', { field: 'limit' });
+    if (input.applicationId != null) needUuid(input.applicationId, 'applicationId');
+    if (input.before != null && (!(input.before instanceof Date) || Number.isNaN(input.before.getTime()))) refuse('invalid_input', { field: 'before' });
+    const limit = Math.min(input.limit ?? 100, 500);
     const filter = input.filter ?? 'all';
     const names = new Map((await ctx.tx.select({ id: staff.id, n: staff.displayName }).from(staff)).map((s) => [s.id, s.n]));
     const out: ActivityEntry[] = [];
@@ -471,7 +491,7 @@ export interface InfoRequestPreview {
 }
 
 async function buildInfoRequest(ctx: Ctx, order: OrderRow, input: InfoRequestInput): Promise<InfoRequestPreview> {
-  const config = configFor(ctx, order.countryCode);
+  const config = configFor(ctx, order);
   const message = (input.message ?? '').trim();
   if (message.length > 2000) refuse('invalid_input', { field: 'message' });
   if (!Array.isArray(input.items) || input.items.length === 0) refuse('invalid_input', { field: 'items' });
@@ -582,10 +602,15 @@ export function markReady(db: Db, actor: Actor, input: { applicationId: string }
 
 /** A government reference that is really a traveler's passport number (a paste mistake) would leak into search, logs and emails. */
 async function refuseReferenceIsPassport(ctx: Ctx, order: OrderRow, reference: string): Promise<void> {
-  const ref = normalizePassportNumber(reference);
+  if (/[\u0000-\u001f\u007f]/.test(reference)) refuse('invalid_input', { field: 'reference' });
   const known = await knownSensitive(ctx, order);
-  if (known.passportNumbers.some((p) => normalizePassportNumber(p) === ref)) refuse('reference_is_passport_number');
+  // Equal to a passport number, or holding one (or a date of birth) inside it.
+  if (findSensitiveInText(reference, known, { shapes: false, referenceYear: ctx.now.getUTCFullYear() }).length) refuse('reference_is_passport_number');
 }
+
+/** One at a time per country and reference, so two filings cannot both pass the duplicate check (review N6). */
+const lockReference = (ctx: Ctx, countryCode: string, reference: string) =>
+  ctx.tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`govref:${countryCode}:${referenceIndex(ctx, reference)}`}, 0))`);
 
 async function tickStep(ctx: Ctx, actor: Actor, filingId: string, stepKey: string, staffId: string | null): Promise<void> {
   const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filingId)).orderBy(asc(filingSteps.position)).for('update');
@@ -651,10 +676,11 @@ export function setGovernmentReference(db: Db, actor: Actor, input: { filingId: 
     if (!reference) refuse('reference_missing');
     if (reference.length > 100) refuse('invalid_input', { field: 'reference' });
     await refuseReferenceIsPassport(ctx, order, reference);
+    await lockReference(ctx, order.countryCode, reference);
     const [dup] = await ctx.tx.select({ orderNo: orders.publicNo }).from(filings).innerJoin(orders, eq(orders.id, filings.orderId))
-      .where(and(eq(filings.govReference, reference), eq(orders.countryCode, order.countryCode), ne(filings.id, filing.id))).limit(1);
+      .where(and(eq(filings.govReferenceHmac, referenceIndex(ctx, reference)), eq(orders.countryCode, order.countryCode), ne(filings.id, filing.id))).limit(1);
     if (dup) refuse('reference_duplicate', { orderNo: dup.orderNo });
-    await ctx.tx.update(filings).set({ govReference: reference, govReferenceSetBy: me.id, govReferenceSetAt: ctx.now }).where(eq(filings.id, filing.id));
+    await ctx.tx.update(filings).set({ govReference: reference, govReferenceHmac: referenceIndex(ctx, reference), govReferenceSetBy: me.id, govReferenceSetAt: ctx.now }).where(eq(filings.id, filing.id));
     // The reference itself is not personal data, but it is kept out of the log all the same.
     await logActivity(ctx, actor, { action: 'filing.reference_set', orderId: order.id, filingId: filing.id, fields: ['govReference'], meta: { changed: filing.govReference !== null } });
     return { reference };
@@ -681,10 +707,14 @@ export function recordGovFeePayment(db: Db, actor: Actor, input: {
     const cardLabel = (input.cardLabel ?? '').trim();
     if (!cardLabel || /\d{7,}/.test(cardLabel.replace(/[\s-]/g, ''))) refuse('invalid_input', { field: 'cardLabel' });
     const paidAt = input.paidAt ?? ctx.now;
-    if (!(paidAt instanceof Date) || Number.isNaN(paidAt.getTime())) refuse('invalid_input', { field: 'paidAt' });
-    refuseSensitiveText(ctx, input.note, await knownSensitive(ctx, order), 'note');
+    if (!(paidAt instanceof Date) || Number.isNaN(paidAt.getTime()) || paidAt.getTime() > ctx.now.getTime() + 5 * 60_000) refuse('invalid_input', { field: 'paidAt' });
+    if (cardLabel.length > 80 || (input.portalRef ?? '').length > 200 || (input.note ?? '').length > 1000) refuse('invalid_input', { field: 'note' });
+    const known = await knownSensitive(ctx, order);
+    refuseSensitiveText(ctx, input.note, known, 'note');
+    refuseSensitiveText(ctx, cardLabel, known, 'cardLabel', { shapes: false });
+    refuseSensitiveText(ctx, input.portalRef, known, 'portalRef', { shapes: false });
     if (input.receiptDocumentId) {
-      const [doc] = await ctx.tx.select().from(documents).where(and(eq(documents.id, input.receiptDocumentId), eq(documents.orderId, order.id)));
+      const [doc] = await ctx.tx.select().from(documents).where(and(eq(documents.id, needUuid(input.receiptDocumentId, 'receiptDocumentId')), eq(documents.orderId, order.id)));
       if (!doc) refuse('not_found', { what: 'document' });
     }
     const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filing.id)).orderBy(asc(filingSteps.position));
@@ -722,6 +752,7 @@ export function markSubmitted(db: Db, actor: Actor, input: { filingId: string })
       const [s] = gap.stepKey ? await ctx.tx.select().from(filingSteps).where(and(eq(filingSteps.filingId, filing.id), eq(filingSteps.stepKey, gap.stepKey))) : [];
       refuse(gap.code, { ...(gap.stepKey ? { stepKey: gap.stepKey, label: s?.label } : {}), ...(gap.applicationId ? { applicationId: gap.applicationId } : {}) });
     }
+    await lockReference(ctx, order.countryCode, filing.govReference!);
     const [dup] = await ctx.tx.select({ orderNo: orders.publicNo }).from(filings).innerJoin(orders, eq(orders.id, filings.orderId))
       .where(and(eq(filings.govReference, filing.govReference!), eq(orders.countryCode, order.countryCode), ne(filings.id, filing.id))).limit(1);
     if (dup) refuse('reference_duplicate', { orderNo: dup.orderNo });
@@ -767,29 +798,35 @@ export function recordDecision(db: Db, actor: Actor, input: RecordDecisionInput)
     const reference = (input.govReference ?? input.reference ?? '').trim();
     if (!reference) refuse('decision_incomplete', { field: 'govReference' });
     await refuseReferenceIsPassport(ctx, order, reference);
-    if (!isIsoDate(input.decisionDate) || input.decisionDate > zonedDate(new Date(ctx.now.getTime() + 86_400_000), 'UTC')) refuse('invalid_input', { field: 'decisionDate' });
+    if (reference.length > 100) refuse('invalid_input', { field: 'govReference' });
+    // The decision date: a real date, not after today and not before the order was paid (both in Israel time).
+    const tz = POLICY.workWeek.timeZone;
+    if (!isIsoDate(input.decisionDate) || input.decisionDate > zonedDate(ctx.now, tz) || !order.paidAt || input.decisionDate < zonedDate(order.paidAt, tz))
+      refuse('invalid_input', { field: 'decisionDate' });
 
     let documentId: string, sha256: string;
     if (input.file) {
       if (!(input.file.bytes instanceof Uint8Array) || input.file.bytes.length === 0 || !input.file.mime) refuse('decision_incomplete', { field: 'file' });
-      const stored = await storeDocument(ctx, actor, order, { applicationId: app.id, filingId: app.filingId ?? undefined, kind: 'decision', source: 'government', mime: input.file.mime, content: input.file.bytes });
+      // The government's decision is a PDF or an image, judged by its bytes; the stored type is that type.
+      const type = sniffMime(input.file.bytes);
+      if (!type || !isPdfOrImage(input.file.bytes)) return refuse('document_type_not_accepted', { field: 'file' });
+      const stored = await storeDocument(ctx, actor, order, { applicationId: app.id, filingId: app.filingId ?? undefined, kind: 'decision', source: 'government', mime: type, content: input.file.bytes });
       storedKey = stored.storageKey;
       documentId = stored.documentId;
       sha256 = stored.sha256;
     } else {
-      const [doc] = input.documentId ? await ctx.tx.select().from(documents).where(and(eq(documents.id, input.documentId), eq(documents.orderId, order.id), eq(documents.source, 'government'))) : [];
+      // A stored file can be the decision only if it was stored as one: kind `decision`, from the government.
+      const [doc] = input.documentId ? await ctx.tx.select().from(documents).where(and(eq(documents.id, needUuid(input.documentId, 'documentId')), eq(documents.orderId, order.id), eq(documents.source, 'government'), eq(documents.kind, 'decision'))) : [];
       if (!doc) return refuse('decision_incomplete', { field: 'file' });
-      if (!doc.storageKey || doc.deletedAt) return refuse('file_deleted');
+      if (!isPdfOrImage(await verifiedBytes(ctx, doc))) return refuse('document_type_not_accepted', { field: 'file' });
       documentId = doc.id;
       sha256 = doc.sha256;
     }
     const [dec] = await ctx.tx.insert(decisions).values({ applicationId: app.id, outcome: input.outcome, govReference: reference, decisionDate: input.decisionDate, documentId, recordedBy: me.id, createdAt: ctx.now }).returning();
     const t = await applyTransition(ctx, actor, order, app, 'recordDecision', { decisionId: dec!.id });
 
-    const rejected = await ctx.tx.select({ at: decisions.createdAt }).from(decisions).innerJoin(applications, eq(applications.id, decisions.applicationId))
-      .where(and(eq(applications.orderId, order.id), eq(decisions.outcome, 'rejected')));
-    const config = ctx.deps.countries(order.countryCode);
-    await ctx.tx.update(orders).set({ purgeAfter: purgeAfter({ paidAt: order.paidAt, createdAt: order.createdAt, tripEnd: tripEnd(order, config?.availability === 'offered' ? config : undefined), rejectedAt: rejected.map((r) => r.at) }) }).where(eq(orders.id, order.id));
+    // The deletion date follows the decision: 90 days after a refusal, and never sooner than 30 days after any decision.
+    await refreshPurgeAfter(ctx, order);
     await logActivity(ctx, actor, { action: 'decision.recorded', orderId: order.id, applicationId: app.id, filingId: app.filingId, meta: { decisionId: dec!.id, documentId, outcome: input.outcome } });
     await enqueue(ctx, 'decision.recorded', order.id, { orderId: order.id, publicNo: order.publicNo, applicationId: app.id, decisionId: dec!.id, outcome: input.outcome });
     return { decisionId: dec!.id, documentId, sha256, status: t.to };
@@ -851,7 +888,10 @@ export function reportFormChanged(db: Db, actor: Actor, input: { countryCode?: s
     const description = (input.description ?? '').trim();
     if (description.length < 10 || description.length > 1000) refuse('invalid_input', { field: 'description' });
     if (typeof input.canFinishByHand !== 'boolean') refuse('invalid_input', { field: 'canFinishByHand' });
-    refuseSensitiveText(ctx, description, order ? await knownSensitive(ctx, order) : { passportNumbers: [], datesOfBirth: [] }, 'description');
+    const known = order ? await knownSensitive(ctx, order) : NOTHING_KNOWN;
+    refuseSensitiveText(ctx, description, known, 'description');
+    if ((input.portalPage ?? '').length > 200) refuse('invalid_input', { field: 'portalPage' });
+    refuseSensitiveText(ctx, input.portalPage, known, 'portalPage');
     const [r] = await ctx.tx.insert(formReports).values({ countryCode, filingId: input.filingId ?? null, portalPage: input.portalPage?.trim() || null, changeKind: input.changeKind, description, canFinishByHand: input.canFinishByHand, reportedBy: me.id, createdAt: ctx.now }).returning();
     await logActivity(ctx, actor, { action: 'form.change_reported', orderId: order?.id, filingId: input.filingId, meta: { formReportId: r!.id, countryCode, changeKind: input.changeKind, canFinishByHand: input.canFinishByHand } });
     return { formReportId: r!.id };
@@ -873,6 +913,9 @@ export function listFormReports(db: Db, actor: Actor, input: { countryCode?: str
 export function resolveFormReport(db: Db, actor: Actor, input: { formReportId: string; note?: string }): Promise<void> {
   return inTx(db, async (ctx) => {
     const admin = await requireStaff(ctx, actor, 'admin');
+    needUuid(input.formReportId, 'formReportId');
+    if ((input.note ?? '').length > 1000) refuse('invalid_input', { field: 'note' });
+    refuseSensitiveText(ctx, input.note, NOTHING_KNOWN, 'note');
     const r = await ctx.tx.update(formReports).set({ resolvedBy: admin.id, resolvedAt: ctx.now, resolutionNote: input.note?.trim() || null })
       .where(and(eq(formReports.id, input.formReportId), isNull(formReports.resolvedAt))).returning();
     if (!r[0]) {

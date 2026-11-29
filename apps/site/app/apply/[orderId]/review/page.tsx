@@ -1,0 +1,190 @@
+import type { Metadata } from 'next';
+import { POLICY, isFieldActive } from '@evisa/core';
+import { publicProjection } from '@evisa/countries';
+import type { PublicField } from '@evisa/countries/public';
+import { Actions, Card, Data, DefinitionList, Heading, LinkButton, Notice, RowBetween, Stack, Text, type DefinitionItem } from '@evisa/ui';
+import { AccountBlock, ApplyShell, FinishFirstNotice, NoAccess, SummaryCard } from '@/components/ApplyShell';
+import { Declarations } from '@/components/Declarations';
+import { Fees } from '@/components/Fees';
+import { LEGAL_LINKS, Rich } from '@/components/Rich';
+import { SubmitButton } from '@/components/SubmitButton';
+import { displayValue } from '@/lib/display';
+import { gateway } from '@/lib/gateway';
+import { applyContext, orderDocuments } from '@/lib/order';
+import { requirement } from '@/lib/requirements';
+import { groupFields, RESERVED_KEYS } from '@/lib/sections';
+import { tripSections } from '@/lib/tripForm';
+import { formatDate, formatDateRange, formatList, formatMoney, t, todayInIsrael, travelerName } from '@/messages';
+
+export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.review'), country: '', brand: POLICY.brand.name }) };
+type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
+
+export default async function ReviewPage({ params, searchParams }: Props) {
+  const { orderId } = await params;
+  const query = await searchParams;
+  const ctx = await applyContext(orderId, 'review');
+  if (!ctx) return <NoAccess />;
+  const { order, config, product, fees } = ctx;
+  const base = `/apply/${order.orderId}`;
+  const country = config.content.name.en;
+  const adjective = config.content.adjective.en;
+  const supportEmail = POLICY.brand.supportEmail;
+  const pub = publicProjection(config);
+  const documents = (await orderDocuments(ctx.actor, order.orderId)) ?? [];
+  const today = todayInIsrael();
+  const window = order.arrivalDate ? requirement(config, { productCode: product.code, passport: order.nationality, arrival: order.arrivalDate, today }) : null;
+  const gw = gateway();
+  const describe = gw?.describe();
+  const total = fees ? formatMoney(fees.total.amountMinor, 'ILS') : '';
+  const early = window?.kind === 'too_early' ? window : null;
+  const canPay = !!fees && !!gw && ctx.countryLive && window?.kind === 'needed';
+
+  const rows = (fields: readonly PublicField[], answers: Record<string, unknown>, tripAnswers: Record<string, unknown>): DefinitionItem[] =>
+    fields
+      .filter((f) => !RESERVED_KEYS.has(f.key) && isFieldActive(f as never, { answers: answers as never, tripAnswers: tripAnswers as never }))
+      .map((f) => ({ field: f, text: displayValue(f, answers[f.key] as never) }))
+      .filter((r) => r.text !== '')
+      .map((r) => ({ key: r.field.key, label: r.field.label.en, value: r.text, data: r.field.sensitive && r.field.type !== 'date' && r.field.type !== 'select' && r.field.type !== 'country' && r.field.type !== 'boolean' }));
+  const trip = tripSections(config, { includeEmail: false });
+  const tripRows: DefinitionItem[] = [
+    { key: 'visa', label: t('review.visa'), value: product.name.en },
+    ...(order.arrivalDate && order.exitDate ? [{ key: 'dates', label: t('review.dates'), value: formatDateRange(order.arrivalDate, order.exitDate) }] : []),
+    ...rows(trip.fields.filter((f) => f.key !== trip.dateKeys.arrival && f.key !== trip.dateKeys.exit), order.tripAnswers, order.tripAnswers),
+    { key: 'email', label: t('review.email'), value: order.email },
+  ];
+  const travelerFields = groupFields(pub.fields.filter((f) => f.level === 'traveler')).flatMap((s) => s.fields);
+  const summary = { country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees, placeholder: config.fees.service.placeholder };
+
+  return (
+    <ApplyShell
+      step="review"
+      orderId={order.orderId}
+      done={ctx.steps}
+      asideLabel={t('apply.summary.label')}
+      notice={
+        <>
+          <FinishFirstNotice show={query.notice === 'finish-first'} />
+          {query.payment === 'back' ? (
+            <Notice tone="info" role="status" tabIndex={-1} autoFocus>
+              {t('review.pay.back', { supportEmail })}
+            </Notice>
+          ) : null}
+          {query.e === 'total' && fees ? (
+            <Notice tone="warning" role="alert">
+              {t('review.total.changed', { total })}
+            </Notice>
+          ) : null}
+          {query.e === 'decl' ? (
+            <Notice tone="danger" role="alert">
+              {t('review.decl.changed')}
+            </Notice>
+          ) : null}
+          {query.e === 'gateway' ? (
+            <Notice tone="danger" role="alert">
+              {t('review.pay.unavailable')}
+            </Notice>
+          ) : null}
+        </>
+      }
+      aside={
+        <>
+          <div className="dv-only-wide">
+            <SummaryCard summary={summary} />
+          </div>
+          <AccountBlock orderId={order.orderId} email={ctx.session.email} />
+        </>
+      }
+    >
+      <Stack gap={2}>
+        <Heading level={1}>{t('review.title')}</Heading>
+        <Text measure>{t('review.lead', { adjective })}</Text>
+      </Stack>
+
+      <Card as="section" aria-labelledby="review-trip">
+        <RowBetween>
+          <Heading level={2} look={3} id="review-trip">
+            {t('review.trip.title')}
+          </Heading>
+          <a href={`${base}/trip`} aria-label={t('review.edit.aria', { section: t('review.trip.title') })}>
+            {t('review.edit')}
+          </a>
+        </RowBetween>
+        <DefinitionList items={tripRows} />
+      </Card>
+
+      {order.applications.map((a) => {
+        const name = travelerName(a.answers, a.position);
+        const docs = config.documents.filter((d) => documents.some((x) => x.applicationId === a.applicationId && x.kind === d.kind)).map((d) => d.label.en);
+        return (
+          <Card as="section" key={a.applicationId} aria-labelledby={`review-${a.applicationId}`}>
+            <RowBetween>
+              <Heading level={2} look={3} id={`review-${a.applicationId}`}>
+                {name}
+              </Heading>
+              <a href={`${base}/travelers?t=${a.applicationId}`} aria-label={t('review.edit.aria', { section: name })}>
+                {t('review.edit')}
+              </a>
+            </RowBetween>
+            <DefinitionList items={[...rows(travelerFields, a.answers, order.tripAnswers), ...(docs.length > 0 ? [{ key: 'documents', label: t('review.documents'), value: formatList(docs) }] : [])]} />
+          </Card>
+        );
+      })}
+
+      {early ? (
+        <Notice tone="info" title={t('review.early.title', { opensOn: formatDate(early.opensOn) })}>
+          {t('review.early.body', { adjective, opensOn: formatDate(early.opensOn) })}
+        </Notice>
+      ) : !ctx.countryLive ? (
+        <Notice tone="warning">{t('review.paused', { country, supportEmail })}</Notice>
+      ) : !fees ? (
+        <Notice tone="danger">{t('fees.unavailable')}</Notice>
+      ) : !gw ? (
+        <Notice tone="danger">{t('review.pay.unavailable')}</Notice>
+      ) : null}
+
+      {canPay && fees ? (
+        <form method="post" action={`${base}/pay`} className="dv-stack dv-gap-6">
+          <Declarations declarations={config.declarations} adjective={adjective} missing={query.e === 'decl-missing'} />
+          <section className="dv-only-narrow dv-stack" aria-labelledby="review-fees">
+            <Heading level={2} id="review-fees">
+              {t('review.fees.title')}
+            </Heading>
+            <SummaryCard summary={summary} />
+          </section>
+          <section className="dv-stack" aria-labelledby="review-pay">
+            <Heading level={2} id="review-pay">
+              {t('review.pay.title')}
+            </Heading>
+            <Notice tone="info" title={t('review.pay.notice.title')}>
+              {t('review.pay.notice.body', { provider: describe?.live ? describe.displayName : t('review.pay.provider.generic') })}
+            </Notice>
+            {describe && !describe.live ? <Notice tone="warning">{t('review.pay.testMode')}</Notice> : null}
+            <Text size="sm">
+              <Rich k="review.refund" tags={LEGAL_LINKS} />
+            </Text>
+            <input type="hidden" name="shownTotalMinor" value={fees.total.amountMinor} />
+            <Actions stack>
+              <LinkButton href={`${base}/documents`} variant="secondary">
+                {t('apply.back')}
+              </LinkButton>
+              <SubmitButton pendingLabel={t('review.pay.button.pending')}>{t('review.pay.button', { total })}</SubmitButton>
+            </Actions>
+            <Text size="sm" muted>
+              {t('review.pay.below', { total })}
+            </Text>
+          </section>
+        </form>
+      ) : (
+        <Actions stack>
+          <LinkButton href={`${base}/documents`} variant="secondary">
+            {t('apply.back')}
+          </LinkButton>
+          <span />
+        </Actions>
+      )}
+      <Text size="sm" muted>
+        <Data>{order.publicNo}</Data>
+      </Text>
+    </ApplyShell>
+  );
+}

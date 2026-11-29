@@ -9,8 +9,8 @@ import type { CountryResolver } from './client';
 
 export function devCountries(resolver: CountryResolver, env: Record<string, string | undefined> = process.env): CountryResolver {
   if (env.NODE_ENV === 'production') throw new Error('devCountries() must never be used in production');
-  return (code) => {
-    const c = resolver(code);
+  return (code, version) => {
+    const c = resolver(code, version);
     if (!c || c.availability !== 'offered') return c;
     return { ...c, verification: { ...c.verification, fieldsVerified: true, notes: `${c.verification.notes ?? ''} [DEV ONLY: marked verified by devCountries()]`.trim() } } as CountryConfig;
   };

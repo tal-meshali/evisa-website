@@ -1,0 +1,75 @@
+import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { POLICY } from '@evisa/core';
+import { Card, Data, Heading, Icon, LinkButton, Main, Narrow, Notice, Text, Timeline } from '@evisa/ui';
+import { NoAccess } from '@/components/ApplyShell';
+import { Fees } from '@/components/Fees';
+import { loadOwnedOrder, paidFees } from '@/lib/order';
+import { requireSession } from '@/lib/session';
+import { formatInstant, plural, t } from '@/messages';
+
+export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.confirm', { brand: POLICY.brand.name }) };
+
+/** Paid orders only. Nothing passport-grade is shown here: order number, email, fees and what happens next. */
+export default async function ConfirmationPage({ params }: { params: Promise<{ orderId: string }> }) {
+  const { orderId } = await params;
+  const session = await requireSession(`/apply/${orderId}/confirmation`);
+  const loaded = await loadOwnedOrder(session.actor, orderId);
+  if (!loaded) return <NoAccess />;
+  const { order, config } = loaded;
+  if (!order.paidAt) redirect(`/apply/${order.orderId}/review`);
+  const fees = paidFees(order, config);
+  const timing = config.timing;
+  const [before, after] = t('confirm.body', { orderNo: '\u0001', email: order.email }).split('\u0001');
+  return (
+    <Main id="main" topLarge>
+      <Narrow className="dv-screen dv-stack dv-gap-6">
+        <div className="dv-stack dv-gap-3">
+          <span className="site-success-mark" aria-hidden="true">
+            <Icon name="check" />
+          </span>
+          <Heading level={1}>{t('confirm.title')}</Heading>
+          <Text size="lead">
+            {before}
+            <Data>{order.publicNo}</Data>
+            {after}
+          </Text>
+        </div>
+        <section className="dv-stack dv-gap-3" aria-labelledby="next-title">
+          <Heading level={2} id="next-title">
+            {t('confirm.next.title')}
+          </Heading>
+          <Timeline
+            items={[
+              { key: 'paid', state: 'done', title: t('confirm.timeline.paid.title'), meta: formatInstant(order.paidAt, true) },
+              { key: 'check', state: 'current', title: t('confirm.timeline.check.title'), meta: t('confirm.timeline.check.meta', { promise: plural('time.workingHours', timing.filingPromiseHours) }) },
+              { key: 'filed', state: 'upcoming', title: t('confirm.timeline.filed.title'), meta: t('confirm.timeline.filed.meta') },
+              {
+                key: 'decision',
+                state: 'upcoming',
+                title: t('confirm.timeline.decision.title'),
+                meta: t('confirm.timeline.decision.meta', { adjective: config.content.adjective.en, decision: plural('time.workingDays', timing.typicalDecisionDays) }),
+              },
+            ]}
+          />
+        </section>
+        {fees ? (
+          <Card as="section" aria-labelledby="receipt-title" className="dv-stack dv-gap-3">
+            <Heading level={2} id="receipt-title">
+              {t('confirm.receipt.title')}
+            </Heading>
+            <Fees view={fees} when="paid" />
+          </Card>
+        ) : null}
+        <Notice tone="info" title={t('confirm.track.title')}>
+          {t('confirm.track.body', { email: order.email })}
+        </Notice>
+        <div>
+          <LinkButton href="/trips" variant="primary">
+            {t('confirm.track.button')}
+          </LinkButton>
+        </div>
+      </Narrow>
+    </Main>
+  );
+}

@@ -1,0 +1,581 @@
+'use client';
+
+/**
+ * The config-driven form renderer (DESIGN section 4). One component renders any list of config fields:
+ * trip fields, one traveler's fields, or the subset an info request names. A new country adds no component.
+ *
+ * - Validation is core's (`@evisa/core`), the same in the browser and on the server; this file adds no rule.
+ * - Saving: on blur, one request in flight per form, with the per-traveler version; invalid values are
+ *   saved too. The server is the only store: nothing goes to localStorage, sessionStorage or a URL.
+ * - A version conflict reloads the server's answers and never overwrites in either direction silently.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { checkApplyWindow, checkPassportValidity, daysBetween, isFieldActive, isIsoDate, type Answers, type AnswerValue, type RuleContext, type ValidationIssue } from '@evisa/core';
+import type { PublicField, Timing } from '@evisa/countries/public';
+import { Button, FieldMessage, Heading, Input, Select, Textarea } from '@evisa/ui';
+import { hasUnsaved, registerScope, reportScope, type SavePhase } from '@/client/saveStore';
+import type { CountryOption } from '@/lib/countryNames';
+import { fieldId, fieldLabel, issueMessage, validateFields } from '@/lib/issues';
+import { isWide } from '@/lib/sections';
+import { formatDate, loc, plural, t } from '@/messages';
+import { DatePartsFields, joinDateParts, splitIsoDate, type DatePartsValue } from './DatePartsFields';
+
+export type SaveOutcome =
+  | { ok: true; version: number; issues: ValidationIssue[]; savedAt: number }
+  | { ok: false; code: 'version_conflict'; currentVersion: number }
+  | { ok: false; code: 'signed_out' | 'not_editable' | 'not_found' | 'failed' };
+
+export interface RendererSection {
+  id: string;
+  title?: string;
+  intro?: string;
+  fields: PublicField[];
+}
+
+export interface FormRendererProps {
+  /** Application id, or "trip". Used in control ids and as the save scope. */
+  scope: string;
+  sections: RendererSection[];
+  /** Every field of the country config (public projection): rules refer to other fields. */
+  allFields: PublicField[];
+  initialAnswers: Answers;
+  initialVersion: number;
+  /** Traveler forms: the order's trip answers and dates, for rules that look at them. */
+  tripAnswers?: Answers;
+  arrivalDate?: string | null;
+  exitDate?: string | null;
+  today: string;
+  countryOptions: CountryOption[];
+  headingLevel: 2 | 3;
+  /** Show every error at once (after Continue was refused). */
+  showAllErrors?: boolean;
+  /** Messages the server computed for a posted form (step one, before an order exists). */
+  serverErrors?: Record<string, string>;
+  /** Absent before an order exists: nothing is saved until Continue. */
+  save?: (changes: Answers, expectedVersion: number) => Promise<SaveOutcome>;
+  reload?: () => Promise<{ answers: Answers; version: number } | null>;
+  /** Trip form: the apply-window message under the arrival date and the stay check under the exit date. */
+  trip?: { dateKeys: { arrival: string; exit: string }; timing: Timing; stayDays: number };
+  /** Traveler form: the passport-validity message under the expiry date. */
+  passport?: { timing: Timing; country: string };
+  /** autocomplete="tel" only for the first traveler. */
+  firstTraveler?: boolean;
+  supportEmail: string;
+  /** Rendered inside the first section's grid, before its fields (the read-only rows of the Trip step). */
+  lead?: ReactNode;
+}
+
+const EMAIL_FIXES: Record<string, string> = { 'gmial.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmai.com': 'gmail.com', 'hotmial.com': 'hotmail.com', 'yaho.com': 'yahoo.com', 'walla.co': 'walla.co.il' };
+const RETRY_MS = [2000, 5000, 15000];
+
+const toText = (v: AnswerValue | undefined): string => (v === null || v === undefined ? '' : String(v));
+function toAnswer(field: PublicField, raw: string): AnswerValue {
+  const text = raw.trim();
+  if (text === '') return null;
+  if (field.type === 'boolean') return text === 'true';
+  if (field.type === 'number') return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : text;
+  return text;
+}
+const same = (a: AnswerValue | undefined, b: AnswerValue | undefined) => (a ?? null) === (b ?? null);
+
+interface Note {
+  tone: 'ok' | 'error' | 'info';
+  text: string;
+}
+
+export function FormRenderer(props: FormRendererProps) {
+  const { scope, sections, allFields, save, reload, today, trip, passport } = props;
+  const fields = useMemo(() => sections.flatMap((s) => s.fields), [sections]);
+  const byKey = useMemo(() => new Map(fields.map((f) => [f.key, f])), [fields]);
+
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, toText(props.initialAnswers[f.key])])));
+  const [dateParts, setDateParts] = useState<Record<string, DatePartsValue>>(() =>
+    Object.fromEntries(fields.filter((f) => f.type === 'date').map((f) => [f.key, splitIsoDate(toText(props.initialAnswers[f.key]))])),
+  );
+  const [errors, setErrors] = useState<Record<string, string | null>>(() => ({ ...(props.serverErrors ?? {}) }));
+  const [notes, setNotes] = useState<Record<string, Note | null>>({});
+  const [conflicts, setConflicts] = useState<Record<string, AnswerValue>>({});
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+
+  // Mutable save machinery (not render state).
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const confirmed = useRef<Answers>({ ...props.initialAnswers });
+  const version = useRef(props.initialVersion);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const failures = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const phase = useRef<SavePhase>('idle');
+  const savedAt = useRef<number | null>(null);
+  const conflictsRef = useRef(conflicts);
+  conflictsRef.current = conflicts;
+  const live = useRef<string | null>(null);
+
+  const answersOf = useCallback(
+    (source: Record<string, string>): Answers => {
+      const out: Answers = { ...confirmed.current };
+      for (const f of fields) out[f.key] = toAnswer(f, source[f.key] ?? '');
+      return out;
+    },
+    [fields],
+  );
+  const contextOf = useCallback(
+    (source: Record<string, string>): RuleContext => {
+      const answers = answersOf(source);
+      if (trip) {
+        return { today, answers, tripAnswers: answers, arrivalDate: toText(answers[trip.dateKeys.arrival]) || undefined, exitDate: toText(answers[trip.dateKeys.exit]) || undefined };
+      }
+      return { today, answers, tripAnswers: props.tripAnswers ?? {}, arrivalDate: props.arrivalDate ?? undefined, exitDate: props.exitDate ?? undefined };
+    },
+    [answersOf, trip, today, props.tripAnswers, props.arrivalDate, props.exitDate],
+  );
+  const messageFor = useCallback(
+    (key: string, source: Record<string, string>): string | null => {
+      const field = byKey.get(key);
+      if (!field) return null;
+      return validateFields(allFields, [field], contextOf(source), { supportEmail: props.supportEmail })[0]?.message ?? null;
+    },
+    [allFields, byKey, contextOf, props.supportEmail],
+  );
+
+  const dirtyKeys = useCallback((): string[] => fields.filter((f) => !(f.key in conflictsRef.current) && !same(toAnswer(f, valuesRef.current[f.key] ?? ''), confirmed.current[f.key])).map((f) => f.key), [fields]);
+
+  const report = useCallback(
+    (next?: SavePhase) => {
+      if (next) phase.current = next;
+      if (Object.keys(conflictsRef.current).length > 0) phase.current = 'conflict';
+      reportScope(scope, { phase: phase.current, savedAt: savedAt.current, dirty: save ? dirtyKeys().length > 0 : false });
+    },
+    [scope, save, dirtyKeys],
+  );
+
+  const applyServerIssues = useCallback(
+    (keys: string[], issues: ValidationIssue[]) => {
+      setErrors((prev) => {
+        const next = { ...prev };
+        for (const key of keys) {
+          const field = byKey.get(key);
+          const issue = issues.find((i) => i.fieldKey === key);
+          // An empty required field that was just cleared is not shouted at until Continue.
+          next[key] = field && issue && issue.rule !== 'required' ? issueMessage(issue, field, allFields, { supportEmail: props.supportEmail }) : issue && prev[key] ? prev[key] : null;
+        }
+        return next;
+      });
+    },
+    [allFields, byKey, props.supportEmail],
+  );
+
+  /** Sends the dirty keys. Resolves true when nothing is left unsaved. */
+  const send = useCallback((): Promise<boolean> => {
+    if (!save) return Promise.resolve(true);
+    if (inFlight.current) return inFlight.current;
+    const keys = dirtyKeys();
+    if (keys.length === 0) return Promise.resolve(Object.keys(conflictsRef.current).length === 0);
+    const changes: Answers = {};
+    for (const key of keys) changes[key] = toAnswer(byKey.get(key)!, valuesRef.current[key] ?? '');
+    const wasFailing = failures.current > 0;
+    report('saving');
+    const run = (async (): Promise<boolean> => {
+      let outcome: SaveOutcome;
+      try {
+        outcome = await save(changes, version.current);
+      } catch {
+        outcome = { ok: false, code: 'failed' };
+      }
+      inFlight.current = null;
+      if (outcome.ok) {
+        version.current = outcome.version;
+        Object.assign(confirmed.current, changes);
+        savedAt.current = outcome.savedAt;
+        failures.current = 0;
+        applyServerIssues(keys, outcome.issues);
+        report(wasFailing ? 'recovered' : 'saved');
+        return dirtyKeys().length > 0 ? send() : true;
+      }
+      if (outcome.code === 'version_conflict' && reload) {
+        const fresh = await reload().catch(() => null);
+        if (!fresh) {
+          report('failed');
+          return false;
+        }
+        const found: Record<string, AnswerValue> = {};
+        const updated: string[] = [];
+        for (const f of fields) {
+          const theirs = fresh.answers[f.key] ?? null;
+          const base = confirmed.current[f.key] ?? null;
+          const mine = toAnswer(f, valuesRef.current[f.key] ?? '');
+          if (same(theirs, base)) continue; // not changed elsewhere
+          if (same(theirs, mine)) continue; // changed elsewhere to the same answer
+          if (keys.includes(f.key)) found[f.key] = theirs;
+          else updated.push(f.key); // changed elsewhere, not being edited here: update in place
+        }
+        version.current = fresh.version;
+        for (const f of fields) if (!(f.key in found)) confirmed.current[f.key] = fresh.answers[f.key] ?? null;
+        if (updated.length > 0) {
+          setValues((prev) => ({ ...prev, ...Object.fromEntries(updated.map((k) => [k, toText(fresh.answers[k])])) }));
+          setDateParts((prev) => ({ ...prev, ...Object.fromEntries(updated.filter((k) => byKey.get(k)?.type === 'date').map((k) => [k, splitIsoDate(toText(fresh.answers[k]))])) }));
+          setNotes((prev) => ({ ...prev, ...Object.fromEntries(updated.map((k) => [k, { tone: 'info', text: t('conflict.updated') } as Note])) }));
+          for (const k of updated) valuesRef.current = { ...valuesRef.current, [k]: toText(fresh.answers[k]) };
+        }
+        if (Object.keys(found).length > 0) {
+          conflictsRef.current = { ...conflictsRef.current, ...found };
+          setConflicts(conflictsRef.current);
+          live.current = Object.keys(found)[0]!;
+        }
+        report('saved');
+        // Keys without a real conflict go again with the new version, silently.
+        return dirtyKeys().length > 0 ? send() : Object.keys(conflictsRef.current).length === 0;
+      }
+      if (outcome.code === 'signed_out') {
+        report('signedOut');
+        return false;
+      }
+      failures.current += 1;
+      report('failed');
+      const wait = RETRY_MS[failures.current - 1];
+      if (wait && outcome.code === 'failed') {
+        if (retryTimer.current) clearTimeout(retryTimer.current);
+        retryTimer.current = setTimeout(() => void send(), wait);
+      }
+      return false;
+    })();
+    inFlight.current = run;
+    return run;
+  }, [save, reload, dirtyKeys, byKey, fields, report, applyServerIssues]);
+
+  // Register with the page: Continue flushes through this, "Try again" retries.
+  useEffect(() => {
+    if (!save) return;
+    report();
+    return registerScope(
+      scope,
+      async () => {
+        const ok = await send();
+        return ok && dirtyKeys().length === 0;
+      },
+      () => {
+        failures.current = 0;
+        void send();
+      },
+    );
+  }, [scope, save, send, report, dirtyKeys]);
+
+  // Flush when the tab is hidden; warn before leaving with unsaved answers; flush before following a link.
+  useEffect(() => {
+    if (!save) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') void send();
+    };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (dirtyKeys().length > 0 || inFlight.current) event.preventDefault();
+    };
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || anchor.target === '_blank') return;
+      if (anchor.origin !== window.location.origin || (anchor.pathname === window.location.pathname && anchor.search === window.location.search)) return;
+      if (!hasUnsaved() && dirtyKeys().length === 0) return;
+      event.preventDefault();
+      void send().then(() => {
+        window.location.assign(anchor.href);
+      });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('click', onClick, true);
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    };
+  }, [save, send, dirtyKeys]);
+
+  // After Continue was refused the server asks for every error at once.
+  useEffect(() => {
+    if (!props.showAllErrors) return;
+    const ctx = contextOf(valuesRef.current);
+    const found = validateFields(allFields, fields, ctx, { supportEmail: props.supportEmail });
+    setErrors((prev) => ({ ...prev, ...Object.fromEntries(found.map((e) => [e.key, e.message])) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.showAllErrors]);
+
+  const setValue = (key: string, raw: string) => {
+    const next = { ...valuesRef.current, [key]: raw };
+    valuesRef.current = next;
+    setValues(next);
+    setNotes((prev) => (prev[key] ? { ...prev, [key]: null } : prev));
+    // A field that is showing an error is re-checked on each input; the error goes the moment the value passes.
+    if (errors[key]) setErrors((prev) => ({ ...prev, [key]: messageFor(key, next) }));
+  };
+
+  /** Leaving a field: client rules run when there is a value, and the value is sent either way. */
+  const commit = (key: string, raw?: string) => {
+    const source = raw === undefined ? valuesRef.current : { ...valuesRef.current, [key]: raw };
+    if (raw !== undefined) {
+      valuesRef.current = source;
+      setValues(source);
+    }
+    const hasValue = (source[key] ?? '').trim() !== '';
+    live.current = key;
+    setErrors((prev) => ({ ...prev, [key]: hasValue || prev[key] ? messageFor(key, source) : null }));
+    if (key === 'email' && !save) {
+      const domain = (source[key] ?? '').split('@')[1]?.toLowerCase();
+      const fix = domain ? EMAIL_FIXES[domain] : undefined;
+      setSuggestion(fix ? `${(source[key] ?? '').split('@')[0]}@${fix}` : null);
+    }
+    report();
+    void send();
+  };
+
+  const resolveConflict = (key: string, choice: 'mine' | 'theirs') => {
+    const theirs = conflictsRef.current[key] ?? null;
+    const rest = { ...conflictsRef.current };
+    delete rest[key];
+    confirmed.current[key] = theirs;
+    conflictsRef.current = rest;
+    setConflicts(rest);
+    if (choice === 'theirs') {
+      const next = { ...valuesRef.current, [key]: toText(theirs) };
+      valuesRef.current = next;
+      setValues(next);
+      if (byKey.get(key)?.type === 'date') setDateParts((prev) => ({ ...prev, [key]: splitIsoDate(toText(theirs)) }));
+    }
+    phase.current = 'saved';
+    report();
+    void send();
+  };
+
+  const display = (field: PublicField, value: AnswerValue): string => {
+    if (value === null) return '';
+    if (field.type === 'date' && typeof value === 'string') return formatDate(value);
+    if (field.type === 'boolean') return value ? t('form.yes') : t('form.no');
+    if (field.type === 'select') return loc(field.options?.find((o) => o.value === value)?.label) || String(value);
+    if (field.type === 'country') return props.countryOptions.find((c) => c.code === value)?.name ?? String(value);
+    return String(value);
+  };
+
+  /** Messages that are not rule failures: the apply window, the stay length, passport validity. */
+  const extra = (field: PublicField): Note | null => {
+    const value = values[field.key] ?? '';
+    if (trip && field.key === trip.dateKeys.arrival && isIsoDate(value)) {
+      const w = checkApplyWindow(trip.timing, value, today);
+      if (w.state === 'open') return { tone: 'ok', text: t('trip.window.ok', { applyBy: formatDate(w.lastSafeApplyDate) }) };
+      if (w.state === 'too_early') return { tone: 'info', text: t('trip.window.early', { opensOn: formatDate(w.earliestApplyDate) }) };
+      return { tone: 'error', text: t('trip.window.late', { applyBy: formatDate(w.lastSafeApplyDate) }) };
+    }
+    if (trip && field.key === trip.dateKeys.exit && isIsoDate(value)) {
+      const arrival = values[trip.dateKeys.arrival] ?? '';
+      if (isIsoDate(arrival) && value >= arrival) {
+        const nights = daysBetween(arrival, value);
+        if (nights > trip.stayDays) return { tone: 'error', text: t('trip.stay.tooLong', { days: trip.stayDays, actual: plural('time.days', nights) }) };
+      }
+    }
+    if (passport && field.key === 'passport.expiryDate' && isIsoDate(value) && props.arrivalDate) {
+      const v = checkPassportValidity(passport.timing, { passportExpiry: value, arrivalDate: props.arrivalDate, exitDate: props.exitDate });
+      if (v.ok) return { tone: 'ok', text: t('rule.passportValidity.ok') };
+      if (v.reason === 'expires_too_soon') return { tone: 'error', text: t('rule.passportValidity', { country: passport.country, date: formatDate(v.requiredUntil) }) };
+    }
+    return null;
+  };
+
+  const ctxNow = contextOf(values);
+
+  const renderField = (field: PublicField) => {
+    if (!isFieldActive(field as never, ctxNow)) return null;
+    const id = fieldId(scope, field.key);
+    const value = values[field.key] ?? '';
+    const error = errors[field.key] ?? null;
+    const conflict = field.key in conflicts ? conflicts[field.key]! : undefined;
+    const note = error ? null : (notes[field.key] ?? extra(field));
+    const extraError = !error && note?.tone === 'error';
+    const hint = loc(field.hint);
+    const label = field.required ? fieldLabel(field) : t('form.optional', { label: fieldLabel(field) });
+    const describedBy = [hint ? `${id}-hint` : null, error || note || conflict !== undefined ? `${id}-msg` : null].filter(Boolean).join(' ') || undefined;
+    const invalid = !!error || extraError;
+    const common = { id, name: field.key, 'aria-describedby': describedBy, 'aria-required': field.required || undefined, invalid };
+    const wide = isWide(field);
+    const grouped = field.type === 'date' || field.type === 'boolean';
+    const onGroupBlur = (event: FocusEvent<HTMLDivElement>) => {
+      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+      if (field.type !== 'date') return;
+      const result = joinDateParts(dateParts[field.key] ?? { day: '', month: '', year: '' });
+      if (result.state === 'ok') return commit(field.key, result.iso);
+      if (result.state === 'empty') return commit(field.key, '');
+      live.current = field.key;
+      // One or two parts, or an impossible date: say so and save nothing.
+      setErrors((prev) => ({ ...prev, [field.key]: t(result.state === 'incomplete' ? 'form.date.incomplete' : result.state === 'yearDigits' ? 'form.date.yearDigits' : 'form.date.invalid') }));
+    };
+
+    let control: ReactNode;
+    switch (field.type) {
+      case 'date':
+        control = (
+          <>
+            <DatePartsFields
+              id={id}
+              name={field.key}
+              value={dateParts[field.key] ?? { day: '', month: '', year: '' }}
+              invalid={invalid}
+              onPart={(part, v) => {
+                setDateParts((prev) => ({ ...prev, [field.key]: { ...(prev[field.key] ?? { day: '', month: '', year: '' }), [part]: v } }));
+                if (errors[field.key]) setErrors((prev) => ({ ...prev, [field.key]: null }));
+              }}
+            />
+            <input type="hidden" name={field.key} value={value} />
+          </>
+        );
+        break;
+      case 'boolean':
+        control = (
+          <div className="site-radio-row">
+            {(['true', 'false'] as const).map((option) => (
+              <label key={option} className="dv-check">
+                <input type="radio" name={field.key} id={`${id}-${option}`} value={option} checked={value === option} onChange={() => commit(field.key, option)} aria-describedby={describedBy} />
+                <span>{t(option === 'true' ? 'form.yes' : 'form.no')}</span>
+              </label>
+            ))}
+          </div>
+        );
+        break;
+      case 'select':
+      case 'country': {
+        const options = field.type === 'country' ? props.countryOptions.map((c) => ({ value: c.code, label: c.name })) : (field.options ?? []).map((o) => ({ value: o.value, label: loc(o.label) }));
+        control = (
+          <Select {...common} value={value} onChange={(e) => commit(field.key, e.target.value)}>
+            <option value="" disabled={field.required && value !== ''}>
+              {t('form.select.prompt')}
+            </option>
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        );
+        break;
+      }
+      case 'textarea': {
+        const max = field.rules?.find((r) => r.name === 'maxLength')?.params?.max;
+        const left = typeof max === 'number' ? max - value.length : null;
+        control = (
+          <>
+            <Textarea {...common} rows={4} dir="auto" value={value} onChange={(e) => setValue(field.key, e.target.value)} onBlur={() => commit(field.key)} />
+            {left !== null && left < 20 && left >= 0 ? <span className="dv-hint">{plural('form.textarea.count', left)}</span> : null}
+          </>
+        );
+        break;
+      }
+      default: {
+        const latin = field.type === 'latinText' || field.type === 'phone' || field.type === 'number' || field.key === 'passport.number';
+        control = (
+          <Input
+            {...common}
+            type={field.type === 'email' ? 'email' : field.type === 'phone' ? 'tel' : 'text'}
+            latin={latin}
+            dir={field.type === 'text' && !latin ? 'auto' : 'ltr'}
+            inputMode={field.type === 'phone' ? 'tel' : field.type === 'email' ? 'email' : field.type === 'number' ? 'numeric' : undefined}
+            autoComplete={field.type === 'email' ? 'email' : field.type === 'phone' && props.firstTraveler ? 'tel' : 'off'}
+            autoCapitalize={field.type === 'email' ? 'none' : field.key === 'passport.number' ? 'characters' : field.type === 'latinText' ? 'words' : undefined}
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder={field.type === 'phone' ? t('form.phone.placeholder') : undefined}
+            value={value}
+            onChange={(e) => setValue(field.key, e.target.value)}
+            onBlur={() => commit(field.key)}
+          />
+        );
+      }
+    }
+
+    const message =
+      conflict !== undefined ? (
+        <div id={`${id}-msg`} className="dv-msg dv-msg--error site-conflict" role="alert">
+          <span>{t('conflict.field', { value: display(field, conflict) })}</span>
+          <Button variant="secondary" size="sm" tap onClick={() => resolveConflict(field.key, 'mine')}>
+            {t('conflict.keepMine')}
+          </Button>
+          <Button variant="secondary" size="sm" tap onClick={() => resolveConflict(field.key, 'theirs')}>
+            {t('conflict.useOther')}
+          </Button>
+        </div>
+      ) : error ? (
+        <FieldMessage tone="error" id={`${id}-msg`} live={live.current === field.key}>
+          {error}
+        </FieldMessage>
+      ) : note ? (
+        note.tone === 'info' ? (
+          <p className="dv-msg dv-msg--muted" id={`${id}-msg`}>
+            <span>{note.text}</span>
+          </p>
+        ) : (
+          <FieldMessage tone={note.tone} id={`${id}-msg`}>
+            {note.text}
+          </FieldMessage>
+        )
+      ) : null;
+
+    return (
+      <div
+        key={field.key}
+        className={wide ? 'dv-field site-field-wide' : 'dv-field'}
+        role={grouped ? (field.type === 'boolean' ? 'radiogroup' : 'group') : undefined}
+        aria-labelledby={grouped ? `${id}-label` : undefined}
+        aria-describedby={grouped ? describedBy : undefined}
+        onBlur={grouped ? onGroupBlur : undefined}
+        data-field={field.key}
+      >
+        {grouped ? (
+          <span className="dv-label" id={`${id}-label`}>
+            {label}
+          </span>
+        ) : (
+          <label className="dv-label" htmlFor={id}>
+            {label}
+          </label>
+        )}
+        {hint ? (
+          <span className="dv-hint" id={`${id}-hint`}>
+            {hint}
+          </span>
+        ) : null}
+        {control}
+        {message}
+        {field.key === 'email' && suggestion && !error ? (
+          <p className="dv-msg site-conflict">
+            <span>{t('trip.email.suggest', { suggestion })}</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              tap
+              onClick={() => {
+                setValue('email', suggestion);
+                setSuggestion(null);
+              }}
+            >
+              {t('trip.email.suggest.use', { suggestion })}
+            </Button>
+          </p>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {sections.map((section, index) => (
+        <section key={section.id} className="dv-stack" aria-labelledby={section.title ? `${scope}-${section.id}-title` : undefined}>
+          {section.title ? (
+            <Heading level={props.headingLevel} look={3} id={`${scope}-${section.id}-title`}>
+              {section.title}
+            </Heading>
+          ) : null}
+          {section.intro ? <p className="dv-text-sm dv-muted">{section.intro}</p> : null}
+          <div className="dv-fields dv-fields--flush">
+            {index === 0 ? props.lead : null}
+            {section.fields.map(renderField)}
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}

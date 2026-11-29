@@ -1,10 +1,10 @@
 /**
  * The only code that writes `applications.status`.
  */
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { decideTransition, type Actor, type ApplicationStatus, type Command, type TransitionFacts } from '@evisa/core';
 import { refuse } from '../errors';
-import { applications, decisions, documents, filings, filingSteps, infoRequests } from '../schema';
+import { applications, decisions, documents, filings, filingSteps, govFeePayments, infoRequests } from '../schema';
 import { enqueue, latestRun, logActivity, type ApplicationRow, type Ctx, type OrderRow } from './internal';
 
 export interface TransitionExtra {
@@ -14,6 +14,8 @@ export interface TransitionExtra {
   checksRerun?: boolean;
   /** recordDecision: id of the decision row written in this transaction. */
   decisionId?: string;
+  /** returnToDraft: the answers or trip answers changed in this transaction. */
+  answersChanged?: boolean;
 }
 
 /**
@@ -33,7 +35,12 @@ export async function applyTransition(
     facts.checksRerun = !!extra.checksRerun;
   } else if (command === 'markReady') {
     const run = await latestRun(ctx, app.id);
-    facts.latestCheckRun = run ? { failuresWithoutOverride: run.failuresWithoutOverride } : null;
+    // The run must have been made for exactly the answers and trip answers stored now.
+    facts.latestCheckRun = run
+      ? { failuresWithoutOverride: run.failuresWithoutOverride, current: run.run.answersVersion === app.answersVersion && run.run.tripAnswersVersion === order.tripAnswersVersion }
+      : null;
+  } else if (command === 'returnToDraft') {
+    facts.answersChanged = !!extra.answersChanged;
   } else if (command === 'markSubmitted') {
     const [filing] = app.filingId ? await ctx.tx.select().from(filings).where(eq(filings.id, app.filingId)) : [];
     if (filing) {
@@ -69,5 +76,23 @@ export async function applyTransition(
   });
   await enqueue(ctx, 'application.status_changed', order.id, { orderId: order.id, applicationId: app.id, from: decision.from, to: decision.to, command });
   app.status = decision.to;
+  // Leaving "ready" for anything but "submitted" means the details will change: what was done on the portal
+  // for the old details no longer counts.
+  if (decision.from === 'ready_to_submit' && decision.to !== 'submitted' && app.filingId) await resetFilingSteps(ctx, actor, order, app.filingId);
   return { from: decision.from, to: decision.to };
+}
+
+/**
+ * Clear the ticks of a filing's checklist (logged as `filing.steps_reset`). The payment step keeps its tick
+ * when a government fee payment was recorded: that money was really paid and is not paid twice.
+ */
+export async function resetFilingSteps(ctx: Ctx, actor: Actor, order: OrderRow, filingId: string): Promise<void> {
+  const [filing] = await ctx.tx.select().from(filings).where(eq(filings.id, filingId));
+  if (!filing || filing.submittedAt) return;
+  const [paid] = await ctx.tx.select({ id: govFeePayments.id }).from(govFeePayments).where(eq(govFeePayments.filingId, filingId)).limit(1);
+  const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filingId)).for('update');
+  const reset = steps.filter((s) => s.doneAt && !(s.kind === 'payment' && paid));
+  if (reset.length === 0) return;
+  await ctx.tx.update(filingSteps).set({ doneAt: null, doneByKind: null, doneByStaffId: null }).where(inArray(filingSteps.id, reset.map((s) => s.id)));
+  await logActivity(ctx, actor, { action: 'filing.steps_reset', orderId: order.id, filingId, meta: { steps: reset.map((s) => s.stepKey) } });
 }

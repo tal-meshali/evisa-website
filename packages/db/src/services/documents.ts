@@ -7,10 +7,10 @@ import { FileNotFoundError, POLICY, TRAVELER_EDITABLE, type Actor } from '@evisa
 import { sha256Hex } from '@evisa/core/server';
 import type { Db } from '../client';
 import { refuse } from '../errors';
-import { applications, decisions, documents, type AccessPurpose } from '../schema';
+import { applications, decisions, documents, filings, type AccessPurpose } from '../schema';
 import { runChecksIn } from './checks';
 import { configFor, inTx, loadApplication, loadOrder, logAccess, logActivity, needUuid, requireOwner, requireStaff, type Ctx, type OrderRow } from './internal';
-import { markInfoItems } from './orders';
+import { markInfoItems, requireRequested } from './orders';
 
 export type DocumentSource = 'traveler' | 'derived' | 'government';
 export interface RegisterDocumentInput {
@@ -18,7 +18,7 @@ export interface RegisterDocumentInput {
   /** The traveler the document belongs to. Required for traveler uploads. */
   applicationId?: string;
   filingId?: string;
-  /** A config document kind (`photo`, `passportPage`, `supportingPdf`) for traveler uploads; free for staff (`decision`, `govFeeReceipt`, ...). */
+  /** A config document kind (`photo`, `passportPage`, `supportingPdf`) for traveler uploads; one of `STAFF_DOCUMENT_KINDS` for staff. */
   kind: string;
   /** Defaults to `traveler` for a traveler actor and `government` for staff. */
   source?: DocumentSource;
@@ -26,6 +26,40 @@ export interface RegisterDocumentInput {
   /** The file itself; stored unchanged. */
   content: Uint8Array;
   derivedFrom?: string;
+}
+
+/** Kinds a staff member can store. (Traveler kinds come from the country config.) */
+export const STAFF_DOCUMENT_KINDS = ['decision', 'govFeeReceipt', 'portalConfirmation', 'other'] as const;
+export type StaffDocumentKind = (typeof STAFF_DOCUMENT_KINDS)[number];
+const STAFF_MAX_BYTES = 20 * 1024 * 1024;
+
+/** The file type its first bytes say it is (PDF, JPEG, PNG, HEIC, WebP), or null. The caller's `mime` is only a claim. */
+export function sniffMime(bytes: Uint8Array): 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/heic' | 'image/webp' | null {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 16));
+  const ascii = b.toString('latin1');
+  if (ascii.startsWith('%PDF-')) return 'application/pdf';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (ascii.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (ascii.slice(4, 8) === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1|heif)$/.test(ascii.slice(8, 12))) return 'image/heic';
+  if (ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+/** The decision file and other staff files: a PDF or an image, by content. */
+const STAFF_TYPES: ReadonlyArray<string | null> = ['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/webp'];
+export const isPdfOrImage = (bytes: Uint8Array): boolean => STAFF_TYPES.includes(sniffMime(bytes));
+
+/** Re-hash the stored bytes and refuse when they are not what was uploaded. */
+export async function verifiedBytes(ctx: Ctx, doc: { id: string; storageKey: string | null; deletedAt: Date | null; sha256: string }): Promise<Uint8Array> {
+  if (!doc.storageKey || doc.deletedAt) return refuse('file_deleted');
+  let bytes: Uint8Array;
+  try {
+    bytes = await ctx.deps.fileStore.get(doc.storageKey);
+  } catch (e) {
+    if (e instanceof FileNotFoundError) return refuse('file_deleted');
+    throw e;
+  }
+  if (sha256Hex(bytes) !== doc.sha256) return refuse('file_integrity_failed', { documentId: doc.id });
+  return bytes;
 }
 
 export const storageKeyFor = (orderId: string, documentId: string): string => `orders/${orderId}/${documentId}`;
@@ -70,25 +104,52 @@ export function registerDocument(db: Db, actor: Actor, input: RegisterDocumentIn
     const order = loaded?.order ?? (await loadOrder(ctx, { orderId: input.orderId }));
     if (input.orderId && input.orderId !== order.id) refuse('invalid_input', { field: 'orderId' });
     if (order.purgedAt) refuse('order_purged');
+    if (typeof input.mime !== 'string' || !/^[a-z]+\/[a-z0-9.+-]{1,60}$/.test(input.mime) || typeof input.kind !== 'string') refuse('invalid_input', { field: 'mime' });
+    let mime = input.mime;
     const source: DocumentSource = input.source ?? (actor.kind === 'traveler' ? 'traveler' : actor.kind === 'staff' ? 'government' : 'derived');
 
     if (actor.kind === 'traveler') {
       requireOwner(actor, order);
       if (source !== 'traveler' || !loaded) refuse('forbidden');
       if (!TRAVELER_EDITABLE.includes(loaded!.app.status)) refuse('not_editable', { status: loaded!.app.status });
-      const spec = configFor(ctx, order.countryCode).documents.find((d) => d.kind === input.kind) ?? refuse('unknown_document_kind', { kind: input.kind });
-      if (!spec.accept.includes(input.mime)) refuse('document_type_not_accepted', { accept: spec.accept });
+      const spec = configFor(ctx, order).documents.find((d) => d.kind === input.kind) ?? refuse('unknown_document_kind', { kind: input.kind });
+      // After payment only the info-request path is open: needs_info, and only a document that was asked for.
+      if (order.paidAt) {
+        if (loaded!.app.status !== 'needs_info') refuse('not_editable', { status: loaded!.app.status, reason: 'paid' });
+        await requireRequested(ctx, order.id, loaded!.app.id, [input.kind], 'document');
+      }
+      // The type is what the bytes say, and it must be both what the caller claimed and what the country accepts.
+      const actual = sniffMime(input.content);
+      if (!spec.accept.includes(input.mime) || actual === null || actual !== (input.mime === 'image/heif' ? 'image/heic' : input.mime)) refuse('document_type_not_accepted', { accept: spec.accept });
       if (input.content.length > spec.maxBytes) refuse('document_too_large', { maxBytes: spec.maxBytes });
+      if (input.derivedFrom || input.filingId) refuse('forbidden');
     } else if (actor.kind === 'staff') {
       await requireStaff(ctx, actor);
       if (source === 'traveler') refuse('forbidden');
-    } else if (source !== 'derived') refuse('forbidden');
+      if (!(STAFF_DOCUMENT_KINDS as readonly string[]).includes(input.kind)) refuse('unknown_document_kind', { kinds: STAFF_DOCUMENT_KINDS });
+      const actual = sniffMime(input.content);
+      if (!STAFF_TYPES.includes(actual)) refuse('document_type_not_accepted', { accept: STAFF_TYPES });
+      if (input.content.length > STAFF_MAX_BYTES) refuse('document_too_large', { maxBytes: STAFF_MAX_BYTES });
+      mime = actual!;
+    } else {
+      if (source !== 'derived') refuse('forbidden');
+      if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(input.kind)) refuse('unknown_document_kind');
+    }
+    // A document can only point at a filing or a source document of the same order (review N5).
+    if (input.filingId) {
+      const [f] = await ctx.tx.select({ id: filings.id }).from(filings).where(and(eq(filings.id, needUuid(input.filingId, 'filingId')), eq(filings.orderId, order.id)));
+      if (!f) refuse('not_found', { what: 'filing' });
+    }
+    if (input.derivedFrom) {
+      const [d] = await ctx.tx.select({ id: documents.id }).from(documents).where(and(eq(documents.id, needUuid(input.derivedFrom, 'derivedFrom')), eq(documents.orderId, order.id)));
+      if (!d) refuse('not_found', { what: 'document' });
+    }
 
     if (source === 'traveler') {
       await ctx.tx.update(documents).set({ supersededAt: ctx.now })
         .where(and(eq(documents.applicationId, loaded!.app.id), eq(documents.kind, input.kind), eq(documents.source, 'traveler'), isNull(documents.supersededAt)));
     }
-    const stored = await storeDocument(ctx, actor, order, { ...input, source });
+    const stored = await storeDocument(ctx, actor, order, { ...input, mime, source });
     storedKey = stored.storageKey;
     await logActivity(ctx, actor, { action: 'document.registered', orderId: order.id, applicationId: input.applicationId, filingId: input.filingId, fields: [`document.${input.kind}`], meta: { documentId: stored.documentId, source, bytes: stored.bytes } });
     if (source === 'traveler' && loaded) {
@@ -121,24 +182,31 @@ export function listDocuments(db: Db, actor: Actor, input: { applicationId: stri
     if (actor.kind === 'traveler') requireOwner(actor, order);
     else await requireStaff(ctx, actor);
     const rows = await ctx.tx.select().from(documents).where(eq(documents.applicationId, app.id)).orderBy(documents.createdAt);
-    return rows.filter((d) => input.includeSuperseded || !d.supersededAt).map(toDocumentView);
+    return rows.filter((d) => (input.includeSuperseded || !d.supersededAt) && (actor.kind !== 'traveler' || d.source === 'traveler')).map(toDocumentView);
   });
 }
 
 /**
  * Issue a link to one document, valid for POLICY.fileLinkSeconds (60 s).
  * Staff: every issue is written to `access_log` with the given `purpose` (default `document_open`).
- * Traveler: own order only; also logged.
- * Refusals: not_found, staff_required, mfa_required, file_deleted.
+ * Traveler: own uploads of their own order only (anything else is `not_found`); also logged.
+ * The stored bytes are re-hashed before every link.
+ * Refusals: not_found, staff_required, mfa_required, file_deleted, file_integrity_failed.
  */
 export function issueDocumentLink(db: Db, actor: Actor, input: { documentId: string; purpose?: Extract<AccessPurpose, 'document_open' | 'portal_upload' | 'assist_view'> }): Promise<{ url: string; expiresAt: Date; mime: string; sha256: string }> {
   return inTx(db, async (ctx) => {
-    const [doc] = await ctx.tx.select().from(documents).where(eq(documents.id, input.documentId));
+    const [doc] = await ctx.tx.select().from(documents).where(eq(documents.id, needUuid(input.documentId, 'documentId')));
     if (!doc) return refuse('not_found', { what: 'document' });
     const order = await loadOrder(ctx, { orderId: doc.orderId }, false);
-    if (actor.kind === 'traveler') requireOwner(actor, order);
-    else await requireStaff(ctx, actor);
+    if (actor.kind === 'traveler') {
+      requireOwner(actor, order);
+      // The owner gets links to their own uploads only. Staff-side files (receipts, converted copies) do not
+      // exist for them, and the decision file goes through `issueDecisionLink`.
+      if (doc.source !== 'traveler') return refuse('not_found', { what: 'document' });
+    } else await requireStaff(ctx, actor);
     if (!doc.storageKey || doc.deletedAt) return refuse('file_deleted');
+    // Never link to bytes that are not the bytes that were uploaded.
+    await verifiedBytes(ctx, doc);
     const url = await ctx.deps.fileStore.signedUrl(doc.storageKey, { expiresInSeconds: POLICY.fileLinkSeconds, contentType: doc.mime });
     await logAccess(ctx, actor, actor.kind === 'traveler' ? 'document_open' : (input.purpose ?? 'document_open'), { orderId: order.id, applicationId: doc.applicationId, documentId: doc.id });
     return { url, expiresAt: new Date(ctx.now.getTime() + POLICY.fileLinkSeconds * 1000), mime: doc.mime, sha256: doc.sha256 };
@@ -204,6 +272,7 @@ export function listOrderDocuments(db: Db, actor: Actor, input: { orderId: strin
     if (actor.kind === 'traveler') requireOwner(actor, order);
     else await requireStaff(ctx, actor);
     const rows = await ctx.tx.select().from(documents).where(and(eq(documents.orderId, order.id), isNull(documents.supersededAt))).orderBy(documents.createdAt);
-    return rows.filter((d) => actor.kind !== 'traveler' || d.source !== 'derived').map(toDocumentView);
+    // The owner sees their own uploads; staff-side files are not listed for them.
+    return rows.filter((d) => actor.kind !== 'traveler' || d.source === 'traveler').map(toDocumentView);
   });
 }

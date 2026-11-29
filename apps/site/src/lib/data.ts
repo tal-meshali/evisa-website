@@ -1,0 +1,52 @@
+/**
+ * Server-only data access: the one Db handle of the process, the country resolver and the country states.
+ * Nothing here may be imported from a client component (the import of 'server-only' enforces it).
+ */
+import 'server-only';
+import { getCountry, getCountryBySlug, listCountries, publicProjection, type CountryConfig, type OfferedCountry } from '@evisa/countries';
+import { createDbFromEnv, devCountries, getCountryStates, type CountryResolver, type Db } from '@evisa/db';
+import { IS_PRODUCTION, SITE_URL } from './env';
+
+/**
+ * In production the registry is used as it is (unverified configs cannot go Live). Anywhere else every
+ * offered config counts as verified, otherwise nothing could be ordered locally (see @evisa/db README).
+ */
+export const countries: CountryResolver = IS_PRODUCTION ? getCountry : devCountries(getCountry);
+
+type SiteDb = ReturnType<typeof createDbFromEnv>;
+const globalRef = globalThis as unknown as { __evisaSiteDb?: SiteDb };
+
+/** One pool per process (kept on globalThis so the dev server's hot reload does not open a new one). */
+export function db(): SiteDb {
+  globalRef.__evisaSiteDb ??= createDbFromEnv({ countries, fileBaseUrl: `${SITE_URL}/files` });
+  return globalRef.__evisaSiteDb;
+}
+export type { Db };
+
+export { getCountryBySlug, listCountries, publicProjection };
+
+export function offeredCountry(code: string): OfferedCountry | undefined {
+  const c = countries(code);
+  return c && c.availability === 'offered' ? c : undefined;
+}
+
+export type CountryState = 'live' | 'draft' | 'comingSoon';
+
+/** Live or Draft for offered countries (from the database), comingSoon otherwise. A failed read means Draft. */
+export async function countryStates(): Promise<Record<string, CountryState>> {
+  let states: Record<string, 'draft' | 'live'> = {};
+  try {
+    states = await getCountryStates(db(), { kind: 'system', id: 'site' }, {});
+  } catch (error) {
+    console.error('country state read failed', error instanceof Error ? error.name : 'error');
+  }
+  const out: Record<string, CountryState> = {};
+  for (const c of listCountries()) out[c.code] = c.availability === 'offered' ? (states[c.code] === 'live' ? 'live' : 'draft') : 'comingSoon';
+  return out;
+}
+
+/** The official government link, or undefined when the config says it is a stand-in (show no link). */
+export function officialUrl(config: CountryConfig): string | undefined {
+  if (config.availability === 'offered') return config.portal.officialUrl;
+  return config.officialUrlPlaceholder ? undefined : config.officialUrl;
+}

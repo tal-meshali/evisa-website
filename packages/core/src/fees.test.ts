@@ -89,4 +89,7 @@ describe('quoteOrder', () => {
     expect(() => quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [adult('a'), adult('a')], fx: FIXTURE_FX })).toThrow(/duplicate_traveler/);
     expect(() => quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [adult('a')], fx: [] })).toThrow(/fx_rate_missing/);
   });
+  it('refuses a conversion that leaves the safe integer range (review N2)', () => {
+    expect(() => convertToIls(Number.MAX_SAFE_INTEGER, 'USD', [{ from: 'USD', to: 'ILS', rate: '99999999', source: 't', asOf: '2026-11-29' }])).toThrow(RangeError);
+  });
 });

@@ -2,9 +2,9 @@
  * Traveler-side services: accounts, draft orders, answers, consents, quote and price freeze.
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
-  compileValidator, hardDeadline, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
+  checkApplyWindow, compileValidator, hardDeadline, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
   type Actor, type Answers, type AnswerValue, type ApplicationStatus, type FxRate, type Quote, type ValidationIssue,
 } from '@evisa/core';
 import { blindIndex, generateDataKey, sha256Hex } from '@evisa/core/server';
@@ -13,9 +13,10 @@ import type { Db } from '../client';
 import { refuse } from '../errors';
 import { applications, checkResults, checkRuns, consents, countryState, documents, infoRequests, orderLines, orders, priceSnapshots, staff, users } from '../schema';
 import { runChecksIn } from './checks';
+import { applyTransition } from './transition';
 import {
-  configFor, dataKey, inTx, loadApplication, loadOrder, logActivity, orderApplications, purgeAfter, readAnswers, readTripAnswers,
-  requireOwner, requireStaff, sealAnswers, sealTripAnswers, strOrNull, today, type ApplicationRow, type Ctx, type OrderRow,
+  configFor, configOrNone, dataKey, enqueue, inTx, loadApplication, loadOrder, logActivity, orderApplications, purgeAfter, readAnswers, readTripAnswers,
+  refreshPurgeAfter, requireOwner, requireStaff, sealAnswers, sealTripAnswers, strOrNull, today, type ApplicationRow, type Ctx, type OrderRow,
 } from './internal';
 
 const MAX_TRAVELERS = 10;
@@ -136,9 +137,9 @@ export async function orderView(ctx: Ctx, order: OrderRow): Promise<OrderView> {
   const key = purged ? null : await dataKey(ctx, order);
   const open = await ctx.tx.select().from(infoRequests).innerJoin(applications, eq(applications.id, infoRequests.applicationId))
     .where(and(eq(applications.orderId, order.id), isNull(infoRequests.resolvedAt)));
-  const config = ctx.deps.countries(order.countryCode);
+  const config = configOrNone(ctx, order);
   const accepted = await ctx.tx.select().from(consents).where(eq(consents.orderId, order.id));
-  const missingConsents = config?.availability === 'offered'
+  const missingConsents = config
     ? config.declarations.filter((d) => !accepted.some((c) => c.declarationKey === d.key && c.version === d.version)).map((d) => ({ key: d.key, version: d.version }))
     : [];
   const views: TravelerApplicationView[] = [];
@@ -295,7 +296,7 @@ export function updateTrip(db: Db, actor: Actor, input: { orderId: string; arriv
       productCode: input.productCode ?? order.productCode,
     };
     checkTrip(next);
-    const config = configFor(ctx, order.countryCode);
+    const config = configFor(ctx, order);
     if (!config.products.some((p) => p.code === next.productCode)) refuse('unknown_product');
     const [updated] = await ctx.tx.update(orders).set(next).where(eq(orders.id, order.id)).returning();
     await mirrorDatesToAnswers(ctx, updated!, config);
@@ -320,8 +321,9 @@ export function addTraveler(db: Db, actor: Actor, input: { orderId: string }): P
 }
 
 /** Remove a traveler from an unpaid draft (their answers go with them). Refusals: not_found, order_paid, last_traveler. */
-export function removeTraveler(db: Db, actor: Actor, input: { applicationId: string }): Promise<void> {
-  return inTx(db, async (ctx) => {
+export async function removeTraveler(db: Db, actor: Actor, input: { applicationId: string }): Promise<void> {
+  const fileKeys: string[] = [];
+  await inTx(db, async (ctx) => {
     const { app, order } = await loadApplication(ctx, input.applicationId);
     editableUnpaid(actor, order);
     const apps = await orderApplications(ctx, order.id);
@@ -332,13 +334,15 @@ export function removeTraveler(db: Db, actor: Actor, input: { applicationId: str
     for (const r of runs) await ctx.tx.delete(checkResults).where(eq(checkResults.runId, r.id));
     await ctx.tx.delete(checkRuns).where(eq(checkRuns.applicationId, app.id));
     const docs = await ctx.tx.select().from(documents).where(eq(documents.applicationId, app.id));
-    for (const d of docs) if (d.storageKey) await ctx.deps.fileStore.delete(d.storageKey);
+    for (const d of docs) if (d.storageKey) fileKeys.push(d.storageKey);
     await ctx.tx.delete(documents).where(eq(documents.applicationId, app.id));
     await logActivity(ctx, actor, { action: 'traveler.removed', orderId: order.id, applicationId: app.id, meta: { position: app.position, documents: docs.length } });
     await ctx.tx.delete(applications).where(eq(applications.id, app.id));
     let position = 0;
     for (const a of apps) if (a.id !== app.id) await ctx.tx.update(applications).set({ position: position++ }).where(eq(applications.id, a.id));
   });
+  // Files go only after the rows are gone for good; a failed delete leaves an orphan file, never a broken row.
+  for (const key of fileKeys) await db.deps.fileStore.delete(key).catch(() => undefined);
 }
 
 export interface SaveResult {
@@ -348,7 +352,34 @@ export interface SaveResult {
   issues: ValidationIssue[];
 }
 
-const isAnswerValue = (v: unknown): v is AnswerValue => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+// Control characters are never part of an answer (tab and line breaks are allowed in long text).
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const isAnswerValue = (v: unknown): v is AnswerValue =>
+  v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 4000 && !CONTROL.test(v));
+
+/** Answers that decide the price (child price, nationality). */
+const PRICE_KEYS: readonly string[] = [WELL_KNOWN_KEYS.dateOfBirth, WELL_KNOWN_KEYS.nationality];
+
+/**
+ * After payment the traveler can change only what an agent asked for: the application must be `needs_info`
+ * and every key must be an unreplaced or replaced item of an open info request of this order.
+ */
+async function requireRequested(ctx: Ctx, orderId: string, applicationId: string | null, keys: string[], type: 'field' | 'document'): Promise<void> {
+  const open = await ctx.tx.select({ r: infoRequests }).from(infoRequests).innerJoin(applications, eq(applications.id, infoRequests.applicationId))
+    .where(and(eq(applications.orderId, orderId), isNull(infoRequests.resolvedAt), applicationId ? eq(infoRequests.applicationId, applicationId) : undefined));
+  const asked = new Set(open.flatMap(({ r }) => r.items.filter((i) => i.type === type).map((i) => i.key)));
+  if (open.length === 0) refuse('not_editable', { reason: 'paid' });
+  for (const k of keys) if (!asked.has(k)) refuse('not_editable', { reason: 'not_requested', key: k });
+}
+export { requireRequested };
+
+/**
+ * The answers or trip answers of a paid order changed: every application that was already marked ready goes
+ * back to draft (through the one status writer, which also clears the filing's ticks), so an agent looks again.
+ */
+async function reopenReady(ctx: Ctx, actor: Actor, order: OrderRow, apps: ApplicationRow[]): Promise<void> {
+  for (const a of apps) if (a.status === 'ready_to_submit') await applyTransition(ctx, actor, order, a, 'returnToDraft', { answersChanged: true });
+}
 
 /** Mark matching items of the open info request as replaced. */
 export async function markInfoItems(ctx: Ctx, applicationId: string, type: 'field' | 'document', keys: string[]): Promise<void> {
@@ -374,8 +405,10 @@ export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string
     requireOwner(actor, order);
     if (order.purgedAt) refuse('order_purged');
     if (!TRAVELER_EDITABLE.includes(app.status)) refuse('not_editable', { status: app.status });
+    // After payment only the info-request path is open: needs_info, and only the fields that were asked for.
+    if (order.paidAt && app.status !== 'needs_info') refuse('not_editable', { status: app.status, reason: 'paid' });
     if (app.answersVersion !== input.expectedVersion) refuse('version_conflict', { currentVersion: app.answersVersion });
-    const config = configFor(ctx, order.countryCode);
+    const config = configFor(ctx, order);
     const validator = compileValidator(config.fields);
     const keys = Object.keys(input.answers ?? {});
     if (keys.length === 0) refuse('invalid_input', { field: 'answers' });
@@ -383,13 +416,16 @@ export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string
       if (k !== WELL_KNOWN_KEYS.passportMrz && validator.field(k)?.level !== 'traveler') refuse('unknown_field', { key: k });
       if (!isAnswerValue(input.answers[k])) refuse('invalid_input', { field: k });
     }
+    if (order.paidAt) await requireRequested(ctx, order.id, app.id, keys.filter((k) => k !== WELL_KNOWN_KEYS.passportMrz), 'field');
     const key = await dataKey(ctx, order);
-    const answers = { ...(await readAnswers(ctx, order, app, key)) };
+    const before = await readAnswers(ctx, order, app, key);
+    const answers = { ...before };
     for (const k of keys) {
       const v = input.answers[k]!;
       if (v === null) delete answers[k];
       else answers[k] = typeof v === 'string' ? v.trim() : v;
     }
+    const priceBasisChanged = PRICE_KEYS.some((k) => keys.includes(k) && (answers[k] ?? null) !== (before[k] ?? null));
     const passport = strOrNull(answers[WELL_KNOWN_KEYS.passportNumber]);
     const version = app.answersVersion + 1;
     const sealed = sealAnswers(key, app.id, answers);
@@ -402,6 +438,12 @@ export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string
     app.answersVersion = version;
     await logActivity(ctx, actor, { action: 'answers.saved', orderId: order.id, applicationId: app.id, fields: keys, meta: { version } });
     await markInfoItems(ctx, app.id, 'field', keys);
+    if (priceBasisChanged) {
+      // The frozen price was made for the old date of birth or nationality: unpaid, it is dropped (quote again);
+      // paid, the money cannot follow the edit, so an admin is told.
+      if (!order.paidAt) await dropPrice(ctx, order.id);
+      else await enqueue(ctx, 'admin.alert', order.id, { kind: 'price_basis_changed', orderId: order.id, publicNo: order.publicNo, applicationId: app.id });
+    }
     if (order.paidAt) await runChecksIn(ctx, actor, order, app, 'traveler_edit');
     const rc = { today: today(ctx), arrivalDate: order.arrivalDate, exitDate: order.exitDate, answers, tripAnswers: await readTripAnswers(ctx, order, key) };
     return { version, issues: keys.filter((k) => validator.has(k)).flatMap((k) => validator.validateField(k, answers[k], rc)) };
@@ -425,14 +467,17 @@ export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; 
     if (order.purgedAt) refuse('order_purged');
     const apps = await orderApplications(ctx, order.id);
     if (!apps.some((a) => TRAVELER_EDITABLE.includes(a.status))) refuse('not_editable');
+    if (order.paidAt && !apps.some((a) => a.status === 'needs_info')) refuse('not_editable', { reason: 'paid' });
     if (order.tripAnswersVersion !== input.expectedVersion) refuse('version_conflict', { currentVersion: order.tripAnswersVersion });
-    const validator = compileValidator(configFor(ctx, order.countryCode).fields);
+    const validator = compileValidator(configFor(ctx, order).fields);
     const keys = Object.keys(input.answers ?? {});
     if (keys.length === 0) refuse('invalid_input', { field: 'answers' });
     for (const k of keys) {
       if (validator.field(k)?.level !== 'trip') refuse('unknown_field', { key: k });
       if (!isAnswerValue(input.answers[k])) refuse('invalid_input', { field: k });
     }
+    // After payment: only trip fields an agent asked for, in an open info request of this order.
+    if (order.paidAt) await requireRequested(ctx, order.id, null, keys, 'field');
     const key = await dataKey(ctx, order);
     const answers = { ...(await readTripAnswers(ctx, order, key)) };
     for (const k of keys) {
@@ -443,7 +488,7 @@ export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; 
     const version = order.tripAnswersVersion + 1;
     const patch: Partial<typeof orders.$inferInsert> = { tripAnswersEnc: sealTripAnswers(key, order.id, answers), tripAnswersVersion: version };
     // The config's arrival and exit date fields also drive the deadline, the apply window and the price.
-    const config = configFor(ctx, order.countryCode);
+    const config = configFor(ctx, order);
     const dk = dateKeys(config);
     if (dk && (keys.includes(dk.arrival) || keys.includes(dk.exit))) {
       const arrival = strOrNull(answers[dk.arrival]), exit = strOrNull(answers[dk.exit]);
@@ -454,14 +499,23 @@ export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; 
         const hard = hardDeadline(config.timing, patch.arrivalDate!);
         patch.hardDeadlineAt = hard;
         patch.filingDeadlineAt = order.promisePausedAt || !order.promiseDeadlineAt || hard < order.promiseDeadlineAt ? hard : order.promiseDeadlineAt;
-      } else await dropPrice(ctx, order.id);
+      }
     }
+    // Trip answers (dates above all) can change the price: an unpaid order is always quoted again.
+    if (!order.paidAt) await dropPrice(ctx, order.id);
     await ctx.tx.update(orders).set(patch).where(eq(orders.id, order.id));
     Object.assign(order, patch);
     await logActivity(ctx, actor, { action: 'trip_answers.saved', orderId: order.id, fields: keys, meta: { version } });
-    if (order.paidAt) for (const a of apps) if (TRAVELER_EDITABLE.includes(a.status)) {
-      await markInfoItems(ctx, a.id, 'field', keys);
-      await runChecksIn(ctx, actor, order, a, 'traveler_edit');
+    if (order.paidAt) {
+      // The trip answers belong to every traveler: whoever was already marked ready goes back to draft, and
+      // everyone not yet with the government gets a fresh check run for the new trip answers.
+      await reopenReady(ctx, actor, order, apps);
+      for (const a of apps) if (TRAVELER_EDITABLE.includes(a.status)) {
+        await markInfoItems(ctx, a.id, 'field', keys);
+        await runChecksIn(ctx, actor, order, a, 'traveler_edit');
+      }
+      // A moved trip moves the deletion date with it.
+      if (patch.arrivalDate !== undefined) await refreshPurgeAfter(ctx, order);
     }
     const rc = { today: today(ctx), arrivalDate: order.arrivalDate, exitDate: order.exitDate, answers, tripAnswers: answers };
     return { version, issues: keys.flatMap((k) => validator.validateField(k, answers[k], rc)) };
@@ -477,7 +531,7 @@ export function recordConsents(db: Db, actor: Actor, input: { orderId: string; c
   return inTx(db, async (ctx) => {
     const order = await loadOrder(ctx, { orderId: input.orderId });
     requireOwner(actor, order);
-    const config = configFor(ctx, order.countryCode);
+    const config = configFor(ctx, order);
     let recorded = 0;
     for (const c of input.consents ?? []) {
       const d = config.declarations.find((x) => x.key === c.key && x.version === c.version) ?? refuse('unknown_declaration', { key: c.key, version: c.version });
@@ -495,7 +549,7 @@ export function recordConsents(db: Db, actor: Actor, input: { orderId: string; c
 }
 
 export async function buildQuote(ctx: Ctx, order: OrderRow, apps: ApplicationRow[], fx: readonly FxRate[]): Promise<Quote> {
-  const config = configFor(ctx, order.countryCode);
+  const config = configFor(ctx, order);
   const key = order.wrappedDek ? await dataKey(ctx, order) : null;
   const travelers = [];
   for (const a of apps) {
@@ -525,11 +579,82 @@ export function quoteOrder(db: Db, actor: Actor, input: { orderId: string; fx: F
   });
 }
 
+export interface OrderCompleteness {
+  complete: boolean;
+  trip: { complete: boolean; missingKeys: string[]; issues: ValidationIssue[]; applyWindow: 'too_early' | 'open' | 'too_late' | null };
+  travelers: Array<{ applicationId: string; position: number; complete: boolean; missingKeys: string[]; issues: ValidationIssue[]; missingDocuments: string[] }>;
+  documents: { complete: boolean };
+  consents: { complete: boolean; missing: Array<{ key: string; version: number }> };
+}
+
+export async function completeness(ctx: Ctx, order: OrderRow): Promise<OrderCompleteness> {
+  const config = configFor(ctx, order);
+  const validator = compileValidator(config.fields);
+  const key = await dataKey(ctx, order);
+  const tripAnswers = await readTripAnswers(ctx, order, key);
+  const base = { today: today(ctx), arrivalDate: order.arrivalDate, exitDate: order.exitDate, tripAnswers };
+  const split = (issues: ValidationIssue[]) => ({ missingKeys: issues.filter((i) => i.rule === 'required').map((i) => i.fieldKey), issues: issues.filter((i) => i.rule !== 'required') });
+  const tripIssues = validator.validate({ ...base, answers: tripAnswers }, 'trip');
+  const apps = await orderApplications(ctx, order.id);
+  const docs = apps.length ? await ctx.tx.select().from(documents).where(and(inArray(documents.applicationId, apps.map((a) => a.id)), eq(documents.source, 'traveler'), isNull(documents.supersededAt), isNull(documents.deletedAt))) : [];
+  const travelers = [];
+  for (const a of apps) {
+    const issues = validator.validate({ ...base, answers: await readAnswers(ctx, order, a, key) }, 'traveler');
+    const missingDocuments = config.documents.filter((d) => d.required && !docs.some((x) => x.applicationId === a.id && x.kind === d.kind)).map((d) => d.kind);
+    travelers.push({ applicationId: a.id, position: a.position, complete: issues.length === 0 && missingDocuments.length === 0, ...split(issues), missingDocuments });
+  }
+  const accepted = await ctx.tx.select().from(consents).where(eq(consents.orderId, order.id));
+  const missing = config.declarations.filter((d) => !accepted.some((c) => c.declarationKey === d.key && c.version === d.version)).map((d) => ({ key: d.key, version: d.version }));
+  const applyWindow = order.arrivalDate ? checkApplyWindow(config.timing, order.arrivalDate, today(ctx)).state : null;
+  const trip = { complete: tripIssues.length === 0 && !!order.arrivalDate && applyWindow !== 'too_late', ...split(tripIssues), applyWindow };
+  const documentsComplete = travelers.every((t) => t.missingDocuments.length === 0);
+  return {
+    complete: trip.complete && travelers.every((t) => t.complete) && missing.length === 0,
+    trip, travelers, documents: { complete: documentsComplete }, consents: { complete: missing.length === 0, missing },
+  };
+}
+
+
+/**
+ * The pay gate: the country is Live, every required answer, document and the trip dates are there, and every
+ * declaration of the config was accepted. Refusals: country_not_live, order_incomplete, consents_missing.
+ */
+export async function assertPayable(ctx: Ctx, order: OrderRow): Promise<void> {
+  if (!(await isLive(ctx, order.countryCode))) refuse('country_not_live', { countryCode: order.countryCode });
+  const c = await completeness(ctx, order);
+  if (!c.trip.complete || !c.travelers.every((t) => t.complete)) refuse('order_incomplete', { completeness: { trip: c.trip, travelers: c.travelers } });
+  if (!c.consents.complete) refuse('consents_missing', { missing: c.consents.missing });
+}
+
+/** Write the frozen price for a quote (replacing any earlier one) and pin the order to the config it was priced under. */
+export async function freezeIn(ctx: Ctx, actor: Actor, order: OrderRow, quote: Quote, action: 'price.frozen' | 'payment.started'): Promise<PriceSnapshotView> {
+  const config = configFor(ctx, order);
+  if (order.configVersion !== config.version) {
+    await ctx.tx.update(orders).set({ configVersion: config.version }).where(eq(orders.id, order.id));
+    order.configVersion = config.version;
+  }
+  await dropPrice(ctx, order.id);
+  const [snap] = await ctx.tx.insert(priceSnapshots).values({
+    orderId: order.id, configVersion: config.version, currency: 'ILS', governmentTotalMinor: quote.totals.governmentFeeMinor,
+    serviceTotalMinor: quote.totals.serviceFeeMinor, totalMinor: quote.totals.totalMinor, fx: quote.fx, frozenAt: ctx.now,
+  }).returning();
+  await ctx.tx.insert(orderLines).values(quote.lines.map((l) => ({
+    orderId: order.id, priceSnapshotId: snap!.id, applicationId: l.travelerRef, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS',
+    originalAmountMinor: l.original.amountMinor, originalCurrency: l.original.currency, createdAt: ctx.now,
+  })));
+  await logActivity(ctx, actor, { action, orderId: order.id, meta: { priceSnapshotId: snap!.id, totalMinor: quote.totals.totalMinor, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor, lines: quote.lines.length } });
+  return (await activePrice(ctx, order.id))!;
+}
+
 /**
  * Freeze the price before sending the traveler to the gateway: writes `price_snapshots` (with the exchange
  * rates used) and one `order_lines` row per traveler per fee type. Replaces any earlier frozen price of the
  * unpaid order. Charge exactly these lines; `markPaidFromPaymentEvent` compares the event with them.
- * Owner or system. Refusals: not_found, order_paid, order_purged, trip_dates_missing, plus those of `quoteOrder`.
+ * Runs the same pay gate as `startPayment` (country Live, order complete, declarations accepted), so a price
+ * can never be frozen, and so an order never paid, without the consent records. Prefer `startPayment`, which
+ * also detects a stale total. Owner or system.
+ * Refusals: not_found, order_paid, order_purged, trip_dates_missing, country_not_live, order_incomplete,
+ * consents_missing, plus those of `quoteOrder`.
  */
 export function freezePriceSnapshot(db: Db, actor: Actor, input: { orderId: string; fx: FxRate[] }): Promise<PriceSnapshotView> {
   return inTx(db, async (ctx) => {
@@ -539,18 +664,8 @@ export function freezePriceSnapshot(db: Db, actor: Actor, input: { orderId: stri
     if (order.purgedAt) refuse('order_purged');
     if (order.paidAt) refuse('order_paid');
     if (!order.arrivalDate) refuse('trip_dates_missing');
+    await assertPayable(ctx, order);
     const quote = await buildQuote(ctx, order, await orderApplications(ctx, order.id), input.fx ?? []);
-    await dropPrice(ctx, order.id);
-    const [snap] = await ctx.tx.insert(priceSnapshots).values({
-      orderId: order.id, configVersion: order.configVersion, currency: 'ILS', governmentTotalMinor: quote.totals.governmentFeeMinor,
-      serviceTotalMinor: quote.totals.serviceFeeMinor, totalMinor: quote.totals.totalMinor, fx: quote.fx, frozenAt: ctx.now,
-    }).returning();
-    await ctx.tx.insert(orderLines).values(quote.lines.map((l) => ({
-      orderId: order.id, priceSnapshotId: snap!.id, applicationId: l.travelerRef, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS',
-      originalAmountMinor: l.original.amountMinor, originalCurrency: l.original.currency, createdAt: ctx.now,
-    })));
-    await logActivity(ctx, actor, { action: 'price.frozen', orderId: order.id, meta: { priceSnapshotId: snap!.id, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor, lines: quote.lines.length } });
-    return (await activePrice(ctx, order.id))!;
+    return freezeIn(ctx, actor, order, quote, 'price.frozen');
   });
 }
-

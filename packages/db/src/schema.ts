@@ -63,6 +63,7 @@ export const filings = pgTable('filings', {
   position: integer('position').notNull(),
   unit: text('unit').$type<'family' | 'group' | 'person'>().notNull(),
   govReference: text('gov_reference'),
+  govReferenceHmac: text('gov_reference_hmac'),
   govReferenceSetBy: uuid('gov_reference_set_by'),
   govReferenceSetAt: ts('gov_reference_set_at'),
   submittedAt: ts('submitted_at'),
@@ -136,6 +137,7 @@ export const checkRuns = pgTable('check_runs', {
   applicationId: uuid('application_id').notNull(),
   trigger: text('trigger').$type<'payment' | 'traveler_edit' | 'info_resolved' | 'staff'>().notNull(),
   answersVersion: integer('answers_version').notNull(),
+  tripAnswersVersion: integer('trip_answers_version').notNull(),
   createdByKind: text('created_by_kind').notNull(),
   createdById: text('created_by_id').notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
@@ -201,7 +203,8 @@ export const payments = pgTable('payments', {
   occurredAt: ts('occurred_at'),
   amountMinor: money('amount_minor').notNull(),
   currency: text('currency').notNull(),
-  status: text('status').notNull(),
+  status: text('status').$type<'succeeded' | 'unmatched'>().notNull(),
+  unmatchedReason: text('unmatched_reason'),
   receivedAt: ts('received_at').notNull().defaultNow(),
 });
 

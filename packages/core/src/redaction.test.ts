@@ -40,4 +40,19 @@ describe('redaction', () => {
     ]);
     expect(redactSensitive(text, known, { referenceYear: 2026 })).toBe('Passport [removed], born [removed].');
   });
+  // Review S7: forms that passed the first version of the filter.
+  it('finds the known values in other scripts, separators and forms', () => {
+    const k = { passportNumbers: ['ZZ7654321'], datesOfBirth: ['1985-07-23'] };
+    for (const t of ['ZZ７６５４３２１', 'ZZ٧٦٥٤٣٢١', 'passport ending 654321', 'zz 765'])
+      expect(kinds(t, k, false), t).toEqual(['known_passport_number']);
+    for (const t of ['23 ביולי 1985', '23-Jul-85', '23jul1985', '850723', '23–07–1985', '23\\07\\1985', '23,07,1985', '1985 - 07 - 23', 'born July 1985', 'יולי 1985', '２３/０７/１９８５'])
+      expect(kinds(t, k, false), t).toEqual(['known_date_of_birth']);
+  });
+  it('flags wider shapes of an unknown passport number, but not dates ahead, order numbers or phone numbers', () => {
+    for (const t of ['AB-1234567', 'ABC123456', 'number 1234567890', 'it is 12 345 678']) expect(kinds(t, { passportNumbers: [], datesOfBirth: [] }), t).toEqual(['passport_number_shape']);
+    for (const t of ['arriving 2027-01-20', 'order DV-20418', 'call +972 3-555-0100', 'the form changed in July 2025', 'pay 16600 agorot']) expect(kinds(t, { passportNumbers: [], datesOfBirth: [] }), t).toEqual([]);
+  });
+  it('reports positions in the text as typed', () => {
+    expect(findSensitiveInText('x ZZ７６５４３２１ y', { passportNumbers: ['ZZ7654321'] }, { shapes: false })).toEqual([{ kind: 'known_passport_number', index: 2, length: 9 }]);
+  });
 });

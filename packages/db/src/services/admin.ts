@@ -5,24 +5,27 @@ import { and, asc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { canGoLive } from '@evisa/countries';
 import type { Actor } from '@evisa/core';
 import type { Db } from '../client';
-import { refuse } from '../errors';
-import { applications, countryState, documents, emailLog, infoRequests, orders, outbox } from '../schema';
-import { inTx, logActivity, requireStaff, requireSystem } from './internal';
+import { guarded, refuse } from '../errors';
+import { applications, checkResults, checkRuns, countryState, documents, emailLog, filings, formReports, govFeePayments, infoRequests, orders, outbox, refunds } from '../schema';
+import { cleanSystemText, inTx, logActivity, needUuid, requireStaff, requireSystem } from './internal';
 
 export type CountryStateValue = 'draft' | 'live';
+
+/** What the purge leaves in a text column that may not be empty. */
+const REMOVED = '[deleted]';
 
 /**
  * The Live/Draft state of every country that has a row. A country with no row is `draft`.
  * Readable by anyone on the server (the traveler site needs it); `actor` is accepted for symmetry.
  */
 export async function getCountryStates(db: Db, _actor?: Actor, _input: Record<string, never> = {}): Promise<Record<string, CountryStateValue>> {
-  const rows = await db.orm.select().from(countryState);
+  const rows = await guarded(() => db.orm.select().from(countryState));
   return Object.fromEntries(rows.map((r) => [r.countryCode, r.state]));
 }
 
 /** True when new orders may be started for this country. */
 export async function isCountryLive(db: Db, countryCode: string): Promise<boolean> {
-  const [r] = await db.orm.select().from(countryState).where(eq(countryState.countryCode, countryCode.toUpperCase()));
+  const [r] = await guarded(() => db.orm.select().from(countryState).where(eq(countryState.countryCode, String(countryCode ?? '').toUpperCase())));
   return r?.state === 'live';
 }
 
@@ -76,7 +79,19 @@ export function purgeExpired(db: Db, actor: Actor, input: { now?: Date; limit?: 
       for (const d of docs) if (d.storageKey) { await ctx.deps.fileStore.delete(d.storageKey); filesDeleted++; }
       await ctx.tx.update(documents).set({ storageKey: null, deletedAt: now }).where(and(eq(documents.orderId, o.id), isNull(documents.deletedAt)));
       const apps = await ctx.tx.update(applications).set({ answersEnc: null, surname: null, givenNames: null, passportHmac: null, updatedAt: now }).where(eq(applications.orderId, o.id)).returning({ id: applications.id });
-      if (apps.length) await ctx.tx.update(infoRequests).set({ message: null }).where(inArray(infoRequests.applicationId, apps.map((a) => a.id)));
+      if (apps.length) {
+        const ids = apps.map((a) => a.id);
+        await ctx.tx.update(infoRequests).set({ message: null }).where(inArray(infoRequests.applicationId, ids));
+        // Staff free text that may name the traveler goes too (the amounts, codes and who-did-what stay).
+        const runs = await ctx.tx.select({ id: checkRuns.id }).from(checkRuns).where(inArray(checkRuns.applicationId, ids));
+        if (runs.length) await ctx.tx.update(checkResults).set({ overrideReason: REMOVED }).where(and(inArray(checkResults.runId, runs.map((r) => r.id)), sql`${checkResults.overrideReason} IS NOT NULL`));
+      }
+      await ctx.tx.update(refunds).set({ note: null }).where(eq(refunds.orderId, o.id));
+      const fs = await ctx.tx.select({ id: filings.id }).from(filings).where(eq(filings.orderId, o.id));
+      if (fs.length) {
+        await ctx.tx.update(govFeePayments).set({ note: null }).where(inArray(govFeePayments.filingId, fs.map((f) => f.id)));
+        await ctx.tx.update(formReports).set({ description: REMOVED, resolutionNote: null, portalPage: null }).where(inArray(formReports.filingId, fs.map((f) => f.id)));
+      }
       await ctx.tx.update(orders).set({ tripAnswersEnc: null, wrappedDek: null, purgedAt: now }).where(eq(orders.id, o.id));
       await logActivity(ctx, actor, { action: 'order.purged', orderId: o.id, meta: { documents: docs.length, applications: apps.length, paid: o.paidAt !== null } });
     }
@@ -106,7 +121,8 @@ export function claimOutbox(db: Db, actor: Actor, input: { limit?: number; topic
 export function completeOutbox(db: Db, actor: Actor, input: { id: string; error?: string }): Promise<void> {
   return inTx(db, async (ctx) => {
     requireSystem(actor);
-    await ctx.tx.update(outbox).set(input.error ? { lastError: input.error.slice(0, 500) } : { processedAt: ctx.now, lastError: null }).where(eq(outbox.id, input.id));
+    // The error text comes from a mail or queue library: it is cut short and blanked where it looks like passport data.
+    await ctx.tx.update(outbox).set(input.error ? { lastError: cleanSystemText(ctx, String(input.error), 500) } : { processedAt: ctx.now, lastError: null }).where(eq(outbox.id, needUuid(input.id, 'id')));
   });
 }
 
@@ -114,7 +130,10 @@ export function completeOutbox(db: Db, actor: Actor, input: { id: string; error?
 export function logEmail(db: Db, actor: Actor, input: { orderId?: string; kind: 'payment_received' | 'action_needed' | 'filed' | 'decision_ready'; toEmail: string; outboxId?: string; status: 'sent' | 'failed'; providerMessageId?: string }): Promise<{ emailLogId: string }> {
   return inTx(db, async (ctx) => {
     requireSystem(actor);
-    const [r] = await ctx.tx.insert(emailLog).values({ orderId: input.orderId ?? null, kind: input.kind, toEmail: input.toEmail, outboxId: input.outboxId ?? null, status: input.status, providerMessageId: input.providerMessageId ?? null, sentAt: ctx.now }).returning();
+    if (!['payment_received', 'action_needed', 'filed', 'decision_ready'].includes(input.kind)) refuse('invalid_input', { field: 'kind' });
+    if (input.status !== 'sent' && input.status !== 'failed') refuse('invalid_input', { field: 'status' });
+    if (typeof input.toEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.toEmail) || input.toEmail.length > 254) refuse('invalid_input', { field: 'toEmail' });
+    const [r] = await ctx.tx.insert(emailLog).values({ orderId: input.orderId ? needUuid(input.orderId, 'orderId') : null, kind: input.kind, toEmail: input.toEmail.toLowerCase(), outboxId: input.outboxId ? needUuid(input.outboxId, 'outboxId') : null, status: input.status, providerMessageId: cleanSystemText(ctx, input.providerMessageId, 200), sentAt: ctx.now }).returning();
     return { emailLogId: r!.id };
   });
 }

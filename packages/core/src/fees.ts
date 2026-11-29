@@ -90,7 +90,9 @@ export function convertToIls(amountMinor: number, currency: string, rates: reado
   // ILS minor = amountMinor / 10^exp(from) * rate * 100
   const num = BigInt(amountMinor) * rateInt * 100n;
   const den = 10n ** BigInt(frac.length) * 10n ** BigInt(currencyExponent(currency));
-  return { amountMinor: Number((num * 2n + den) / (den * 2n)), rate };
+  const ils = (num * 2n + den) / (den * 2n);
+  if (ils > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('converted amount is too large');
+  return { amountMinor: Number(ils), rate };
 }
 
 export function quoteOrder(
