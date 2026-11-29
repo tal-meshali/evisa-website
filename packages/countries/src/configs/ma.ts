@@ -23,30 +23,33 @@ const CHECK = 'Home page: "Do I need a visa?" check';
 const PERSONAL = 'Personal information';
 const PASSPORT = 'Personal information: passport';
 const TRIP = 'Further information: trip';
+const ELIGIBILITY = 'Eligibility (first step of the form)';
+/** Every page the portal shows, in its order. Pages without a mapped field are listed too. */
+const PAGES = [CHECK, 'Email verification', ELIGIBILITY, 'Travel conditions', PERSONAL, PASSPORT, TRIP, 'Attachments'];
 const MB = 1024 * 1024;
 
 /**
- * The seven statements the portal makes the applicant tick ("Travel Conditions" page), worded as the
- * family filler recorded them. They are shown to the traveler, who accepts them for everyone on the
+ * The seven statements the portal makes the applicant tick ("Travel Conditions" page), copied word for
+ * word from the family filler's fill.js (not from the live page). They are shown to the traveler, who accepts them for everyone on the
  * order, so the agent never ticks a statement the traveler did not make.
  */
 const travelConditions: DeclarationInput[] = [
-  { key: 'maRefusedNotRefundable', version: 1, source: 'government', text: en('Any refused request is non-refundable.') },
-  { key: 'maTravelingForTourism', version: 1, source: 'government', text: en('I am traveling for tourism purposes.') },
+  { key: 'maRefusedNotRefundable', version: 1, source: 'government', text: en('Any refused request is non-refundable') },
+  { key: 'maTravelingForTourism', version: 1, source: 'government', text: en('I am traveling for tourism purposes') },
   {
     key: 'maInformationAccurate',
     version: 1,
     source: 'government',
-    text: en('I certify the accuracy of the information provided; in case of error my request will be refused.'),
+    text: en('I certify the accuracy of the information provided; in case of error my request will be refused'),
   },
-  { key: 'maPassportValidOnExit', version: 1, source: 'government', text: en('I have a valid passport when leaving Morocco.') },
-  { key: 'maHotelOrInvitation', version: 1, source: 'government', text: en('I have a hotel reservation or an invitation.') },
-  { key: 'maReturnTicket', version: 1, source: 'government', text: en('I have a return ticket.') },
+  { key: 'maPassportValidOnExit', version: 1, source: 'government', text: en('I have a valid passport when leaving Morocco') },
+  { key: 'maHotelOrInvitation', version: 1, source: 'government', text: en('I have hotel reservation or an invitation') },
+  { key: 'maReturnTicket', version: 1, source: 'government', text: en('I have return ticket') },
   {
     key: 'maSufficientFunds',
     version: 1,
     source: 'government',
-    text: en('I have sufficient financial means (70 EUR per day minimum).'),
+    text: en('I have sufficient financial means (70 EUR per day minimum)'),
   },
 ];
 
@@ -67,7 +70,7 @@ export const ma: OfferedCountryInput = {
   products: [
     {
       code: 'evisa-standard',
-      name: en('eVisa · single entry, standard processing'),
+      name: en('eVisa · single entry, standard processing (about 3 business days)'),
       entries: 'single',
       validityDays: 180,
       stayDays: 30,
@@ -75,7 +78,7 @@ export const ma: OfferedCountryInput = {
     },
     {
       code: 'evisa-express',
-      name: en('eVisa · single entry, express processing'),
+      name: en('eVisa · single entry, express processing (about 1 business day)'),
       entries: 'single',
       validityDays: 180,
       stayDays: 30,
@@ -108,52 +111,93 @@ export const ma: OfferedCountryInput = {
   timing: {
     earliestDaysBeforeArrival: 150,
     latestDaysBeforeArrival: 7,
-    passportValidDays: 90,
-    passportValidFrom: 'arrival',
+    /**
+     * Official rule: valid 90 days or more from the application day, and past the departure date. The
+     * schema counts from arrival or exit only, so the stored rule is the half it can express (valid on
+     * exit). The 90-day half is an agent check in the review step. Marked illustrative.
+     */
+    passportValidDays: 0,
+    passportValidFrom: 'exit',
+    /** Standard processing. Express is about 1 business day; the schema has one number per country. */
     typicalDecisionDays: 3,
     filingPromiseHours: 16,
+    illustrative: ['earliestDaysBeforeArrival', 'latestDaysBeforeArrival', 'passportValidDays', 'typicalDecisionDays', 'filingPromiseHours'],
   },
   fields: [
     ...sharedFields({
-      nationality: { page: CHECK, name: 'Nationality (first list)', order: 1, transform: 'map', map: { ISR: 'ISRAEL' } },
-      'home.country': { page: CHECK, name: 'Country of residence (second list)', order: 2, transform: 'map', map: { ISR: 'ISRAEL' } },
+      nationality: {
+        page: CHECK,
+        name: 'Nationality (first list)',
+        order: 1,
+        transform: 'map',
+        map: { ISR: 'ISRAEL' },
+        also: [
+          { page: ELIGIBILITY, name: 'Nationality [nationaliteActuel]', order: 1 },
+          { page: PERSONAL, name: 'Nationality [nationaliteActuel]', order: 7 },
+        ],
+      },
+      'home.country': {
+        page: CHECK,
+        name: 'Country of residence (second list)',
+        order: 2,
+        transform: 'map',
+        map: { ISR: 'ISRAEL' },
+        also: [{ page: ELIGIBILITY, name: 'Country of residence [refPaysResidence]', order: 2 }],
+      },
       'passport.type': {
         page: CHECK,
         name: 'Passport type (third list)',
         order: 3,
         transform: 'map',
         map: { ordinary: 'ORDINARY PASSPORT' },
+        also: [
+          { page: ELIGIBILITY, name: 'Passport type [refTypePasseport]', order: 4 },
+          { page: PASSPORT, name: 'Passport type [refTypePasseport]', order: 1 },
+        ],
       },
       surname: { page: PERSONAL, name: 'Surname [nom]', order: 1, transform: 'upper' },
       givenNames: { page: PERSONAL, name: 'Given names [prenom]', order: 2, transform: 'upper' },
-      dateOfBirth: { page: PERSONAL, name: 'Date of birth [dateNaissance] (dd/MM/yyyy)', order: 3, transform: 'dateDMYSlash' },
+      dateOfBirth: {
+        page: PERSONAL,
+        name: 'Date of birth [dateNaissance] (dd/MM/yyyy)',
+        order: 3,
+        transform: 'dateDMYSlash',
+        // The Eligibility step asks for it first: the emailed link carries no date of birth.
+        also: [{ page: ELIGIBILITY, name: 'Date of birth [dateNaissance] (dd/MM/yyyy)', order: 3 }],
+      },
       mobile: {
         page: PERSONAL,
         name: 'Telephone [telephone] (pick the country in the flag list, then the national number)',
         order: 5,
         transform: 'e164',
       },
-      sex: { page: PERSONAL, name: 'Sex (from the mock; not seen on the live form)', order: 8, transform: 'map', map: { F: 'Female', M: 'Male' } },
+      sex: { page: PERSONAL, name: 'Sex (from the mock; not seen on the live form)', order: 9, transform: 'map', map: { F: 'Female', M: 'Male' } },
       'passport.number': { page: PASSPORT, name: 'Passport number [numPasseport]', order: 2, transform: 'upper' },
-      'passport.issuingAuthority': {
-        page: PASSPORT,
-        name: 'Country of issue [refPaysDelivrance] (a country list on the live form: choose the passport’s country; the mock takes this text)',
-        order: 3,
-        transform: 'none',
-      },
       'passport.issueDate': { page: PASSPORT, name: 'Date of issue [dateDelivrance] (dd/MM/yyyy)', order: 4, transform: 'dateDMYSlash' },
       'passport.expiryDate': { page: PASSPORT, name: 'Date of expiry [dateExpiration] (dd/MM/yyyy)', order: 5, transform: 'dateDMYSlash' },
       // email: deliberately unmapped. The address typed on the portal is the order's agency mailbox
       // (plan decision 3): the portal emails the link and the one-time code there.
       // home.line1 ... home.zip, homeAddress: the portal asks only for the country of residence.
+      // passport.issuingAuthority: the live form has a country list instead (passport.issuingCountry below);
+      // only the mock takes the authority as text.
     }),
     placeOfBirth({ page: PERSONAL, name: 'Place of birth [lieuNaissance]', order: 4, transform: 'none' }),
     occupation({
       page: PERSONAL,
       name: 'Profession [refProfession] (a list of 124 options on the live form: choose the closest; "Employee" exists)',
-      order: 7,
+      order: 8,
       transform: 'none',
     }),
+    {
+      key: 'passport.issuingCountry',
+      label: en('Country that issued the passport'),
+      scope: 'country',
+      level: 'traveler',
+      type: 'country',
+      required: true,
+      sensitive: true,
+      official: { page: PASSPORT, name: 'Country of issue [refPaysDelivrance]', order: 3, transform: 'map', map: { ISR: 'ISRAEL' } },
+    },
     {
       key: 'trip.purpose',
       label: en('Purpose of the trip'),
@@ -202,7 +246,7 @@ export const ma: OfferedCountryInput = {
     {
       key: 'trip.entryPoint',
       label: en('Port of entry (optional)'),
-      hint: en('The airport or port where you will enter Morocco. The government form is not known to ask for it.'),
+      hint: en('The airport or port where you will enter Morocco. Helps us if the government asks.'),
       scope: 'country',
       level: 'trip',
       type: 'latinText',
@@ -247,8 +291,8 @@ export const ma: OfferedCountryInput = {
   portal: {
     officialUrl: 'https://www.acces-maroc.ma',
     filingUnit: 'family',
-    /** The mock allows the applicant plus 5 companions. Illustrative: the live limit is unknown. */
-    maxGroup: 6,
+    // No maxGroup: the live limit on family size is unknown (the mock's 5 companions is its own choice).
+    pages: PAGES,
     steps: [
       {
         key: 'eligibilityCheck',
@@ -273,7 +317,12 @@ export const ma: OfferedCountryInput = {
         kind: 'otp',
         byHand: true,
       },
-      { key: 'confirmEligibility', label: en('Check the pre-filled Eligibility step and click Next'), kind: 'fill', byHand: false },
+      {
+        key: 'confirmEligibility',
+        label: en('Eligibility step: check the pre-filled values, type the date of birth (the link does not carry it) and click Next'),
+        kind: 'fill',
+        byHand: false,
+      },
       {
         key: 'travelConditions',
         label: en('Tick the seven travel conditions, only after checking the traveler accepted all seven on our site'),
@@ -298,7 +347,7 @@ export const ma: OfferedCountryInput = {
         kind: 'upload',
         byHand: false,
       },
-      { key: 'review', label: en('Check every field against the passports. Validation is final and the fee is not refunded'), kind: 'review', byHand: true },
+      { key: 'review', label: en('Check every field against the passports, and that each passport is valid at least 90 days from today. Validation is final and the fee is not refunded'), kind: 'review', byHand: true },
       { key: 'finalSubmit', label: en('Validate the application'), kind: 'finalSubmit', byHand: true },
       {
         key: 'payment',
@@ -322,9 +371,10 @@ export const ma: OfferedCountryInput = {
     eligibilityCheckedAt: '2026-11-27',
     notes: [
       'Drafted from the family filler’s live notes (one real application on 2026-11-27 reached Personal Information) and the local mock. The field list has not been confirmed by a watched filing.',
-      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form but free text in the mock; how family members are added; the Attachments page; review, validation and payment; whether a CAPTCHA appears on the email step.',
-      'The seven travel conditions are worded as the filler recorded them, not copied from the live page.',
-      'The live limit on family size is unknown (6 comes from the mock). Timing is illustrative except the 30-day stay, the 180-day validity and the passport rule (90 days).',
+      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country; the free-text issuing authority is used by the mock only); how family members are added; the Attachments page; review, validation and payment; whether a CAPTCHA appears on the email step.',
+      'The seven travel conditions are copied word for word from the filler, not from the live page. Conditions for fieldsVerified: compare them with the live page, and record any declaration box on the review page (the mock has one).',
+      'The telephone is sent as +972...; the live widget wants the country picked from a flag list and the national number typed. Names and passport numbers are sent in capitals: our choice.',
+      'The live limit on family size is unknown, so no limit is set. Timing is illustrative except the 30-day stay and the 180-day validity. The official passport rule is 90 days from the application day and valid past departure; the config stores only "valid on exit" (the schema cannot count from the application day) and the agent checks the 90 days at review. The decision time is the standard one; express is about 1 business day.',
       'Fees were seen on the portal on 2026-11-27. The traveler’s own email is not typed on the portal: the agency mailbox is (plan decision 3, pending).',
     ].join(' '),
   },

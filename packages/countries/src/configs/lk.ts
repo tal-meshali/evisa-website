@@ -12,12 +12,29 @@
 import { commonFaqs, commonInfoRequestTemplates } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
 import { occupation, sharedFields } from '../shared-fields';
-import type { OfferedCountryInput } from '../types';
+import type { DeclarationInput, OfferedCountryInput } from '../types';
 
 const en = (text: string) => ({ en: text });
 /** The live form is one page; these are its blocks in the order targets/live.js lists the fields. */
 const FORM = 'Application form (one page per applicant)';
+const COVID = 'COVID-19 vaccination question (pop-up after Next)';
 const yesNo = { true: 'Yes', false: 'No' };
+
+/**
+ * The form ends with an "I confirm ..." tick box. Its exact wording was never recorded, so the text below
+ * says so plainly and states the substance. It must be replaced with the portal's own words after a
+ * watched filing (a condition for `fieldsVerified`).
+ */
+const governmentDeclarations: DeclarationInput[] = [
+  {
+    key: 'lkConfirm',
+    version: 1,
+    source: 'government',
+    text: en(
+      'The Sri Lankan form ends with a statement that begins "I confirm", which we tick for each traveler. We have not yet recorded its exact words. By accepting, I confirm that the details in this application are true and correct.',
+    ),
+  },
+];
 
 export const lk: OfferedCountryInput = {
   code: 'LK',
@@ -73,6 +90,7 @@ export const lk: OfferedCountryInput = {
     passportValidFrom: 'arrival',
     typicalDecisionDays: 2,
     filingPromiseHours: 16,
+    illustrative: ['latestDaysBeforeArrival', 'typicalDecisionDays', 'filingPromiseHours'],
   },
   fields: [
     ...sharedFields({
@@ -80,17 +98,19 @@ export const lk: OfferedCountryInput = {
       givenNames: { page: FORM, name: 'Other names [othernames]', order: 2, transform: 'upper' },
       dateOfBirth: {
         page: FORM,
-        name: 'Date of birth, entered twice [bdate, reenteredbdate] (calendar field, mm-dd-yyyy)',
+        name: 'Date of birth [bdate] (calendar field, mm-dd-yyyy)',
         order: 4,
         transform: 'dateMDY',
+        also: [{ page: FORM, name: 'Re-enter date of birth [reenteredbdate]', order: 4 }],
       },
       sex: { page: FORM, name: 'Gender [gender]', order: 5, transform: 'map', map: { F: 'Female', M: 'Male' } },
       nationality: { page: FORM, name: 'Nationality [national]', order: 6, transform: 'none' },
       'passport.number': {
         page: FORM,
-        name: 'Passport number, entered twice [passportno, reenteredpassportno] (max 12)',
+        name: 'Passport number [passportno] (max 12)',
         order: 9,
         transform: 'upper',
+        also: [{ page: FORM, name: 'Re-enter passport number [reenteredpassportno]', order: 9 }],
       },
       'passport.issueDate': { page: FORM, name: 'Passport issued date [pidate] (mm-dd-yyyy)', order: 10, transform: 'dateMDY' },
       'passport.expiryDate': { page: FORM, name: 'Passport expiry date [pedate] (mm-dd-yyyy)', order: 11, transform: 'dateMDY' },
@@ -118,13 +138,14 @@ export const lk: OfferedCountryInput = {
         { value: 'MS', label: en('Ms') },
         { value: 'MISS', label: en('Miss') },
         { value: 'DR', label: en('Dr') },
+        { value: 'MASTER', label: en('Master (a boy)') },
       ],
       official: {
         page: FORM,
-        name: 'Title [title]',
+        name: 'Title [title] (visible option text not recorded; option values MR=01 MRS=02 MISS=03 MS=04 MASTER=05 DR=07)',
         order: 3,
         transform: 'map',
-        map: { MR: 'MR', MRS: 'MRS', MS: 'MS', MISS: 'MISS', DR: 'DR' },
+        map: { MR: 'MR', MRS: 'MRS', MS: 'MS', MISS: 'MISS', DR: 'DR', MASTER: 'MASTER' },
       },
     },
     {
@@ -243,6 +264,7 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'visaQuestions.hasResidenceVisa',
+      sensitive: true,
       label: en('Does this traveler hold a valid Sri Lankan residence visa?'),
       scope: 'country',
       level: 'traveler',
@@ -253,6 +275,7 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'visaQuestions.inSriLankaNow',
+      sensitive: true,
       label: en('Is this traveler already in Sri Lanka?'),
       scope: 'country',
       level: 'traveler',
@@ -263,6 +286,7 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'visaQuestions.hasMultipleEntryVisa',
+      sensitive: true,
       label: en('Does this traveler hold a multiple-entry visa to Sri Lanka?'),
       scope: 'country',
       level: 'traveler',
@@ -273,13 +297,14 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'covidVaccinated',
+      sensitive: true,
       label: en('Is this traveler vaccinated against COVID-19?'),
       hint: en('The government form asks this after the main page. We pass on your answer as you give it.'),
       scope: 'country',
       level: 'traveler',
       type: 'boolean',
       required: true,
-      official: { page: 'COVID-19 vaccination question (pop-up after Next)', name: 'Vaccinated? Yes / No', order: 1, transform: 'map', map: yesNo },
+      official: { page: COVID, name: 'Vaccinated? Yes / No', order: 1, transform: 'map', map: yesNo },
     },
   ],
   documents: [
@@ -293,7 +318,7 @@ export const lk: OfferedCountryInput = {
       sentToGovernment: false,
     },
   ],
-  declarations: serviceDeclarations('the government of Sri Lanka'),
+  declarations: [...serviceDeclarations('the government of Sri Lanka'), ...governmentDeclarations],
   portal: {
     officialUrl: 'https://eta.gov.lk/etaslvisa/',
     filingUnit: 'group',
@@ -315,7 +340,12 @@ export const lk: OfferedCountryInput = {
         kind: 'fill',
         byHand: false,
       },
-      { key: 'confirmDetails', label: en('Tick "I confirm" under the form and click Next'), kind: 'declaration', byHand: true },
+      {
+        key: 'confirmDetails',
+        label: en('Tick "I confirm" under the form and click Next, only after checking the traveler accepted the declarations on our site'),
+        kind: 'declaration',
+        byHand: true,
+      },
       {
         key: 'covidQuestion',
         label: en('Answer the COVID-19 vaccination question with the traveler’s own answer'),
@@ -343,8 +373,10 @@ export const lk: OfferedCountryInput = {
         byHand: true,
       },
     ],
+    pages: [FORM, COVID],
     termsCheckedAt: null,
-    needsMailbox: false,
+    /** True while plan decision 3's default stands: the agent types the order's agency mailbox on the form. */
+    needsMailbox: true,
   },
   verification: {
     fieldsVerified: false,
@@ -353,6 +385,8 @@ export const lk: OfferedCountryInput = {
       'Drafted from the family filler’s live map (application page read on 2026-11-27, nothing typed) and the local mock. No real filing has been watched.',
       'Unverified: the visible labels and field order (ids in [brackets] are from the page source); option texts for title, gender, purpose and the country lists (ISO-3 codes are the option values; the visible text is not recorded); exact wording of questions 1 to 3 and of the "I confirm" statement; the COVID-19 question; the whole group form; every page after Next (CAPTCHA position, review, submit, acknowledgement).',
       'Whether departure city, airline and flight number are all optional is unverified (only the flight number is recorded as optional).',
+      'Conditions for fieldsVerified: replace the "lkConfirm" declaration with the portal\u2019s exact "I confirm" wording; record the wording of questions 1 to 3 and of the COVID-19 question; record any declaration box on the review page.',
+      'Names and passport numbers are sent in capitals: our choice, as passports print them; the filler sends them as typed.',
       'Timing is illustrative except the passport rule (6 months from arrival) and the 3-month use window: latest apply day, typical decision time and the filing promise are placeholders.',
       'Portal terms of use have not been read and recorded (termsCheckedAt is null).',
     ].join(' '),

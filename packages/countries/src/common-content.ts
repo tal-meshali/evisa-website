@@ -23,7 +23,7 @@ export function commonFaqs(government: string, document: string): NonNullable<Co
     {
       q: { en: 'What do you do with my passport details?' },
       a: {
-        en: 'We keep them only as long as needed to file your application and delete documents after your trip. You can download or delete your data at any time.',
+        en: 'We use them only to check and file your application. The privacy page explains how long we keep them and how to ask for a copy or for deletion.',
       },
     },
   ];

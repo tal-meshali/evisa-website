@@ -73,6 +73,13 @@ export const OfficialMapping = z.object({
     .default('none'),
   /** Value map for transform "map" (our option value -> the portal's option text or code). */
   map: z.record(z.string(), z.string()).optional(),
+  /**
+   * Other places on the portal that ask for the same value again (a "re-enter" box, or the same answer on
+   * an earlier page). Same transform as the main mapping. Optional, additive.
+   */
+  also: z
+    .array(z.object({ page: z.string().min(1), name: z.string().min(1), order: z.number().int().nonnegative() }))
+    .optional(),
 });
 export type OfficialMapping = z.infer<typeof OfficialMapping>;
 
@@ -146,6 +153,21 @@ export const Timing = z.object({
   typicalDecisionDays: z.number().positive(),
   /** Our promise: filed within this many working hours after payment. */
   filingPromiseHours: z.number().int().positive(),
+  /**
+   * Names of the values above that are illustrative: not read from an official source and not decided.
+   * The site shows these as "typical, unconfirmed" or not at all. Optional, additive.
+   */
+  illustrative: z
+    .array(
+      z.enum([
+        'earliestDaysBeforeArrival',
+        'latestDaysBeforeArrival',
+        'passportValidDays',
+        'typicalDecisionDays',
+        'filingPromiseHours',
+      ]),
+    )
+    .optional(),
 });
 export type Timing = z.infer<typeof Timing>;
 
@@ -190,6 +212,12 @@ export const Portal = z.object({
   filingUnit: z.enum(['family', 'group', 'person']),
   maxGroup: z.number().int().positive().optional(),
   steps: z.array(PortalStep).min(1),
+  /**
+   * The portal's pages and sections in the order the portal shows them. When present, every
+   * `fields[].official.page` (and `also[].page`) must be one of these, so the assist panel can put pages
+   * in portal order. Optional, additive.
+   */
+  pages: z.array(z.string().min(1)).min(1).optional(),
   /** Date the portal's terms of use were read and recorded; null = not yet read (blocks any automation). */
   termsCheckedAt: IsoDate.nullable(),
   /** Whether the portal emails a link / one-time code to the applicant address (needs the agency mailbox, decision 3). */
@@ -270,6 +298,19 @@ export const OfferedCountry = Base.extend({
     for (const n of p.nationalities)
       if (!c.fees.government.some((g) => g.product === p.code && g.nationality === n))
         ctx.addIssue({ code: 'custom', path: ['fees', 'government'], message: `No government fee for ${p.code}/${n}` });
+  if (c.portal.pages) {
+    const pages = new Set(c.portal.pages);
+    if (pages.size !== c.portal.pages.length)
+      ctx.addIssue({ code: 'custom', path: ['portal', 'pages'], message: 'Duplicate page in portal.pages' });
+    for (const [i, f] of c.fields.entries()) {
+      if (!f.official) continue;
+      if (!pages.has(f.official.page))
+        ctx.addIssue({ code: 'custom', path: ['fields', i, 'official', 'page'], message: `Page "${f.official.page}" is not in portal.pages` });
+      for (const [j, a] of (f.official.also ?? []).entries())
+        if (!pages.has(a.page))
+          ctx.addIssue({ code: 'custom', path: ['fields', i, 'official', 'also', j, 'page'], message: `Page "${a.page}" is not in portal.pages` });
+    }
+  }
   if (c.portal.filingUnit === 'group' && !c.portal.maxGroup)
     ctx.addIssue({ code: 'custom', path: ['portal', 'maxGroup'], message: 'group filing needs maxGroup' });
 });
@@ -279,6 +320,8 @@ export type OfferedCountry = z.infer<typeof OfferedCountry>;
 export const ComingSoonCountry = Base.extend({
   availability: z.literal('comingSoon'),
   officialUrl: z.string().url(),
+  /** True while `officialUrl` is a stand-in because no official link is recorded: pages must show no link. Optional, additive. */
+  officialUrlPlaceholder: z.boolean().optional(),
 });
 export type ComingSoonCountry = z.infer<typeof ComingSoonCountry>;
 

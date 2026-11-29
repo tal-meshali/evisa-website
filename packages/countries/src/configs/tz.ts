@@ -3,12 +3,11 @@
  *
  * PLACEHOLDER LINK: the project notes record no official government link for Tanzania's e-visa, and
  * this package never looks one up on the web. `officialUrl` below is a marked placeholder on the
- * reserved `.invalid` domain; it must be replaced (by someone who reads the official site in a normal
+ * reserved `.invalid` domain, flagged with `officialUrlPlaceholder: true` so that pages show no link
+ * (the public projection carries the flag); it must be replaced (by someone who reads the official site in a normal
  * browser) before the page is published.
  */
 import type { ComingSoonCountryInput } from '../types';
-
-export const TZ_OFFICIAL_URL_IS_PLACEHOLDER = true;
 
 export const tz: ComingSoonCountryInput = {
   code: 'TZ',
@@ -23,4 +22,5 @@ export const tz: ComingSoonCountryInput = {
     },
   },
   officialUrl: 'https://placeholder.invalid/tanzania-official-evisa-link-not-recorded',
+  officialUrlPlaceholder: true,
 };
