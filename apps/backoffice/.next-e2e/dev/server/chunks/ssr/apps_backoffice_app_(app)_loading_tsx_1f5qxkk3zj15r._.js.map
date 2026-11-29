@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 4, "column": 0}, "map": {"version":3,"sources":["file:///home/claude/evisa-service/apps/backoffice/app/(app)/loading.tsx"],"sourcesContent":["import { t } from '@/messages/en';\n\n/** Navigation skeleton: grey blocks of roughly the final size, never a spinner-only page. */\nexport default function Loading() {\n  return (\n    <div className=\"bo-stack bo-stack--lg\" aria-busy=\"true\">\n      <p className=\"dv-visually-hidden\" role=\"status\">{t('common.loading')}</p>\n      <span className=\"bo-skeleton bo-skeleton--title\" />\n      <div className=\"bo-tiles\">{[0, 1, 2, 3].map((i) => <span key={i} className=\"bo-skeleton bo-skeleton--tile\" />)}</div>\n      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <span key={i} className=\"bo-skeleton bo-skeleton--row\" />)}\n    </div>\n  );\n}\n"],"names":["Loading","className","role","map","i"],"mappings":";;;;;AAAA;;;AAGe,SAASA;IACtB,qBACE,ubAAC;QAAIC,WAAU;QAAwB,aAAU;;0BAC/C,ubAAC;gBAAEA,WAAU;gBAAqBC,MAAK;0BAAU,IAAA,yIAAC,EAAC;;;;;;0BACnD,ubAAC;gBAAKD,WAAU;;;;;;0BAChB,ubAAC;gBAAIA,WAAU;0BAAY;oBAAC;oBAAG;oBAAG;oBAAG;iBAAE,CAACE,GAAG,CAAC,CAACC,kBAAM,ubAAC;wBAAaH,WAAU;uBAAbG;;;;;;;;;;YAC7D;gBAAC;gBAAG;gBAAG;gBAAG;gBAAG;gBAAG;gBAAG;gBAAG;aAAE,CAACD,GAAG,CAAC,CAACC,kBAAM,ubAAC;oBAAaH,WAAU;mBAAbG;;;;;;;;;;;AAGtD"}}]
+}

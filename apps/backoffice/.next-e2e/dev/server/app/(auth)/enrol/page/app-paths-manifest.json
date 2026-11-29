@@ -1,0 +1,3 @@
+{
+  "/(auth)/enrol/page": "app/(auth)/enrol/page.js"
+}

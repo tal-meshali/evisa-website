@@ -61,7 +61,7 @@ async function main() {
   let code = 1;
   try {
     // 1. Seed through the service layer, with the same keys and file store the server will use.
-    const seedEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: t.ownerConnectionString, FILE_STORE_DIR: dirs.files };
+    const seedEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: t.ownerConnectionString, DATABASE_ADMIN_URL: t.ownerConnectionString, FILE_STORE_DIR: dirs.files };
     const seeded = await run(join(repoRoot, 'node_modules/.bin/tsx'), ['--env-file-if-exists=../../.env', 'src/seed.ts'], { cwd: join(repoRoot, 'packages/db'), env: seedEnv });
     if (seeded !== 0) throw new Error('seed failed');
 
@@ -82,6 +82,7 @@ async function main() {
       NEXT_TELEMETRY_DISABLED: '1',
       NEXT_DIST_DIR: '.next-e2e',
       DATABASE_URL: t.connectionString,
+      DATABASE_ADMIN_URL: t.ownerConnectionString,
       SITE_URL: BASE,
       FILE_STORE_DIR: dirs.files,
       MAIL_TRANSPORT: 'file',

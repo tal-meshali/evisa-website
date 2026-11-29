@@ -25,6 +25,12 @@ const config: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
   // Uploads are up to 10 MB per file (country config); the proxy buffers request bodies, so its limit is raised too.
   experimental: { serverActions: { bodySizeLimit: '2mb' }, proxyClientMaxBodySize: '16mb' },
+  // `next dev --webpack` (used by the e2e runner): watch only this app's graph, never the sibling app's
+  // build output or test artefacts, which would otherwise reload pages in the middle of a test.
+  webpack(config) {
+    config.watchOptions = { ...config.watchOptions, ignored: ['**/node_modules/**', '**/.next*/**', '**/apps/backoffice/**', '**/test-results/**', '**/.data/**'] };
+    return config;
+  },
   // Headers that do not depend on the request. The content security policy needs a nonce and is set in proxy.ts.
   async headers() {
     return [

@@ -41,6 +41,11 @@ export function submitRefusal(r: Refusal, ctx: { nameOf: (applicationId: string)
         message: t('sub.refused.notReady', { name: d.applicationId ? ctx.nameOf(str(d.applicationId)) : t('activity.traveler') }),
         target: d.applicationId ? { kind: 'traveler', applicationId: str(d.applicationId) } : undefined,
       };
+    case 'checks_stale':
+      return {
+        message: t('sub.refused.stale', { name: d.applicationId ? ctx.nameOf(str(d.applicationId)) : t('activity.traveler') }),
+        target: d.applicationId ? { kind: 'traveler', applicationId: str(d.applicationId) } : undefined,
+      };
     case 'mfa_required':
       return { message: t('sub.refused.mfa'), target: { kind: 'stepUp' } };
     case 'conflict':
@@ -80,7 +85,7 @@ export function readyRefusal(r: Refusal): string {
   switch (r.code) {
     case 'order_not_paid': return t('ready.refused.unpaid');
     case 'check_failures': return t('ready.refused.failed');
-    case 'no_check_run': case 'checks_not_rerun': return t('ready.refused.other');
+    case 'no_check_run': case 'checks_not_rerun': case 'checks_stale': return t('ready.refused.other');
     case 'illegal_transition': case 'conflict': case 'version_conflict': return t('error.conflict');
     default: return t('error.generic');
   }
@@ -94,7 +99,9 @@ export function decisionRefusal(r: Refusal): { message: string; field?: 'referen
       return r.details.field === 'file' ? { message: t('rd.file.required'), field: 'file' } : { message: t('rd.reference.required'), field: 'reference' };
     case 'reference_is_passport_number': return { message: t('rd.reference.isPassport'), field: 'reference' };
     case 'invalid_input':
-      return r.details.field === 'decisionDate' ? { message: t('rd.date.future'), field: 'date' } : { message: t('rd.failed') };
+      // The service allows a date from the payment date (Israel time) to today.
+      return r.details.field === 'decisionDate' ? { message: t('rd.date.range'), field: 'date' } : { message: t('rd.failed') };
+    case 'file_integrity_failed': case 'document_type_not_accepted': return { message: t('rd.file.failed'), field: 'file' };
     case 'file_deleted': return { message: t('rd.file.failed'), field: 'file' };
     default: return { message: t('rd.failed') };
   }
@@ -116,6 +123,10 @@ export function genericRefusal(r: Refusal, passportDataKey: MessageKey = 'error.
     case 'order_not_paid': return t('refund.unpaid');
     case 'cannot_go_live': return t('countries.cannotLive', { reason: str(r.details.reason) });
     case 'not_overridable': return t('override.refused');
+    case 'checks_stale': return t('ready.refused.other');
+    case 'config_version_unavailable': return t('error.configVersion');
+    case 'file_integrity_failed': return t('error.fileIntegrity');
+    case 'database_error': return t('error.generic');
     default: return t('error.generic');
   }
 }

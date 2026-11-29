@@ -1,0 +1,10 @@
+{
+  "/(app)/applications/page": "app/(app)/applications/page.js",
+  "/(app)/orders/[orderNo]/[applicationId]/page": "app/(app)/orders/[orderNo]/[applicationId]/page.js",
+  "/(app)/orders/[orderNo]/page": "app/(app)/orders/[orderNo]/page.js",
+  "/(auth)/enrol/page": "app/(auth)/enrol/page.js",
+  "/(auth)/invite/[token]/page": "app/(auth)/invite/[token]/page.js",
+  "/(auth)/sign-in/code/page": "app/(auth)/sign-in/code/page.js",
+  "/(auth)/sign-in/page": "app/(auth)/sign-in/page.js",
+  "/robots.txt/route": "app/robots.txt/route.js"
+}

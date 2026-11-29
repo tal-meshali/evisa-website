@@ -9,7 +9,7 @@
     "start": "next start -p 3001",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --passWithNoTests",
-    "test:e2e": "playwright test --trace off",
+    "test:e2e": "tsx --env-file-if-exists=../../.env e2e/run.ts",
     "invite": "tsx --conditions react-server --env-file-if-exists=../../.env scripts/invite.ts",
     "staff:invite": "tsx --conditions react-server --env-file-if-exists=../../.env scripts/invite.ts",
     "staff:reset-mfa": "tsx --conditions react-server --env-file-if-exists=../../.env scripts/reset-mfa.ts"

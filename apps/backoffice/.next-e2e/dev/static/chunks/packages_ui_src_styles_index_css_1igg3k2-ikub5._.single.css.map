@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 1, "column": 0}, "map": {"version":3,"sources":["turbopack:///[project]/packages/ui/src/styles/index.css"],"sourcesContent":["@import './theme.css';\n@import './components.css';\n@import './layout.css';\n"],"names":[],"mappings":""}}]
+}

@@ -4,14 +4,15 @@
  */
 import 'server-only';
 import { getCountry, getCountryBySlug, listCountries, publicProjection, type CountryConfig, type OfferedCountry } from '@evisa/countries';
-import { createDbFromEnv, devCountries, getCountryStates, type CountryResolver, type Db } from '@evisa/db';
+import { createDbFromEnv, devCountries, getCountryStates, versionedCountries, type CountryResolver, type Db } from '@evisa/db';
 import { IS_PRODUCTION, SITE_URL } from './env';
 
 /**
- * In production the registry is used as it is (unverified configs cannot go Live). Anywhere else every
- * offered config counts as verified, otherwise nothing could be ordered locally (see @evisa/db README).
+ * The version-aware registry resolver (paid orders are read with exactly `orders.config_version`). In
+ * production it is used as it is (unverified configs cannot go Live). Anywhere else every offered config
+ * counts as verified, otherwise nothing could be ordered locally (see @evisa/db README, "Changes after review" 3).
  */
-export const countries: CountryResolver = IS_PRODUCTION ? getCountry : devCountries(getCountry);
+export const countries: CountryResolver = IS_PRODUCTION ? versionedCountries : devCountries(versionedCountries);
 
 type SiteDb = ReturnType<typeof createDbFromEnv>;
 const globalRef = globalThis as unknown as { __evisaSiteDb?: SiteDb };

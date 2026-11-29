@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
@@ -19,6 +20,8 @@ function chromium(): string | undefined {
 export default defineConfig({
   testDir: './e2e',
   testMatch: /.*\.spec\.ts/,
+  // Outside the app: files written under apps/site make the dev server rebuild and reload the page mid-test.
+  outputDir: join(tmpdir(), 'evisa-site-playwright-results'),
   fullyParallel: false,
   workers: 1,
   retries: 0,

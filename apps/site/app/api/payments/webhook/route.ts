@@ -26,6 +26,12 @@ export async function POST(request: Request) {
     if (!result.alreadyProcessed) void drainOutbox().catch(() => undefined);
     return new Response('ok', { status: 200 });
   } catch (error) {
+    // A verified charge the service refused (already paid, mismatch, ...) is recorded as an unmatched payment
+    // for an admin to refund. A retry changes nothing, so the gateway is told to stop.
+    if (isServiceError(error) && error.details?.recorded === true) {
+      console.warn('payment event recorded as unmatched', error.code);
+      return new Response('ok', { status: 200 });
+    }
     console.error('payment event not accepted', isServiceError(error) ? error.code : error instanceof Error ? error.name : 'error');
     return new Response('try again', { status: 500 });
   }

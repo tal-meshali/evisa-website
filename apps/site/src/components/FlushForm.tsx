@@ -29,14 +29,20 @@ export function FlushForm({ action, children, className, encType }: { action: st
     const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
     setBusy(true);
     setBlocked(null);
+    console.log('DBG flush start');
     const result = await flushAll();
+    console.log('DBG flush result', JSON.stringify(result));
     if (!result.ok) {
       setBusy(false);
       setBlocked(t(result.reason === 'conflict' ? 'conflict.blocked' : result.reason === 'uploading' ? 'docs.blocked.uploading' : 'save.blocked'));
       return;
     }
     pass.current = true;
-    form.requestSubmit(submitter instanceof HTMLButtonElement ? submitter : undefined);
+    console.log('DBG requestSubmit', form.checkValidity(), Array.from(form.elements).map((e) => `${e.tagName}#${e.id}:${(e as HTMLInputElement).validity?.valid}`).join(','), submitter?.outerHTML);
+    form.addEventListener('submit', (e) => setTimeout(() => console.log('DBG native submit prevented?', e.defaultPrevented)), { once: true });
+    try {
+      form.requestSubmit(submitter instanceof HTMLButtonElement ? submitter : undefined);
+    } catch (err) { console.log('DBG threw', String(err)); }
   };
   return (
     <form method="post" action={action} className={className} onSubmit={onSubmit} encType={encType} noValidate={false}>

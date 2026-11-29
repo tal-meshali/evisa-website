@@ -6,13 +6,12 @@
  *   seed does; `devCountries` itself refuses to run in production).
  */
 import 'server-only';
-import { getCountry, getCountryVersion, listCountries, type CountryConfig, type OfferedCountry } from '@evisa/countries';
-import { devCountries } from '@evisa/db';
+import { listCountries, type CountryConfig, type OfferedCountry } from '@evisa/countries';
+import { devCountries, versionedCountries } from '@evisa/db';
 import { ENV } from './env';
 
-/** A paid order keeps the config version it was paid under; the service asks for it by number. */
-const versioned = (code: string, version?: number): CountryConfig | undefined =>
-  version === undefined ? getCountry(code) : getCountryVersion(code, version);
+/** A paid order keeps the config version it was paid under; the service asks for it by number (README of @evisa/db, B3). */
+const versioned = versionedCountries;
 /**
  * `BO_COUNTRIES_AS_IS=1` (tests) serves the configs unchanged outside production too, so the Live switch
  * is refused for configs no real filing has confirmed, exactly as in production.
