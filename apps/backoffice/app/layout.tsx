@@ -1,3 +1,5 @@
+import '@fontsource-variable/rubik/wght.css';
+import '@fontsource-variable/frank-ruhl-libre/wght.css';
 import '@evisa/ui/styles/index.css';
 import './backoffice.css';
 import type { Metadata, Viewport } from 'next';

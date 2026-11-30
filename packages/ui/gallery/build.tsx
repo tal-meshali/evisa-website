@@ -46,7 +46,7 @@ const body = renderToStaticMarkup(
   <>
     <div className="g-top">
       <h1>@evisa/ui gallery</h1>
-      <p>Every component in every state, rendered with react-dom/server and the package CSS. Light on the left, dark on the right. Whole screens follow below. Fonts fall back to system fonts here: the apps load Rubik and Frank Ruhl Libre with next/font.</p>
+      <p>Every component in every state, rendered with react-dom/server and the package CSS. Light on the left, dark on the right. Whole screens follow below. Fonts fall back to system fonts here: the apps self-host Rubik and Frank Ruhl Libre from @fontsource-variable.</p>
     </div>
     <div className="g-themes">
       <div className="dv-page g-pane" data-theme="light">

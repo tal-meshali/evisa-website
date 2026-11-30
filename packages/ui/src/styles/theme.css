@@ -125,9 +125,10 @@
   --tap-min: 44px;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-/* Fonts sit at zero specificity so the class that next/font puts on <html> (variable: '--font-sans' /
-   '--font-serif') always wins, whatever the stylesheet order. Without it, these fallbacks apply. */
+/* Fonts sit at zero specificity so an app can override them. The apps self-host the variable fonts from
+   @fontsource-variable (family names "Rubik Variable" / "Frank Ruhl Libre Variable"); without them, these
+   fallbacks apply. */
 :where(:root) {
-  --font-serif: "Frank Ruhl Libre", Georgia, "Times New Roman", serif;
-  --font-sans: Rubik, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-serif: "Frank Ruhl Libre Variable", "Frank Ruhl Libre", Georgia, "Times New Roman", serif;
+  --font-sans: "Rubik Variable", Rubik, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
 }

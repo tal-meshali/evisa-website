@@ -147,7 +147,7 @@ export const en = {
   "country.need.title": "What you need",
   "country.need.passport.arrival": "A passport valid for at least {period} after you arrive",
   "country.need.passport.exit": "A passport valid for at least {period} after you leave {country}",
-  "country.need.photo": "A face photo on a plain {background} background. You can take it with your phone.",
+  "country.need.photo": "A face photo on a {background} background. You can take it with your phone.",
   "country.need.passportPage.gov": "A photo or scan of the passport's photo page",
   "country.need.passportPage.checkOnly": "A photo or scan of the passport's photo page. The government does not ask for it; we use it to check your details.",
   "country.need.answers": "A few details about each traveler and the trip, such as home address and where you will stay",

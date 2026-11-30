@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { headers } from 'next/headers';
 import { POLICY } from '@evisa/core';
 import { PageShell } from '@evisa/ui';
+import '@fontsource-variable/rubik/wght.css';
+import '@fontsource-variable/frank-ruhl-libre/wght.css';
 import '@evisa/ui/styles/index.css';
 import './site.css';
 import { Footer, Header } from '@/components/Chrome';
@@ -17,9 +19,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
 /*
- * Fonts: the design asks for Rubik and Frank Ruhl Libre through next/font. This build environment may not
- * contact Google Fonts, so no font is downloaded and the --font-sans / --font-serif variables of @evisa/ui
- * fall back to their system stacks. To switch the real fonts on, see README ("Fonts").
+ * Fonts: Rubik and Frank Ruhl Libre (SIL Open Font License) are self-hosted from the @fontsource-variable
+ * packages, so no request goes to Google Fonts and the CSP keeps font-src 'self'. Each subset (Latin, Hebrew,
+ * ...) downloads only when a page uses its characters.
  * Theme: light only in release 1 (DESIGN 3.9).
  */
 /*
