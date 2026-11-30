@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readdir, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APPLICATION_STATUSES, COMMANDS, zonedTimeToUtc, type Actor, type ApplicationStatus } from '@evisa/core';
@@ -365,10 +365,14 @@ describe('guards on the way', () => {
     await submitted(o);
     const dec = await svc.recordDecision(t.db, agent, { applicationId: o.appIds[0]!, outcome: 'approved', govReference: 'VN-2', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } });
     const path = await storedPath(dec.documentId);
-    const tampered = Buffer.from(PDF); tampered[100] = tampered[100]! ^ 0xff;
+    // The file on disk is sealed (decision B): flip one byte of it, then put the original sealed file back.
+    const sealed = await readFile(path);
+    const tampered = Buffer.from(sealed); tampered[100] = tampered[100]! ^ 0xff;
     await writeFile(path, tampered);
     await refused(svc.getDecisionFileForTraveler(t.db, o.user, { applicationId: o.appIds[0]! }), 'file_integrity_failed');
-    await writeFile(path, PDF);
+    await writeFile(path, PDF); // plain bytes, as before encryption: refused too
+    await refused(svc.getDecisionFileForTraveler(t.db, o.user, { applicationId: o.appIds[0]! }), 'file_integrity_failed');
+    await writeFile(path, sealed);
     expect(Buffer.from((await svc.getDecisionFileForTraveler(t.db, o.user, { applicationId: o.appIds[0]! })).bytes).equals(PDF)).toBe(true);
   });
 });

@@ -1,21 +1,22 @@
 import type { Metadata } from 'next';
-import { POLICY, ageOn, type Answers } from '@evisa/core';
+import { POLICY, ageOn, zonedDate, type Answers } from '@evisa/core';
 import { publicProjection } from '@evisa/countries';
-import { attempt, recordCollectionNoticeShown } from '@evisa/db';
+import { attempt, getSpecialCategoryConsents, recordCollectionNoticeShown } from '@evisa/db';
 import { Actions, Card, Heading, InlineStatus, LinkButton, Notice, PersonPick, Stack, Text } from '@evisa/ui';
 import { loadAnswersAction, saveAnswersAction } from '@/actions/apply';
 import { AccountBlock, ApplyShell, FinishFirstNotice, NoAccess, NoticeList } from '@/components/ApplyShell';
 import { ErrorSummary } from '@/components/ErrorSummary';
 import { FlushForm, FlushSubmit } from '@/components/FlushForm';
 import { FormRenderer, type RendererSection } from '@/components/FormRenderer';
+import { SpecialCategoryGate, SpecialCategoryRecorded } from '@/components/SpecialCategoryGate';
 import { SubmitButton } from '@/components/SubmitButton';
 import { countryOptions } from '@/lib/countryNames';
 import { db } from '@/lib/data';
 import { fieldId, fieldsLeft, hasAnyAnswer, validateFields } from '@/lib/issues';
-import { collectionNotice } from '@/lib/legal';
+import { collectionNotice, specialCategoryNotice } from '@/lib/legal';
 import { applyContext } from '@/lib/order';
 import { groupFields } from '@/lib/sections';
-import { plural, t, todayInIsrael, travelerName, type MessageKey } from '@/messages';
+import { formatDate, plural, t, todayInIsrael, travelerName, type MessageKey } from '@/messages';
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.travelers'), country: '', brand: POLICY.brand.name }) };
 type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
@@ -56,6 +57,16 @@ export default async function TravelersPage({ params, searchParams }: Props) {
   const showErrors = query.errors === '1';
   const errors = showErrors ? validateFields(pub.fields, travelerFields, ruleCtx(selected.app.answers), { supportEmail: POLICY.brand.supportEmail }) : [];
   const scope = selected.app.applicationId;
+  // Religion / health questions (Tal's decision A): hidden behind the notice and its box until this traveler's
+  // consent is recorded. The server refuses to save them without it either way.
+  const scNotice = await specialCategoryNotice(config).catch(() => null);
+  const scKeys = travelerFields.filter((f) => f.specialCategory).map((f) => f.key);
+  const scState = scNotice && scKeys.length ? await attempt(() => getSpecialCategoryConsents(db(), ctx.actor, { orderId: order.orderId })).catch(() => null) : null;
+  const scConsent = scState?.ok ? (scState.value.travelers.find((x) => x.applicationId === scope)?.consent ?? null) : null;
+  const scGated = !!scNotice && scKeys.length > 0 && !scConsent;
+  const gate = !scNotice || scKeys.length === 0 ? undefined : scConsent
+    ? { keys: scKeys, before: <SpecialCategoryRecorded applicationId={scope} date={formatDate(zonedDate(scConsent.acceptedAt, POLICY.workWeek.timeZone))} /> }
+    : { keys: scKeys, node: <SpecialCategoryGate notice={scNotice} orderId={order.orderId} applicationId={scope} state={query.consent === 'required' || query.consent === 'failed' ? query.consent : null} /> };
   const isDate = (key: string) => travelerFields.find((f) => f.key === key)?.type === 'date';
   const isBool = (key: string) => travelerFields.find((f) => f.key === key)?.type === 'boolean';
 
@@ -166,7 +177,13 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           }
         />
       )}
-      <ErrorSummary items={errors.map((e) => ({ targetId: `${fieldId(scope, e.key)}${isDate(e.key) ? '-day' : isBool(e.key) ? '-true' : ''}`, label: e.label, message: e.message }))} />
+      <ErrorSummary
+        items={errors.map((e) =>
+          scGated && scKeys.includes(e.key)
+            ? { targetId: `sc-${scope}-agree`, label: e.label, message: t('sc.consent.summary') }
+            : { targetId: `${fieldId(scope, e.key)}${isDate(e.key) ? '-day' : isBool(e.key) ? '-true' : ''}`, label: e.label, message: e.message },
+        )}
+      />
       <Card as="fieldset" className="dv-fieldset">
         <legend className="dv-legend">{t('travelers.legend', { name: selected.name })}</legend>
         <FormRenderer
@@ -188,6 +205,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           passport={{ timing: config.timing, country }}
           firstTraveler={selected.app.isLead}
           supportEmail={POLICY.brand.supportEmail}
+          gate={gate}
         />
       </Card>
       <FlushForm action={`${base}/travelers/continue?t=${scope}`}>

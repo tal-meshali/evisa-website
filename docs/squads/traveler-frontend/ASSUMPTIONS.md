@@ -129,6 +129,6 @@ Built with the default in the second column; each is a small change if decided o
 | Q3 | Do we crop and convert travelers' documents? | Copy says "A person on our team prepares them for the format the government accepts". If nobody does, the sentence goes |
 | Q4 | Is production document storage encrypted at rest? | Copy no longer says "encrypted"; it says private storage only our team can open |
 | Q5 | Who drains the outbox in production? | The site drains it after each paid webhook and from `POST /api/jobs/outbox`; confirmation says the receipt "is being emailed" |
-| Q6 | Is a lockout of 10 failed codes per address per 24 hours right? It stops guessing, but an attacker who knows an address can block that traveler's sign-in for a day | 10 per 24 hours |
+| Q6 | Is a lockout of 10 failed codes per address per 24 hours right? It stops guessing, but an attacker who knows an address can block that traveler's sign-in for a day | 10 per 24 hours. **After Tal's decision 6:** the lockout blocks only the email code; "Continue with Google / Apple" never reads it, and the locked message offers them (docs/squads/auth-followups) |
 | Q7 | Will the site run on more than one instance? | One assumed; the limiter must move to a shared store before a second instance |
 | Q8 | Morocco's 13 statements with a box each on a 390 px screen | As designed |

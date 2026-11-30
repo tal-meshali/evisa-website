@@ -156,7 +156,7 @@ test('S2: wrong codes lock the code, then the address; the lock message stays (N
   for (let i = 0; i < 4; i++) results.push(await verify(request, wrong2, ip));
   expect(results.at(-1)).toContain('e=locked');
   expect(await verify(request, second, ip), 'the right code once the address is locked').toContain('e=locked');
-  expect(await send(request, email, ip), 'no new code for a locked address').toContain('e=soon');
+  expect(await send(request, email, ip), 'no new code for a locked address').toContain('e=locked');
   // No session was made.
   const trips = await request.get('/trips', { maxRedirects: 0 });
   expect([303, 307, 308]).toContain(trips.status());

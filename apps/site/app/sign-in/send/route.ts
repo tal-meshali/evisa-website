@@ -15,6 +15,7 @@ export async function POST(request: Request) {
   const headers = new Headers();
   headers.append('Set-Cookie', pendingEmailCookie(email));
   if (result === 'sent') return seeOther(`/sign-in/code?${resend ? 'sent=1&' : ''}${suffix}`, headers);
+  if (result === 'locked') return seeOther(`/sign-in/code?e=locked${suffix ? `&${suffix}` : ''}`, headers);
   if (resend || result === 'limited') return seeOther(`/sign-in/code?e=${result === 'limited' ? 'soon' : 'send'}${suffix ? `&${suffix}` : ''}`, headers);
   return seeOther(`/sign-in?e=send${suffix ? `&${suffix}` : ''}`);
 }

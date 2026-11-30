@@ -99,7 +99,8 @@ const governmentDeclaration: DeclarationInput[] = [
 
 export const vn: OfferedCountryInput = {
   code: 'VN',
-  version: 1,
+  // v2 (2026-11-30): religion marked specialCategory. v1 is in history/vn.v1.ts.
+  version: 2,
   availability: 'offered',
   content: {
     name: en('Vietnam'),
@@ -189,6 +190,9 @@ export const vn: OfferedCountryInput = {
     text('religion', 'Religion', true, { page: PERSONAL, name: 'Religion', order: 9, transform: 'none' }, {
       hint: en('Write "None" if you have none. The government form asks this of every applicant.'),
       sensitive: true,
+      // The portal's religion box is required (the existing filler and the mock always send a value; "None"
+      // is accepted as an answer). No "prefer not to say" is known, so the only alternative is not to apply.
+      specialCategory: { category: 'religion', reason: 'required_by_destination_government', officialOptional: false },
     }),
     text('emergencyContact.fullName', 'Emergency contact: full name', true, { page: CONTACT, name: 'Emergency contact: full name', order: 4, transform: 'none' }, {
       hint: en('Someone who is not traveling with you.'),

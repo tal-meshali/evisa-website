@@ -100,6 +100,23 @@ export const Field = z.object({
   rules: z.array(Rule).default([]),
   /** Passport-grade personal data: stored only inside encrypted answers, never logged or emailed. */
   sensitive: z.boolean().default(false),
+  /**
+   * Special-category data (religion, health): more than passport-grade. Collected only after the traveler
+   * ticked an explicit consent for this traveler (recorded in `consents`, kind `special_category`); saving a
+   * value without it is refused. Implies `sensitive: true`. Optional, additive.
+   */
+  specialCategory: z
+    .object({
+      category: z.enum(['religion', 'health']),
+      /** Why we ask. Only one reason is allowed: the destination government's form asks it. */
+      reason: z.literal('required_by_destination_government'),
+      /**
+       * Whether the official form accepts no answer / "prefer not to say". When true the site offers that
+       * choice; when false the traveler's only alternative is not to apply (said in the notice).
+       */
+      officialOptional: z.boolean(),
+    })
+    .optional(),
   /** Where this value goes on the official form. Absent = we collect it but the portal does not ask. */
   official: OfficialMapping.optional(),
 });
@@ -286,6 +303,11 @@ export const OfferedCountry = Base.extend({
       ctx.addIssue({ code: 'custom', path: ['fields', i, 'options'], message: 'select needs options' });
     if (f.official?.transform === 'map' && !f.official.map)
       ctx.addIssue({ code: 'custom', path: ['fields', i, 'official', 'map'], message: 'transform "map" needs a map' });
+    if (f.specialCategory && !f.sensitive)
+      ctx.addIssue({ code: 'custom', path: ['fields', i, 'sensitive'], message: `Special-category field ${f.key} must be sensitive` });
+    // Consent is recorded per traveler, so a special-category answer is a traveler-level field.
+    if (f.specialCategory && f.level !== 'traveler')
+      ctx.addIssue({ code: 'custom', path: ['fields', i, 'level'], message: `Special-category field ${f.key} must be traveler-level` });
     if (f.when && !c.fields.some((o) => o.key === f.when!.field))
       ctx.addIssue({ code: 'custom', path: ['fields', i, 'when'], message: `when.field ${f.when.field} is not a field` });
   }

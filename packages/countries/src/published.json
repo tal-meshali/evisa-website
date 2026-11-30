@@ -10,6 +10,11 @@
     "hash": "d34f7b37f685ff798f7109c9820ddbd7ff498984460d6f6285d3d82fede9af12"
   },
   {
+    "code": "LK",
+    "version": 2,
+    "hash": "398db9ab537e901785f01f36683790e8d8492b58e0d85e50f56756beefe7fb5c"
+  },
+  {
     "code": "MA",
     "version": 1,
     "hash": "da2497e64ccdf130142fc613619e88ca8ca8fcc29c80e462b0f0c60ed0876db6"
@@ -23,5 +28,10 @@
     "code": "VN",
     "version": 1,
     "hash": "91eac137434060d91991c21df57948eaa68f4e94f063cefcfbcd64189aed9649"
+  },
+  {
+    "code": "VN",
+    "version": 2,
+    "hash": "b4ff08d9c429ce77782e20127e04299d06d74c0445657dfe1900c4bcd0e02e11"
   }
 ]

@@ -15,6 +15,7 @@ import {
 } from './internal';
 import { activePrice, assertPayable, buildQuote, completeness, freezeIn, orderView, requireRequested, type OrderCompleteness, type OrderView, type PriceSnapshotView } from './orders';
 import { runChecksIn } from './checks';
+import { detailsConfirmationIn } from './details';
 export type { OrderCompleteness };
 
 /** `live` or `draft` for one country (no row = draft). Anyone on the server may read it. */
@@ -172,16 +173,22 @@ export function recordCollectionNoticeShown(db: Db, actor: Actor, input: { order
  *    a rate, a date of birth, the product or the traveler list changed since). Nothing is frozen then;
  *    show the new total and ask again.
  * On success the price is frozen (as `freezePriceSnapshot`) and returned with what `createCharge` needs.
+ * With `requireDetailsConfirmed: true` (the traveler site passes it) the traveler must also have confirmed the
+ * details at the order's current details revision (`confirmDetails`), else `details_not_confirmed` ({ revision }).
  * Owner only. Other refusals: not_found, order_paid, order_purged, country_not_live, fx_rate_missing,
  * fx_rate_invalid, nationality_not_served.
  */
-export function startPayment(db: Db, actor: Actor, input: { orderId: string; fx: FxRate[]; expectedTotalMinor: number }): Promise<{ orderPublicNo: string; payerEmail: string; price: PriceSnapshotView }> {
+export function startPayment(db: Db, actor: Actor, input: { orderId: string; fx: FxRate[]; expectedTotalMinor: number; requireDetailsConfirmed?: boolean }): Promise<{ orderPublicNo: string; payerEmail: string; price: PriceSnapshotView }> {
   return inTx(db, async (ctx) => {
     const order = await loadOrder(ctx, { orderId: input.orderId });
     requireOwner(actor, order);
     if (order.purgedAt) refuse('order_purged');
     if (order.paidAt) refuse('order_paid');
     await assertPayable(ctx, order);
+    if (input.requireDetailsConfirmed) {
+      const confirmation = await detailsConfirmationIn(ctx, order);
+      if (!confirmation.confirmed) refuse('details_not_confirmed', { revision: confirmation.revision });
+    }
     const quote = await buildQuote(ctx, order, await orderApplications(ctx, order.id), input.fx ?? []);
     if (!Number.isInteger(input.expectedTotalMinor) || quote.totals.totalMinor !== input.expectedTotalMinor)
       refuse('price_changed', { totalMinor: quote.totals.totalMinor, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor });

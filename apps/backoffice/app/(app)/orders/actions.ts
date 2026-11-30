@@ -18,7 +18,7 @@ import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
 import { decisionRefusal, genericRefusal, readyRefusal, referenceRefusal, stepRefusal, submitRefusal } from '@/lib/refusals';
 import {
   assignToStaff, closeFormReport, decisionFileOpenedBy, documentLink, filingView, infoRequestPreview, isPaidPlace, markApplicationReady, orderOverview, orderScope,
-  overrideFailedCheck, rerunChecks, saveDecision, saveGovFeePayment, saveReference, saveRefund, sendFormReport, sendInfoRequest, stepIsByHand, storeStaffFile,
+  overrideFailedCheck, rerunChecks, saveDecision, saveGovFeePayment, saveReference, saveRefund, sendFormReport, sendInfoRequest, storeStaffFile,
   submitFiling, switchCountry, tickStep, type ScopeRef,
 } from '@/lib/services';
 import { requireStaff, type StaffSession } from '@/lib/session';
@@ -231,11 +231,9 @@ export async function tickStepAction(_p: FormState, d: FormData): Promise<FormSt
   if (!p || !isUuid(filingId) || !/^[A-Za-z][A-Za-z0-9]{0,60}$/.test(stepKey)) return fail(t('step.refused.other'));
   const no = await unpaid(p, { filingId });
   if (no) return no;
-  // A by-hand step is ticked with a first-person statement: the box must be ticked by the person. Whether the
-  // step is by hand comes from the filing's step row on the server, never from the form (review S4).
-  const byHand = await stepIsByHand(filingId, stepKey);
-  if (byHand === null) return fail(t('step.refused.other'));
-  if (!undo && byHand && str(d, 'statement') !== 'yes') return fieldFail({ [`statement-${stepKey}`]: t('sub.step.tick.required') });
+  // Decision 1 (Tal): no first-person statement any more. The tick itself is the person's act: it comes only from
+  // this staff session, and the service decides from the filing's step row whether the step is by hand and refuses
+  // anyone but a staff member with a second factor for it (review S4). Nothing in the form says "by hand".
   const r = await tickStep(s.actor, { filingId, stepKey, undo });
   if (!r.ok) {
     const { nameOf } = r.code === 'not_ready' ? await namesOf(s, filingId) : { nameOf: () => t('activity.traveler') };
@@ -273,7 +271,7 @@ export async function savePaymentAction(_p: FormState, d: FormData): Promise<For
   const amountMinor = parseAmount(str(d, 'amount'), /^[A-Z]{3}$/.test(currency) ? currency : 'USD');
   if (amountMinor === null) errors.amount = t('fee.amount.invalid');
   if (!ENV.govFeeCardLabels.includes(cardLabel)) errors.cardLabel = t('error.field.required');
-  if (str(d, 'statement') !== 'yes') errors.statement = t('fee.tick.required');
+  if (amountMinor === 0 && str(d, 'noPayment') !== 'yes') errors.noPayment = t('fee.noPayment.required');
   const expected = Number.parseInt(str(d, 'expectedMinor'), 10);
   const expectedCurrency = str(d, 'expectedCurrency');
   if (amountMinor !== null && Number.isInteger(expected) && (amountMinor !== expected || currency !== expectedCurrency) && note.length < 3) errors.note = t('fee.note.required');

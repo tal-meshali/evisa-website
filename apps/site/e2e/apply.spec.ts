@@ -7,6 +7,7 @@ import {
   DATE_OF_BIRTH,
   PASSPORT_NUMBER,
   browserStorage,
+  consentIfAsked,
   countries,
   expectAccessible,
   fillField,
@@ -80,6 +81,7 @@ async function fullOrder(page: Page, code: 'LK' | 'MA', width: number) {
   await expectAccessible(page, `travelers ${code}`);
   const givenId = (await page.locator('[id$="-givenNames"]').first().getAttribute('id'))!;
   const scope = givenId.slice(2, 2 + 36);
+  await consentIfAsked(page, scope, country);
   for (const f of country.fields.filter((x) => x.level === 'traveler' && x.required !== false)) {
     await fillField(page, scope, f, valueFor(f, dates, country.dateKeys));
   }
@@ -107,6 +109,28 @@ async function fullOrder(page: Page, code: 'LK' | 'MA', width: number) {
   }
   await expect(page.getByText('Government fee').first()).toBeVisible();
   await expect(page.getByText('Our service fee').first()).toBeVisible();
+  // Tal's decision 1: the traveler confirms every detail before paying, never pre-ticked, refused server-side
+  // without it, and tied to the answers the page showed.
+  const detailsBox = page.locator('input[name="detailsAccurate"]');
+  await expect(detailsBox).not.toBeChecked();
+  if (code === 'LK' && width === 390) {
+    const revision = Number(await page.locator('input[name="detailsRevision"]').getAttribute('value'));
+    const form: Record<string, string> = { shownTotalMinor: (await page.locator('input[name="shownTotalMinor"]').getAttribute('value'))!, detailsRevision: String(revision) };
+    for (const decl of country.declarations) {
+      form[`decl.${decl.key}`] = 'on';
+      form[`declv.${decl.key}`] = (await page.locator(`input[name="declv.${decl.key}"]`).getAttribute('value'))!;
+    }
+    const post = (extra: Record<string, string>) => page.request.post(`/apply/${orderId}/pay`, { form: { ...form, ...extra }, headers: { Origin: new URL(page.url()).origin }, maxRedirects: 0 });
+    const missing = await post({});
+    expect(missing.status()).toBe(303);
+    expect(missing.headers().location).toContain('e=details-missing');
+    const stale = await post({ detailsAccurate: 'on', detailsRevision: String(revision - 1) });
+    expect(stale.headers().location).toContain('e=details-changed');
+    await page.goto(`/apply/${orderId}/review?e=details-missing`);
+    await expect(page.locator('#details-accurate-msg')).toBeVisible();
+    for (const decl of country.declarations) await page.locator(`input[name="decl.${decl.key}"]`).check();
+  }
+  await detailsBox.check();
   await page.getByRole('button', { name: /Continue to payment/ }).click();
 
   // The stub gateway's page (the payments package's HTML).

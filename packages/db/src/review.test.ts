@@ -554,7 +554,7 @@ describe('nits', () => {
   });
 
   it('N10: one file, one key', async () => {
-    const store = new LocalDiskFileStore({ dir: t.fileDir, signingKey: randomBytes(32), baseUrl: 'http://x.test' });
+    const store = new LocalDiskFileStore({ dir: t.fileDir, signingKey: randomBytes(32), baseUrl: 'http://x.test', encryption: { currentKeyId: 'n10', keys: { n10: randomBytes(32) } } });
     for (const key of ['orders//x', 'orders/./x', 'orders/x/', './x', 'orders/.hidden'])
       await expect(store.put(key, new Uint8Array([1])), key).rejects.toThrow(/invalid_storage_key/);
   });

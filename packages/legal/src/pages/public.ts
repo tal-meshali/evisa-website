@@ -111,7 +111,8 @@ Privacy officer: [PRIVACY_OFFICER]
 
 - **Account and contact details:** your email address and, when you pay, the payer's name.
 - **Traveler details:** what the destination government's application form asks for, such as the details printed on the passport, travel dates and address during the stay.
-- **Documents:** a scan or photo of the passport page for every traveler, and any photo or document the destination government requires.
+- **Documents:** a scan or photo of the passport page for every traveler, and any photo or document the destination government requires. When a government portal needs another size or file type, a person on our team crops or converts the photo or scan to that format. We keep the file you uploaded as well.
+- **Religion and health answers, only where the destination's form asks for them:** [APPROVED_SPECIAL_CATEGORY_DATA]
 - **Payment records:** the order number, the two fee lines, the amount and a payment reference. Card details are entered on the payment provider's page. We never receive or store the card number.
 - **Declarations:** which declarations you accepted, their wording and the time.
 - **Records of use:** which staff member opened or downloaded a document and when, and technical logs that do not contain passport data.
@@ -168,7 +169,7 @@ Deletion runs automatically every night.
 
 ## 9. How we protect it
 
-- Application answers and documents are stored encrypted.
+- Application answers and documents are stored encrypted. Each document is encrypted before it is written to storage.
 - Links to documents work for a short time only and every staff access is logged.
 - Passport data is kept out of emails, web addresses and logs.
 - Card payments are handled on the payment provider's page.
@@ -360,6 +361,8 @@ export const COLLECTION_NOTICE_ITEMS = {
   accessAndCorrection:
     'You can see and correct your details in your account before we file, and you can ask us for a copy, a correction or deletion at [SUPPORT_EMAIL].',
   controller: '[BRAND_NAME] is a private service operated by [LEGAL_NAME], company number [COMPANY_NUMBER], [ADDRESS]. It is not a government website.',
+  specialCategories:
+    'Religion or health questions are asked only when the destination government\'s form asks them, and only after you agree for each traveler: a separate notice comes before them.',
 } as const;
 
 export const COLLECTION_NOTICE_PAGE = `# Before you enter traveler details
@@ -375,6 +378,8 @@ export const COLLECTION_NOTICE_PAGE = `# Before you enter traveler details
 **Seeing and correcting your data.** ${COLLECTION_NOTICE_ITEMS.accessAndCorrection}
 
 **Who we are.** ${COLLECTION_NOTICE_ITEMS.controller}
+
+**Religion and health questions.** ${COLLECTION_NOTICE_ITEMS.specialCategories}
 
 Full details are in the privacy policy: [PRIVACY_URL]
 `;

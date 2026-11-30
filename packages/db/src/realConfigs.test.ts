@@ -84,9 +84,10 @@ describe('LocalDiskFileStore', () => {
   let dir: string;
   let now = new Date('2026-11-29T10:00:00Z');
   let store: LocalDiskFileStore;
+  const fileKey = randomBytes(32);
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'evisa-fs-'));
-    store = new LocalDiskFileStore({ dir, signingKey: randomBytes(32), baseUrl: 'http://localhost.test/files', now: () => now });
+    store = new LocalDiskFileStore({ dir, signingKey: randomBytes(32), baseUrl: 'http://localhost.test/files', encryption: { currentKeyId: 'a', keys: { a: fileKey } }, now: () => now });
   });
   afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
 
@@ -107,7 +108,7 @@ describe('LocalDiskFileStore', () => {
     const url = await store.signedUrl('orders/o1/d2', { expiresInSeconds: 60, contentType: 'image/jpeg' });
     const token = new URL(url).searchParams.get('token')!;
     expect(await store.readSigned(token)).toEqual({ ok: true, bytes: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg' });
-    const other = new LocalDiskFileStore({ dir, signingKey: randomBytes(32), baseUrl: 'http://x.test' });
+    const other = new LocalDiskFileStore({ dir, signingKey: randomBytes(32), baseUrl: 'http://x.test', encryption: { currentKeyId: 'a', keys: { a: fileKey } } });
     expect(await other.readSigned(token)).toEqual({ ok: false, reason: 'bad_signature' });
     now = new Date('2026-11-29T10:01:00Z');
     expect(await store.readSigned(token)).toEqual({ ok: false, reason: 'expired' });

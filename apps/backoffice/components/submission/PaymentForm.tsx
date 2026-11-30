@@ -50,11 +50,15 @@ export function PaymentForm({ action, hidden, dueText, paidText, dueMinor, curre
             <TextAreaInput name="note" label={t('fee.note')} rows={2} />
           </>
         )}
-        <label className="dv-check">
-          <input type="checkbox" className="dv-check__input" name="statement" value="yes" required data-testid="fee-statement" />
-          <span className="dv-check__label">{t(dueMinor === 0 ? 'fee.noPayment.tick' : 'step.payment.tick')}</span>
-        </label>
-        <FieldError name="statement" />
+        {dueMinor === 0 ? (
+          <>
+            <label className="dv-check">
+              <input type="checkbox" className="dv-check__input" name="noPayment" value="yes" required data-testid="fee-no-payment" />
+              <span className="dv-check__label">{t('fee.noPayment.tick')}</span>
+            </label>
+            <FieldError name="noPayment" />
+          </>
+        ) : null}
         <SubmitButton size="sm" variant="primary" data-testid="save-payment">{t('fee.save')}</SubmitButton>
       </ActionForm>
     </div>

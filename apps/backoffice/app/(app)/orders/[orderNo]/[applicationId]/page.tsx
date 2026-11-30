@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { DialogHeader, Notice, Tabs } from '@evisa/ui';
+import { Badge, DialogHeader, Notice, Tabs } from '@evisa/ui';
 import { openDocumentAction, previewInfoAction, recordDecisionAction, requestInfoAction, storeDecisionFileAction } from '@/app/(app)/orders/actions';
 import { ActivityTab, ACTIVITY_PAGE, logFilterOf } from '@/components/detail/ActivityTab';
 import { DetailsTab } from '@/components/detail/DetailsTab';
@@ -16,7 +16,7 @@ import { BoStatusBadge } from '@/components/queue/QueueTable';
 import { SubmissionTab } from '@/components/submission/SubmissionTab';
 import { orderConfig } from '@/lib/countries';
 import { buildDetailCtx, kindLabel, placeFields, travelerName, viewerLabels, type DetailCtx } from '@/lib/detail-context';
-import { formatIsoDate, israelDate } from '@/lib/format';
+import { formatDate, formatIsoDate, israelDate } from '@/lib/format';
 import { isUuid } from '@/lib/mapping';
 import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
 import { activity, applicationDetail, isPaidPlace, staffList, type ActivityEntry } from '@/lib/services';
@@ -117,6 +117,12 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
       <div className="dv-app__header">
         <h1 className="dv-app__title" tabIndex={-1} id="page-title">{c.name}</h1>
         <BoStatusBadge status={d.status} />
+        {/* Tal's decision A: religion / health answers are collected only with the traveler's recorded consent. */}
+        {d.specialCategory.consent ? (
+          <Badge tone="ready" icon="check" data-testid="special-category-badge">{t('detail.sensitive.consent', { date: formatDate(d.specialCategory.consent.acceptedAt, { year: true }) })}</Badge>
+        ) : d.specialCategory.answeredWithoutConsent ? (
+          <Badge tone="rejected" icon="alert" data-testid="special-category-badge">{t('detail.sensitive.noConsent')}</Badge>
+        ) : null}
         <span className="dv-app__meta">
           {t('detail.subtitle', { product: product?.name.en ?? config.content.name.en, entries: t(`detail.entries.${product?.entries ?? 'single'}` as MessageKey), date: formatIsoDate(d.order.arrivalDate) })}
         </span>

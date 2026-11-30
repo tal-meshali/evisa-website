@@ -17,10 +17,11 @@ export default async function HomePage() {
   const live = all.filter((c) => states[c.code] === 'live');
   const rateDate = fxRates()[0]?.asOf;
 
-  const cards: GalleryCard[] = all.map((c) => {
+  const cardFees = await Promise.all(all.map((c) => (c.availability === 'offered' && states[c.code] === 'live' ? marketingFees(c, c.products[0]!.code, 1) : null)));
+  const cards: GalleryCard[] = all.map((c, i) => {
     const state = states[c.code]!;
     const name = c.content.name.en;
-    const fees = c.availability === 'offered' && state === 'live' ? marketingFees(c, c.products[0]!.code, 1) : null;
+    const fees = cardFees[i] ?? null;
     const product = c.availability === 'offered' ? c.products[0]! : null;
     return {
       code: c.code,
@@ -58,7 +59,7 @@ export default async function HomePage() {
     };
   });
 
-  const example = live[0] && live[0].availability === 'offered' ? { config: live[0], fees: marketingFees(live[0], live[0].products[0]!.code, 2) } : null;
+  const example = live[0] && live[0].availability === 'offered' ? { config: live[0], fees: await marketingFees(live[0], live[0].products[0]!.code, 2) } : null;
 
   return (
     <Main id="main" gap={10}>
@@ -177,7 +178,7 @@ export default async function HomePage() {
               <Text size="sm" muted>
                 {t('home.fees.example', { country: example.config.content.name.en, product: example.config.products[0]!.name.en, travelers: travelersCount(2) })}
               </Text>
-              <Fees view={example.fees} placeholder={example.config.fees.service.placeholder} />
+              <Fees view={example.fees} />
             </Card>
           ) : (
             <Card>

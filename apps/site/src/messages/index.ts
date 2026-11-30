@@ -89,6 +89,11 @@ export function formatList(items: string[]): string {
   return new Intl.ListFormat(INTL_LOCALE, { style: 'long', type: 'conjunction' }).format(items);
 }
 
+/** "Google or Apple". */
+export function formatListOr(items: string[]): string {
+  return new Intl.ListFormat(INTL_LOCALE, { style: 'long', type: 'disjunction' }).format(items);
+}
+
 export function monthNames(): string[] {
   return Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat(INTL_LOCALE, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, i, 1))));
 }

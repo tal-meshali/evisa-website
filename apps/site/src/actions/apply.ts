@@ -47,7 +47,7 @@ export async function saveAnswersAction(orderId: string, applicationId: string |
   if (result.ok) return { ok: true, version: result.value.version, issues: result.value.issues, savedAt: Date.now() };
   if (result.code === 'version_conflict') return { ok: false, code: 'version_conflict', currentVersion: Number(result.details.currentVersion ?? 0) };
   if (result.code === 'not_found') return { ok: false, code: 'not_found' };
-  if (result.code === 'not_editable' || result.code === 'order_paid' || result.code === 'order_purged') return { ok: false, code: 'not_editable' };
+  if (result.code === 'not_editable' || result.code === 'order_paid' || result.code === 'order_purged' || result.code === 'special_category_consent_missing') return { ok: false, code: 'not_editable' };
   return { ok: false, code: 'failed' };
 }
 

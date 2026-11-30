@@ -38,7 +38,8 @@ const governmentDeclarations: DeclarationInput[] = [
 
 export const lk: OfferedCountryInput = {
   code: 'LK',
-  version: 1,
+  // v2 (2026-11-30): covidVaccinated marked specialCategory (health). v1 is in history/lk.v1.ts.
+  version: 2,
   availability: 'offered',
   content: {
     name: en('Sri Lanka'),
@@ -298,6 +299,9 @@ export const lk: OfferedCountryInput = {
     {
       key: 'covidVaccinated',
       sensitive: true,
+      // Health data. The portal's COVID-19 pop-up is a Yes / No question with no "prefer not to say"
+      // (unverified: never watched on the live site), so the only alternative is not to apply.
+      specialCategory: { category: 'health', reason: 'required_by_destination_government', officialOptional: false },
       label: en('Is this traveler vaccinated against COVID-19?'),
       hint: en('The government form asks this after the main page. We pass on your answer as you give it.'),
       scope: 'country',

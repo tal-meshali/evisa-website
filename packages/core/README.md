@@ -245,3 +245,14 @@ AES-256-GCM, blob layout `version(1) | IV(12) | tag(16) | ciphertext`. `aad` bin
 (`answers:<applicationId>`, `trip:<orderId>`); a wrapped key is bound to its order (`dek:<orderId>`). Any
 changed byte, wrong key or wrong `aad` throws `decrypt_failed`. To use a managed KMS, implement `KeyWrapper`
 and pass it to `createDb`.
+
+## Service-fee pricing rules (`src/pricing.ts`, pricing squad)
+- `ServiceRuleInput` / `PriceModifier` (Zod): base in ILS agorot per traveler or per order, modifiers `minor`,
+  `group_size`, `urgent` (flat agorot or whole percent of the base). `validateServiceRule(input)` returns the
+  parsed rule or `RuleIssue[]` (integers, bounded percents, signs, duplicates, no combination below zero).
+- `priceServiceUnit(rule, facts)` prices one traveler (or the order) with explained `ServiceComponent`s.
+  Stacking: base → minor → group_size → urgent; percents of the base; rounding half away from zero.
+- `serviceRuleFromConfig(config)`: the config's `fees.service` as the fallback rule. `offersUrgent(rule)`.
+- `quoteOrder(config, { …, serviceRule?, urgent? })`: service lines carry `components`; the quote carries
+  `serviceRule` and `servicePlaceholder`. Government lines never see the rule.
+See `docs/squads/pricing/DESIGN.md`.

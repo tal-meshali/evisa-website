@@ -165,12 +165,16 @@ Environment variables read by `createDbFromEnv`, the migrate script and the seed
 | `PASSPORT_HMAC_KEY` | 32 bytes, base64. Key of the passport-number blind index |
 | `FILE_LINK_SIGNING_KEY` | 32 bytes, base64. Signs short-lived file links |
 | `FILE_STORE_DIR` | local-disk file store directory, default `.data/files` |
+| `FILE_ENCRYPTION_KEY` | 32 bytes, base64. **Required.** Every stored file is sealed with it (AES-256-GCM) |
+| `FILE_ENCRYPTION_KEY_ID` | id of that key, written in each file's header and in `documents.enc_key_id` (default `k1`; dev `dev1`) |
+| `FILE_ENCRYPTION_OLD_KEYS` | older keys still needed for reading during a rotation: `id:base64,id:base64` |
+| `FILE_STORE_LEGACY_PLAINTEXT` | development only: `read` (default) serves files stored before encryption; `refuse` does not. Production always refuses |
 | `TEST_DATABASE_ADMIN_URL` | used by `createTestDatabase`, default `postgres://evisa:evisa@127.0.0.1:5432/postgres` |
 | `TEST_DATABASE_APP_ROLE` / `TEST_DATABASE_APP_PASSWORD` | the login role tests connect as, default `evisa_app_test` / `evisa_app_test_dev_only` |
 
 Migrations are hand-written SQL in `migrations/` (`0001_init.sql` tables and CHECKs, `0002_guards.sql`
 triggers, `0003_grants.sql` the `evisa_app` role, `0004_review.sql` the review fixes, `0005_followups.sql` rate
-limits and refusal reasons; `0100`/`0200` are the apps' own auth schemas, and `0300_auth_maintenance.sql` gives
+limits and refusal reasons, `0007_sensitive_consent.sql` per-traveler religion/health consent and `documents.enc_key_id`; `0100`/`0200` are the apps' own auth schemas, and `0300_auth_maintenance.sql` gives
 `evisa_app` rights on tables added to them later). `migrate(connectionString)` is exported; it records
 applied files in `schema_migrations` and runs each file in a transaction. `src/schema.ts` is the Drizzle
 mirror of the SQL (`import { schema } from '@evisa/db'` or `@evisa/db/schema`); the SQL is the source of truth.
@@ -212,6 +216,31 @@ and answers with the bytes (`Cache-Control: no-store`) or 404. The token carries
 traveler site can skip links entirely and stream `getDecisionFileForTraveler` from its own route.
 `LocalDiskFileStore` implements the `FileStore` interface of `@evisa/core`
 (`put`, `get`, `delete`, `signedUrl`); an S3-style store can replace it in `createDb`.
+
+**Encrypted at rest (migration 0007, Tal's decision B).** `put` seals the bytes: `"EVF1"`, key-id length, key
+id, a fresh random 12-byte IV, the GCM tag, the ciphertext; the AAD binds the key id and the storage key, so
+a changed byte, a file copied to another key, or an unknown key id is refused (`FileIntegrityError`; the
+services answer `file_integrity_failed`, `readSigned` answers `{ ok: false, reason: 'integrity' }`). `get` and
+`readSigned` return the decrypted bytes, so hashes and downloads are unchanged. `inspect(key)` tells sealed
+(with key id) from legacy plaintext. Rotation: set a new `FILE_ENCRYPTION_KEY`/`_ID`, move the old pair to
+`FILE_ENCRYPTION_OLD_KEYS`, run `pnpm --filter @evisa/db reencrypt-files` (`--dry-run` only counts). The same
+script seals files written before encryption and sets `documents.enc_key_id`.
+
+## Religion and health answers (migration 0007, Tal's decision A)
+
+A config field with `specialCategory` (Vietnam `religion`, Sri Lanka `covidVaccinated`) is saved only after
+the traveler's explicit consent for that traveler:
+
+| Call | Input | Returns | Refusals |
+|---|---|---|---|
+| `recordSpecialCategoryConsent` | `{ applicationId, noticeVersion, noticeSha256, locale?, categories? }` (owner) | `{ consentId, categories, noticeVersion, noticeSha256, locale, acceptedAt }` | `not_found` `order_purged` `no_special_category` `invalid_input` |
+| `getSpecialCategoryConsents` | `{ orderId }` (owner) | `{ categories, keys, travelers: [{ applicationId, consent }] }` | `not_found` |
+
+The notice version and hash come from `SPECIAL_CATEGORY_NOTICE` in `@evisa/legal`, built by the app on the
+server. The row (`consents`, kind `special_category`, `application_id`, `categories`) holds no value and
+cannot be changed or deleted. `saveAnswers` refuses `special_category_consent_missing {applicationId, keys,
+categories}`; `markSubmitted` refuses `special_category_consent_missing {applicationId}` first, and
+`getFiling().missing` lists it; `getApplicationDetail().specialCategory` gives the badge data (no values).
 
 ## Actors and who may call what
 
@@ -661,3 +690,31 @@ All names, passports (`ZZ…`) and emails are fake. Running it again adds nothin
 - Sign-in, sessions and second factor for either app.
 - Fetching exchange rates.
 - Any contact with a government portal. Filing is done by a person; this package records that it happened.
+
+## Pricing platform (migration 0006, `src/services/pricing.ts`, pricing squad)
+- Tables `service_price_rules` (versioned, insert-only, consecutive versions) and `order_price_options` (urgent
+  choice, frozen once paid). `price_snapshots` records the rule id/version/source, placeholder and urgent;
+  `order_lines.components` keeps a service line's explained sub-lines. A frozen price can no longer be updated
+  (only `superseded_at`, once); order lines cannot be updated.
+- `getServicePricing(db, anyActor, { countryCodes })`, `listPricing` / `getPricingDetail` (staff),
+  `saveServiceRule(db, admin, { countryCode, expectedVersion, baseMinor, per, modifiers, note? })` (step-up:
+  second factor within `PRICING_STEP_UP_MAX_AGE_MS`; logs `pricing.rule_saved`), `setOrderUrgent`,
+  `getOrderPricingChoices` (owner). `quoteOrder`, `freezePriceSnapshot` and `startPayment` price the service fee
+  with the active rule; `PriceSnapshotView` has `lines[].components` and `serviceRule`.
+- Tests: `src/pricing.test.ts`.
+
+## Details confirmation (migration 0008, `src/services/details.ts`, auth follow-ups)
+
+Tal's decision 1: before paying, the traveler confirms that every detail matches the passport and is correct.
+
+- `orders.details_revision` moves (trigger) on every new trip-answers version, every traveler added or removed and
+  every change of a traveler's `answers_version`; it never goes back.
+- `getDetailsConfirmation(db, actor, { orderId })` → `{ revision, confirmed, confirmedAt, confirmedRevision }`. Owner or staff.
+- `confirmDetails(db, actor, { orderId, revision, text, locale? })`: owner, unpaid order. Stores a `consents` row
+  (`declaration_key = 'details_accuracy'` = `DETAILS_ACCURACY_KEY`, `version` = revision, `text_sha256` of the
+  sentence shown; no answer values). Refuses `details_changed` ({ revision }) when the answers moved since the page
+  was drawn; `order_paid`, `order_purged`, `invalid_input`.
+- `startPayment(..., { requireDetailsConfirmed: true })` refuses `details_not_confirmed` ({ revision }) unless the
+  confirmation is at the current revision (the site passes it; without the option the call is unchanged).
+- `getApplicationDetail(...).detailsConfirmation` gives the back office the same view.
+- The seed confirms before it pays.

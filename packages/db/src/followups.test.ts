@@ -160,7 +160,8 @@ describe('file extensions (site N11)', () => {
       const { rows: [d] } = await q(`SELECT storage_key, mime FROM documents WHERE id = $1`, [documentId]);
       expect(d.storage_key).toBe(`orders/${o.orderId}/${documentId}.${ext}`);
       expect(d.mime).toBe(mime);
-      expect((await stat(join(t.fileDir, d.storage_key))).size).toBe(bytes.length);
+      // Sealed at rest (decision B): header "EVF1" + key id "test1" + IV + tag = 38 bytes more than the upload.
+      expect((await stat(join(t.fileDir, d.storage_key))).size).toBe(bytes.length + 38);
       const link = await svc.issueDocumentLink(t.db, agent, { documentId });
       const served = await t.fileStore.readSigned(new URL(link.url).searchParams.get('token')!);
       expect(served.ok && Buffer.from(served.bytes).equals(bytes)).toBe(true);

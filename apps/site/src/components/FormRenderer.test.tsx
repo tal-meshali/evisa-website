@@ -10,7 +10,7 @@ import { FormRenderer, type RendererSection } from './FormRenderer';
 const config = (code: string) => getCountry(code) as OfferedCountry;
 const titles: Record<string, string> = { passport: 'Passport details', contact: 'Contact and home address', about: 'More about this traveler', country: 'Only for here' };
 
-function render(code: string, answers: Record<string, string | boolean | null> = {}) {
+function render(code: string, answers: Record<string, string | boolean | null> = {}, gate?: { keys: string[]; node?: React.ReactNode; before?: React.ReactNode }) {
   const pub = publicProjection(config(code));
   const fields = pub.fields.filter((f: PublicField) => f.level === 'traveler');
   const sections: RendererSection[] = groupFields(fields).map((s) => ({ id: s.id, title: titles[s.id], fields: s.fields }));
@@ -25,6 +25,7 @@ function render(code: string, answers: Record<string, string | boolean | null> =
       countryOptions={countryOptions()}
       headingLevel={2}
       supportEmail="support@example.test"
+      gate={gate}
     />,
   );
   return { html, sections, fields, pub };
@@ -99,5 +100,21 @@ describe('validation messages', () => {
     const msg = issueMessage({ fieldKey: 'passport.number', rule: 'passportNumber', code: 'not_passport_number' }, field, pub.fields);
     expect(msg.length).toBeGreaterThan(10);
     expect(msg).not.toContain('{');
+  });
+});
+
+describe('religion / health questions behind the consent notice (Tal, 2026-11-30)', () => {
+  it('replaces the religion field with the notice until consent, and shows it after', () => {
+    const keys = publicProjection(config('VN')).fields.filter((f) => f.specialCategory).map((f) => f.key);
+    expect(keys).toEqual(['religion']);
+    const gated = render('VN', {}, { keys, node: <p id="the-notice">notice</p> }).html;
+    expect(gated).toContain('id="the-notice"');
+    expect(gated).not.toContain('id="f-app1-religion"');
+    expect(gated).toContain('id="f-app1-placeOfBirth"');
+    const open = render('VN', {}, { keys, before: <p id="recorded">recorded</p> }).html;
+    expect(open).toContain('id="f-app1-religion"');
+    expect(open.indexOf('id="recorded"')).toBeLessThan(open.indexOf('id="f-app1-religion"'));
+    const lk = render('LK', {}, { keys: ['covidVaccinated'], node: <p id="the-notice">notice</p> }).html;
+    expect(lk).not.toContain('id="f-app1-covidVaccinated-true"');
   });
 });

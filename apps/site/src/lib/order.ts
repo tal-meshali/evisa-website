@@ -66,7 +66,7 @@ export function firstIncompleteStep(steps: Record<ApplyStep, boolean>): ApplySte
 export async function orderFees(actor: Actor, order: OrderView, config: OfferedCountry): Promise<FeeView | null> {
   const quote = await attempt(() => quoteOrder(db(), actor, { orderId: order.orderId, fx: fxRates() }));
   if (!quote.ok) return null;
-  return feeView({ lines: quote.value.lines, fx: quote.value.fx, adjective: config.content.adjective.en, travelers: order.applications.length });
+  return feeView({ lines: quote.value.lines, fx: quote.value.fx, adjective: config.content.adjective.en, travelers: order.applications.length, placeholder: quote.value.servicePlaceholder });
 }
 
 /**
@@ -113,7 +113,7 @@ export async function orderDocuments(actor: Actor, orderId: string): Promise<Doc
 /** The receipt: the frozen lines that were charged, never a fresh quote. Null before payment. */
 export function paidFees(order: OrderView, config: OfferedCountry): FeeView | null {
   if (!order.paidAt || !order.price) return null;
-  return feeView({ lines: order.price.lines, fx: order.price.fx, adjective: config.content.adjective.en, travelers: new Set(order.price.lines.map((l) => l.travelerRef)).size });
+  return feeView({ lines: order.price.lines, fx: order.price.fx, adjective: config.content.adjective.en, travelers: new Set(order.price.lines.map((l) => l.travelerRef)).size, placeholder: order.price.serviceRule.placeholder });
 }
 
 const ORDER_NO = /^DV-\d{5,12}$/;

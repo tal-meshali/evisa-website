@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --passWithNoTests",
     "migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
-    "seed": "tsx --env-file-if-exists=../../.env src/seed.ts"
+    "seed": "tsx --env-file-if-exists=../../.env src/seed.ts",
+    "reencrypt-files": "tsx --env-file-if-exists=../../.env src/reencryptFiles.ts"
   },
   "dependencies": {
     "@evisa/core": "workspace:*",

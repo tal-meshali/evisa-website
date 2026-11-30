@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { POLICY } from '@evisa/core';
 import { Card, Cluster, Heading, Main, Narrow, Notice, Text, TextField } from '@evisa/ui';
+import { SsoButtons } from '@/components/SsoButtons';
 import { SubmitButton } from '@/components/SubmitButton';
 import { currentSession, pendingEmail, safeNext } from '@/lib/session';
+import { ssoNames } from '@/lib/ssoText';
 import { t, type MessageKey } from '@/messages';
 
 export const metadata: Metadata = { title: t('meta.signin', { brand: POLICY.brand.name }), robots: { index: false, follow: false } };
@@ -27,6 +29,9 @@ export default async function SignInCodePage({ searchParams }: { searchParams: P
   }
   const fromApply = next?.startsWith('/apply/') ?? false;
   const errorKey = query.e ? ERRORS[query.e] : undefined;
+  // Locked codes never block the providers (Tal's decision 6): the message offers them when they are on.
+  const providers = ssoNames();
+  const errorText = errorKey === 'signin.code.locked' && providers ? t('signin.code.locked.sso', { providers }) : errorKey ? t(errorKey) : null;
   const fieldError = query.e === 'wrong' || query.e === 'expired' || query.e === 'locked' || query.e === 'format';
   return (
     <Main id="main" topLarge>
@@ -38,9 +43,9 @@ export default async function SignInCodePage({ searchParams }: { searchParams: P
             {t('signin.code.resent')}
           </Notice>
         ) : null}
-        {errorKey && !fieldError ? (
+        {errorText && !fieldError ? (
           <Notice tone="danger" role="alert">
-            {t(errorKey)}
+            {errorText}
           </Notice>
         ) : null}
         <Card as="form" method="post" action="/sign-in/verify">
@@ -56,7 +61,7 @@ export default async function SignInCodePage({ searchParams }: { searchParams: P
             pattern="[0-9]{6}"
             required
             autoFocus
-            message={errorKey && fieldError ? { tone: 'error', text: t(errorKey) } : undefined}
+            message={errorText && fieldError ? { tone: 'error', text: errorText } : undefined}
           />
           <div>
             <SubmitButton>{t('signin.code.submit')}</SubmitButton>
@@ -72,6 +77,7 @@ export default async function SignInCodePage({ searchParams }: { searchParams: P
           </form>
           <a href={fromApply ? '/#destinations' : next ? `/sign-in?next=${encodeURIComponent(next)}&other=1` : '/sign-in?other=1'}>{t('signin.code.other')}</a>
         </Cluster>
+        <SsoButtons next={next} />
       </Narrow>
     </Main>
   );

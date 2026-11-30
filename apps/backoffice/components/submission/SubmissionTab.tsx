@@ -37,18 +37,20 @@ const HINTS: Record<string, MessageKey> = {
   dateDMY: 'assist.hint.dateDMY', dateDMYSlash: 'assist.hint.dateDMYSlash', dateMDY: 'assist.hint.dateMDY', dateYMD: 'assist.hint.dateYMD',
   upper: 'assist.hint.upper', lower: 'assist.hint.lower', digitsOnly: 'assist.hint.digitsOnly', e164: 'assist.hint.e164', map: 'assist.hint.map',
 };
-const STEP_TEXT: Record<string, { help: MessageKey; tick: MessageKey }> = {
-  captcha: { help: 'step.captcha.help', tick: 'step.captcha.tick' },
-  terms: { help: 'step.terms.help', tick: 'step.terms.tick' },
-  declaration: { help: 'step.declaration.help', tick: 'step.declaration.tick' },
-  emailLink: { help: 'step.emailLink.help', tick: 'step.emailLink.tick' },
-  otp: { help: 'step.otp.help', tick: 'step.otp.tick' },
-  review: { help: 'step.review.help', tick: 'step.review.tick' },
-  finalSubmit: { help: 'step.finalSubmit.help', tick: 'step.finalSubmit.tick' },
-  payment: { help: 'step.payment.help', tick: 'step.payment.tick' },
-  fill: { help: 'sub.step.help.fill', tick: 'sub.done' },
-  upload: { help: 'sub.step.help.upload', tick: 'sub.done' },
-  navigate: { help: 'sub.step.help.navigate', tick: 'sub.done' },
+// Decision 1 (Tal): a by-hand step is ticked by a person in a staff session with one button; there is no
+// first-person statement box any more. The traveler confirms the details before paying instead.
+const STEP_TEXT: Record<string, { help: MessageKey }> = {
+  captcha: { help: 'step.captcha.help' },
+  terms: { help: 'step.terms.help' },
+  declaration: { help: 'step.declaration.help' },
+  emailLink: { help: 'step.emailLink.help' },
+  otp: { help: 'step.otp.help' },
+  review: { help: 'step.review.help' },
+  finalSubmit: { help: 'step.finalSubmit.help' },
+  payment: { help: 'step.payment.help' },
+  fill: { help: 'sub.step.help.fill' },
+  upload: { help: 'sub.step.help.upload' },
+  navigate: { help: 'sub.step.help.navigate' },
 };
 
 export const portalUrlOf = (config: OfferedCountry): string => ENV.portalUrlOverride || config.portal.officialUrl;
@@ -210,12 +212,7 @@ export async function SubmissionTab(p: SubmissionProps) {
       control = (
         <ActionForm action={tickStepAction}>
           <Hidden values={{ ...place, stepKey: step.stepKey }} />
-          <label className="dv-check">
-            <input type="checkbox" className="dv-check__input" name="statement" value="yes" required aria-describedby={`statement-${step.stepKey}-error`} data-testid={`tick-${step.stepKey}`} />
-            <span className="dv-check__label">{t(text.tick)}</span>
-          </label>
-          <FieldError name={`statement-${step.stepKey}`} />
-          <SubmitButton size="sm" variant="primary" data-testid={`save-${step.stepKey}`}>{t('sub.step.tickButton')}</SubmitButton>
+          <SubmitButton size="sm" variant="primary" data-testid={`tick-${step.stepKey}`}>{t('sub.step.tickButton')}</SubmitButton>
         </ActionForm>
       );
     }
@@ -268,6 +265,7 @@ export async function SubmissionTab(p: SubmissionProps) {
   const missingText = f.missing.map((m) => {
     if (m.code === 'reference_missing') return t('sub.missing.reference');
     if (m.code === 'gov_fee_not_recorded') return t('sub.missing.fee');
+    if (m.code === 'special_category_consent_missing') return t('sub.missing.sensitiveConsent', { name: nameOf(m.applicationId ?? '') });
     if (m.code === 'not_ready' || m.code === 'checks_stale') return t('sub.missing.ready', { name: nameOf(m.applicationId ?? '') });
     return f.steps.find((x) => x.stepKey === m.stepKey)?.label ?? m.stepKey ?? '';
   }).filter((x, i, all) => x && all.indexOf(x) === i);

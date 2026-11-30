@@ -1,7 +1,8 @@
 /** Parameters for @evisa/legal, from POLICY and the country configs. Nothing is confirmed: pending markers show. */
 import 'server-only';
 import { POLICY } from '@evisa/core';
-import { COLLECTION_NOTICE, getLegalPage, isPublicLegalSlug, listLegalPages } from '@evisa/legal';
+import type { OfferedCountry } from '@evisa/countries';
+import { COLLECTION_NOTICE, getLegalPage, isPublicLegalSlug, listLegalPages, SPECIAL_CATEGORY_NOTICE, type SpecialCategoryNotice } from '@evisa/legal';
 import { countryStates, listCountries, officialUrl } from './data';
 import { absoluteUrl } from './env';
 
@@ -39,4 +40,15 @@ export async function collectionNotice() {
 
 export function publicLegalPages() {
   return listLegalPages('public');
+}
+
+/**
+ * The religion / health notice for a country (Tal's decision A), or null when its form asks neither.
+ * Built on the server from the order's own config: the hash stored with the consent is of this exact text,
+ * never of anything the browser sent.
+ */
+export async function specialCategoryNotice(config: OfferedCountry): Promise<SpecialCategoryNotice | null> {
+  const categories = [...new Set(config.fields.filter((f) => f.specialCategory && f.level === 'traveler').map((f) => f.specialCategory!.category))];
+  if (categories.length === 0) return null;
+  return SPECIAL_CATEGORY_NOTICE((await legalParams()) as never, { countryName: config.content.name.en, categories });
 }

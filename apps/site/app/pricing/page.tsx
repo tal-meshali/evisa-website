@@ -13,6 +13,7 @@ export default async function PricingPage() {
   const states = await countryStates();
   const all = listCountries();
   const live = all.filter((c) => states[c.code] === 'live');
+  const priced = await Promise.all(live.map((c) => (c.availability === 'offered' ? Promise.all(c.products.map((p) => marketingFees(c, p.code, 1))) : Promise.resolve([]))));
   const others = all.filter((c) => states[c.code] !== 'live');
   return (
     <Main id="main" gap={8}>
@@ -24,11 +25,11 @@ export default async function PricingPage() {
       </Stack>
       {live.length === 0 ? <Text>{t('pricing.empty')}</Text> : null}
       <div className="dv-grid-auto">
-        {live.map((c) => {
+        {live.map((c, ci) => {
           if (c.availability !== 'offered') return null;
           const official = officialUrl(c);
           return c.products.map((p) => {
-            const fees = marketingFees(c, p.code, 1);
+            const fees = priced[ci]?.[c.products.indexOf(p)] ?? null;
             return (
               <Card key={`${c.code}-${p.code}`} as="section" gap={3}>
                 <Heading level={2} look={3}>
@@ -37,7 +38,7 @@ export default async function PricingPage() {
                 <Text size="sm" muted>
                   {p.name.en}
                 </Text>
-                {fees ? <Fees view={fees} placeholder={c.fees.service.placeholder} /> : <Text muted>{t('fees.unavailable')}</Text>}
+                {fees ? <Fees view={fees} /> : <Text muted>{t('fees.unavailable')}</Text>}
                 <Text size="sm">
                   <a href={`/visa/${c.content.slug}`}>{t('pricing.card.link', { country: c.content.name.en })}</a>
                 </Text>

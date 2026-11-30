@@ -149,7 +149,8 @@ export type ApprovalKey =
   | 'termsVersion'
   | 'privacyLawFraming'
   | 'refundMethod'
-  | 'subProcessorUpdates';
+  | 'subProcessorUpdates'
+  | 'specialCategoryData';
 
 export type PendingOwner = 'tal' | 'lawyer' | 'accountant' | 'app';
 

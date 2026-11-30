@@ -19,7 +19,7 @@ describe('schema', () => {
     // Owner view: the application role cannot even see schema_migrations.
     const { rows } = await oq(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`);
     const names = rows.map((r) => r.table_name).sort();
-    expect(names).toEqual([...CONTRACT_TABLES, 'form_reports', 'rate_limits', 'decision_reasons', 'schema_migrations'].sort());
+    expect(names).toEqual([...CONTRACT_TABLES, 'form_reports', 'rate_limits', 'decision_reasons', 'schema_migrations', 'service_price_rules', 'order_price_options'].sort());
   });
 
   it('Drizzle tables and the migrated database have the same columns', async () => {

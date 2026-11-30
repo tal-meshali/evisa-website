@@ -12,8 +12,11 @@
  * declarations, common content) would alter an old version, the guard fails: write the old value out in
  * full inside the history file so that it stays as it was published.
  *
- * Empty today: no country has been bumped (no order exists yet).
+ * LK v1 and VN v1: superseded on 2026-11-30 when the COVID-19 and religion questions were marked
+ * `specialCategory` (Tal's decision: collect them with explicit, recorded consent).
  */
 import type { CountryConfigInput } from '../../types';
+import { lkV1 } from './lk.v1';
+import { vnV1 } from './vn.v1';
 
-export const HISTORY: readonly CountryConfigInput[] = [];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, vnV1];

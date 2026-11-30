@@ -1,21 +1,42 @@
 import { POLICY } from '@evisa/core';
 import { FeeSummary, Text } from '@evisa/ui';
 import { rateFootnote, type FeeView } from '@/lib/fees';
-import { t } from '@/messages';
+import { formatMoney, t } from '@/messages';
 
 /**
  * Every price display of the site: always a government fee row and a service fee row from a server quote
  * (ground rule 2), then the exchange-rate sentence and the VAT line. The "sample service fee" note shows
  * whenever the fee or the brand is still a placeholder, in every environment (review S8): an illustrative
- * value is never presented as a real price.
+ * value is never presented as a real price. The fee is a placeholder while the country's pricing rule was never
+ * saved by an admin (`view.placeholder`, from the server quote); `placeholder` can only add the note.
+ * The service fee row lists its explained sub-lines (urgent filing, child, group) from the server's rule.
  */
 export function Fees({ view, when = 'before', size, showTotal = true, placeholder, compact }: { view: FeeView; when?: 'before' | 'paid'; size?: 'md' | 'sm'; showTotal?: boolean; placeholder?: boolean; compact?: boolean }) {
   const rate = compact ? null : rateFootnote(view, when);
+  const subLines = compact ? [] : view.serviceSubLines;
+  const serviceFee = subLines.length
+    ? {
+        ...view.serviceFee,
+        note: (
+          <>
+            {view.serviceFee.note}
+            <span className="dv-fees__sub" data-testid="service-sub-lines">
+              <span className="dv-visually-hidden">{t('fees.sub.label')}: </span>
+              {subLines.map((s) => (
+                <span key={s.key} className="dv-fees__sub" data-fee-sub={s.key.split(':')[0]}>
+                  {s.label}: {s.amountMinor < 0 ? '−' : ''}{formatMoney(Math.abs(s.amountMinor), 'ILS')}
+                </span>
+              ))}
+            </span>
+          </>
+        ),
+      }
+    : view.serviceFee;
   return (
     <>
       <FeeSummary
         governmentFee={view.governmentFee}
-        serviceFee={view.serviceFee}
+        serviceFee={serviceFee}
         total={showTotal ? view.total : undefined}
         size={size}
         footnote={
@@ -27,7 +48,7 @@ export function Fees({ view, when = 'before', size, showTotal = true, placeholde
           )
         }
       />
-      {placeholder || POLICY.brand.placeholder ? (
+      {placeholder || view.placeholder || POLICY.brand.placeholder ? (
         <Text size="xs" muted>
           {t('fees.placeholder')}
         </Text>

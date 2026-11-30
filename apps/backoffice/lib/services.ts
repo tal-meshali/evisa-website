@@ -17,6 +17,7 @@ import 'server-only';
 import {
   assignOrder, attempt, clearRateLimit, countOpenOrders, createDbFromEnv, createStaff, getApplicationDetail, getCountryStates, getFiling, getFilingOrder, getOrderMoney, getOrderOverview,
   recordStaffAdminEvent, reserveAttempt, type FilingOrderRef, type RateLimitResult,
+  getPricingDetail, listPricing, saveServiceRule, type PricingDetail, type SaveServiceRuleInput,
   issueDocumentLink, listActivity, listFormReports, listStaff, markReady, markSubmitted, overrideCheck, previewInfoRequest, queryQueue,
   recordDecision, recordGovFeePayment, recordRefund, registerDocument, reportFormChanged, requestInfo, resolveFormReport, runChecks, schema,
   setCountryState, setGovernmentReference, tickFilingStep,
@@ -29,6 +30,7 @@ import { resolveCountry } from './countries';
 import { ENV } from './env';
 import { FEE_LINES, REFUND_REASONS, REPORT_KINDS, type QueueFilters, type RefundReasonKey, type ReportKindKey } from './mapping';
 
+export type { PricingDetail };
 export type {
   ActivityEntry, ApplicationDetail, CheckResultView, CheckRunView, DocumentView, FilingStepView, FilingView, FormReportView, InfoRequestPreview,
   OrderMoney, OrderOverview, QueueResult, QueueRow, RefusalCode, StaffView,
@@ -114,15 +116,6 @@ export async function isPaidPlace(refs: ScopeRef[]): Promise<boolean> {
   const scopes = await Promise.all(refs.map(orderScope));
   const first = scopes[0];
   return !!first && first.paid && scopes.every((x) => x !== null && x.orderId === first.orderId);
-}
-
-/**
- * Whether a step of a filing is done by a person, from the filing's own step row (copied from the country
- * config when the filing was made). Null when there is no such step. Never taken from the browser (review S4).
- */
-export async function stepIsByHand(filingId: string, stepKey: string): Promise<boolean | null> {
-  const r = await db().pool.query<{ by_hand: boolean }>('SELECT by_hand FROM filing_steps WHERE filing_id = $1::uuid AND step_key = $2', [filingId, stepKey]);
-  return r.rows[0] ? r.rows[0].by_hand : null;
 }
 
 /**
@@ -249,3 +242,12 @@ export const limitClear = (key: string): Promise<void> => clearRateLimit(db(), k
 export const filingOrder = (actor: StaffActor, filingId: string): Promise<Result<FilingOrderRef>> => run((d) => getFilingOrder(d, actor, { filingId }));
 /** Open paid orders of a country, for the Live/Draft confirmation. */
 export const openOrderCount = (actor: StaffActor, countryCode: string): Promise<Result<{ countryCode: string; openOrders: number }>> => run((d) => countOpenOrders(d, actor, { countryCode }));
+
+// ---------------------------------------------------------------- pricing (pricing squad)
+
+/** The active service-fee rule of each listed country, with when it was saved. Staff (agents read). */
+export const pricingList = (actor: StaffActor, countryCodes: string[]) => run((d) => listPricing(d, actor, { countryCodes }));
+/** One country's rule, config default and version history. Staff. */
+export const pricingDetail = (actor: StaffActor, countryCode: string): Promise<Result<PricingDetail>> => run((d) => getPricingDetail(d, actor, { countryCode }));
+/** A new version of a country's rule. Admin with step-up; the service checks both again. */
+export const savePricingRule = (actor: StaffActor, input: SaveServiceRuleInput) => run((d) => saveServiceRule(d, actor, input));

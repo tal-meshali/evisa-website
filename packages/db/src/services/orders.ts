@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   checkApplyWindow, compileValidator, hardDeadline, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
-  type Actor, type Answers, type AnswerValue, type ApplicationStatus, type FxRate, type Quote, type ValidationIssue,
+  type Actor, type Answers, type AnswerValue, type ApplicationStatus, type FxRate, type Quote, type ServiceComponent, type ValidationIssue,
 } from '@evisa/core';
 import { blindIndex, generateDataKey, sha256Hex } from '@evisa/core/server';
 import { tripDateKeys, type OfferedCountry } from '@evisa/countries';
@@ -13,6 +13,8 @@ import type { Db } from '../client';
 import { refuse } from '../errors';
 import { applications, checkResults, checkRuns, consents, countryState, documents, infoRequests, orderLines, orders, priceSnapshots, staff, users } from '../schema';
 import { runChecksIn } from './checks';
+import { requireSpecialConsentForSave } from './sensitive';
+import { activeServiceRule, orderUrgent } from './pricing';
 import { applyTransition } from './transition';
 import {
   configFor, configOrNone, dataKey, enqueue, inTx, loadApplication, loadOrder, logActivity, orderApplications, purgeAfter, readAnswers, readTripAnswers,
@@ -115,8 +117,14 @@ export interface PriceSnapshotView {
   totalMinor: number;
   fx: FxRate[];
   frozenAt: Date;
-  /** One line per traveler per fee type. `travelerRef` is the application id (what the payment event echoes). */
-  lines: Array<{ orderLineId: string; travelerRef: string; kind: 'government_fee' | 'service_fee'; amountMinor: number; currency: 'ILS'; original: { amountMinor: number; currency: string } }>;
+  /**
+   * One line per traveler per fee type. `travelerRef` is the application id (what the payment event echoes).
+   * `components`: a service fee line's explained sub-lines (base, each modifier), frozen with the price; empty
+   * on government lines and on prices frozen before the pricing platform.
+   */
+  lines: Array<{ orderLineId: string; travelerRef: string; kind: 'government_fee' | 'service_fee'; amountMinor: number; currency: 'ILS'; original: { amountMinor: number; currency: string }; components: ServiceComponent[] }>;
+  /** The service rule this price was frozen with (pricing platform). */
+  serviceRule: { source: 'config' | 'admin'; ruleId: string | null; version: number | null; placeholder: boolean; urgent: boolean };
 }
 
 export async function activePrice(ctx: Ctx, orderId: string): Promise<PriceSnapshotView | null> {
@@ -127,7 +135,8 @@ export async function activePrice(ctx: Ctx, orderId: string): Promise<PriceSnaps
   return {
     priceSnapshotId: snap.id, currency: 'ILS', governmentTotalMinor: snap.governmentTotalMinor, serviceTotalMinor: snap.serviceTotalMinor,
     totalMinor: snap.totalMinor, fx: snap.fx, frozenAt: snap.frozenAt,
-    lines: lines.map(({ l }) => ({ orderLineId: l.id, travelerRef: l.applicationId, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS', original: { amountMinor: l.originalAmountMinor, currency: l.originalCurrency } })),
+    lines: lines.map(({ l }) => ({ orderLineId: l.id, travelerRef: l.applicationId, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS', original: { amountMinor: l.originalAmountMinor, currency: l.originalCurrency }, components: l.components })),
+    serviceRule: { source: snap.serviceRuleSource, ruleId: snap.serviceRuleId, version: snap.serviceRuleVersion, placeholder: snap.servicePlaceholder, urgent: snap.urgent },
   };
 }
 
@@ -397,7 +406,8 @@ export async function markInfoItems(ctx: Ctx, applicationId: string, type: 'fiel
  * Re-encrypts the answers, refreshes the search columns and blind index, marks info-request items as
  * replaced, and (when the order is paid) re-runs the checks. The activity log gets field names only.
  * Refusals: not_found, traveler_required, order_purged, not_editable, version_conflict ({ currentVersion }),
- * unknown_field ({ key }), invalid_input.
+ * unknown_field ({ key }), invalid_input, special_category_consent_missing ({ applicationId, keys, categories }: a religion or
+ * health answer without this traveler's consent, see `recordSpecialCategoryConsent`).
  */
 export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string; answers: Record<string, AnswerValue>; expectedVersion: number }): Promise<SaveResult> {
   return inTx(db, async (ctx) => {
@@ -417,6 +427,8 @@ export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string
       if (!isAnswerValue(input.answers[k])) refuse('invalid_input', { field: k });
     }
     if (order.paidAt) await requireRequested(ctx, order.id, app.id, keys.filter((k) => k !== WELL_KNOWN_KEYS.passportMrz), 'field');
+    // Religion / health answers only after this traveler's explicit consent (services/sensitive.ts).
+    await requireSpecialConsentForSave(ctx, config, app, input.answers);
     const key = await dataKey(ctx, order);
     const before = await readAnswers(ctx, order, app, key);
     const answers = { ...before };
@@ -557,8 +569,11 @@ export async function buildQuote(ctx: Ctx, order: OrderRow, apps: ApplicationRow
     const nat = strOrNull(ans[WELL_KNOWN_KEYS.nationality]);
     travelers.push({ ref: a.id, nationality: nat && /^[A-Z]{3}$/.test(nat) ? nat : order.nationality, dateOfBirth: strOrNull(ans[WELL_KNOWN_KEYS.dateOfBirth]) });
   }
+  // The service fee is priced by the country's active rule (pricing platform), with the order's urgent choice.
+  const serviceRule = await activeServiceRule(ctx, order.countryCode);
+  const urgent = await orderUrgent(ctx, order.id);
   try {
-    return coreQuote(config, { productCode: order.productCode, travelers, arrivalDate: order.arrivalDate, fx });
+    return coreQuote(config, { productCode: order.productCode, travelers, arrivalDate: order.arrivalDate, fx, serviceRule, urgent });
   } catch (e) {
     if (e instanceof QuoteError) return refuse(e.code === 'no_travelers' || e.code === 'duplicate_traveler' ? 'invalid_input' : e.code);
     throw e;
@@ -637,12 +652,20 @@ export async function freezeIn(ctx: Ctx, actor: Actor, order: OrderRow, quote: Q
   const [snap] = await ctx.tx.insert(priceSnapshots).values({
     orderId: order.id, configVersion: config.version, currency: 'ILS', governmentTotalMinor: quote.totals.governmentFeeMinor,
     serviceTotalMinor: quote.totals.serviceFeeMinor, totalMinor: quote.totals.totalMinor, fx: quote.fx, frozenAt: ctx.now,
+    serviceRuleId: quote.serviceRule.ruleId, serviceRuleVersion: quote.serviceRule.version, serviceRuleSource: quote.serviceRule.source,
+    servicePlaceholder: quote.servicePlaceholder, urgent: quote.serviceRule.urgentApplied,
   }).returning();
+  for (const l of quote.lines) {
+    // The sub-lines must explain the whole line (pricing platform); government lines carry none.
+    const parts = l.kind === 'service_fee' ? (l.components ?? []) : [];
+    if (parts.length && parts.reduce((n, c) => n + c.amountMinor, 0) !== l.amountMinor) throw new Error('service fee sub-lines do not add up');
+  }
   await ctx.tx.insert(orderLines).values(quote.lines.map((l) => ({
     orderId: order.id, priceSnapshotId: snap!.id, applicationId: l.travelerRef, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS',
     originalAmountMinor: l.original.amountMinor, originalCurrency: l.original.currency, createdAt: ctx.now,
+    components: l.kind === 'service_fee' ? (l.components ?? []) : [],
   })));
-  await logActivity(ctx, actor, { action, orderId: order.id, meta: { priceSnapshotId: snap!.id, totalMinor: quote.totals.totalMinor, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor, lines: quote.lines.length } });
+  await logActivity(ctx, actor, { action, orderId: order.id, meta: { priceSnapshotId: snap!.id, totalMinor: quote.totals.totalMinor, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor, lines: quote.lines.length, serviceRuleVersion: quote.serviceRule.version, urgent: quote.serviceRule.urgentApplied } });
   return (await activePrice(ctx, order.id))!;
 }
 

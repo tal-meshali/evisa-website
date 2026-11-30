@@ -5,6 +5,7 @@
  */
 import type { OfferedCountry } from '@evisa/countries';
 import { planFilings } from './filing';
+import { offersUrgent, priceServiceUnit, serviceRuleFromConfig, type ServiceComponent, type ServiceRule } from './pricing';
 import { ageOn } from './timing';
 import type { FeeKind, IsoDate } from './types';
 
@@ -24,8 +25,13 @@ export interface QuoteTraveler {
   /** Stable reference for the traveler (the application id once it exists). */
   ref: string;
   nationality: string;
-  /** Needed only when the config has a child price. Unknown = adult price. */
+  /** Needed only when the config has a child price or the service rule a minor modifier. Unknown = adult price. */
   dateOfBirth?: IsoDate | null;
+  /**
+   * Age in completed years on the arrival date, instead of a date of birth (the back office preview).
+   * Used for the service rule's minor modifier only; the government child price needs a date of birth.
+   */
+  ageOnArrival?: number | null;
 }
 
 export interface QuoteLine {
@@ -41,6 +47,23 @@ export interface QuoteLine {
   /** False for the zero lines of travelers covered by a lead's per-filing or per-order fee. */
   carriesFee: boolean;
   child: boolean;
+  /**
+   * Service fee lines only: the explained sub-lines (base, then each modifier applied, in stacking order).
+   * They add up to `amountMinor`. Empty on the zero lines of a per-order fee. Government lines have none.
+   */
+  components?: ServiceComponent[];
+}
+
+/** Which service rule priced the quote. */
+export interface QuoteServiceRule {
+  source: 'config' | 'admin';
+  ruleId: string | null;
+  version: number | null;
+  per: 'traveler' | 'order';
+  /** The rule offers urgent filing. */
+  urgentOffered: boolean;
+  /** Urgent was asked for and the rule offers it, so it was priced. */
+  urgentApplied: boolean;
 }
 
 export interface Quote {
@@ -54,8 +77,9 @@ export interface Quote {
   governmentOriginal: Array<{ currency: string; amountMinor: number }>;
   /** Rates actually used. Empty when every government fee was zero or already in ILS. */
   fx: FxRate[];
-  /** True while the service fee is a placeholder (decision 4). */
+  /** True while the service fee is a placeholder (decision 4): the config fallback marked placeholder. */
   servicePlaceholder: boolean;
+  serviceRule: QuoteServiceRule;
 }
 
 export class QuoteError extends Error {
@@ -97,7 +121,16 @@ export function convertToIls(amountMinor: number, currency: string, rates: reado
 
 export function quoteOrder(
   config: OfferedCountry,
-  input: { productCode: string; travelers: readonly QuoteTraveler[]; arrivalDate?: IsoDate | null; fx: readonly FxRate[] },
+  input: {
+    productCode: string;
+    travelers: readonly QuoteTraveler[];
+    arrivalDate?: IsoDate | null;
+    fx: readonly FxRate[];
+    /** The active service rule. Default: the config's `fees.service` (`serviceRuleFromConfig`). */
+    serviceRule?: ServiceRule;
+    /** The order opted in to urgent filing. Ignored (not priced) when the rule offers no urgent modifier. */
+    urgent?: boolean;
+  },
 ): Quote {
   const product = config.products.find((p) => p.code === input.productCode);
   if (!product) throw new QuoteError('unknown_product');
@@ -138,21 +171,27 @@ export function quoteOrder(
     }
   }
 
-  // Service fee lines (always ILS).
-  const service = config.fees.service;
+  // Service fee lines (always ILS), priced by the service rule. The government lines above never see it.
+  const rule = input.serviceRule ?? serviceRuleFromConfig(config);
+  const urgentApplied = !!input.urgent && offersUrgent(rule);
+  const perOrder = rule.per === 'order';
+  const ageOf = (t: QuoteTraveler): number | null =>
+    typeof t.ageOnArrival === 'number' && Number.isInteger(t.ageOnArrival) && t.ageOnArrival >= 0
+      ? t.ageOnArrival
+      : t.dateOfBirth && input.arrivalDate ? ageOn(t.dateOfBirth, input.arrivalDate) : null;
   input.travelers.forEach((t, i) => {
-    const perOrder = service.per === 'order';
     const carries = !perOrder || i === 0;
-    const amount = carries ? service.amount : 0;
+    const priced = carries ? priceServiceUnit(rule, { ageOnArrival: perOrder ? null : ageOf(t), travelers: input.travelers.length, urgent: urgentApplied }) : { amountMinor: 0, components: [] };
     lines.push({
       travelerRef: t.ref,
       kind: 'service_fee',
-      amountMinor: amount,
+      amountMinor: priced.amountMinor,
       currency: 'ILS',
-      original: { amountMinor: amount, currency: 'ILS' },
+      original: { amountMinor: priced.amountMinor, currency: 'ILS' },
       basis: perOrder ? 'order' : 'traveler',
       carriesFee: carries,
       child: false,
+      components: priced.components,
     });
   });
 
@@ -171,6 +210,7 @@ export function quoteOrder(
     totals: { governmentFeeMinor, serviceFeeMinor, totalMinor: governmentFeeMinor + serviceFeeMinor },
     governmentOriginal: [...orig].map(([currency, amountMinor]) => ({ currency, amountMinor })),
     fx: [...used.values()],
-    servicePlaceholder: service.placeholder,
+    servicePlaceholder: rule.placeholder,
+    serviceRule: { source: rule.source, ruleId: rule.ruleId, version: rule.version, per: rule.per, urgentOffered: offersUrgent(rule), urgentApplied },
   };
 }

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { ssoFormActionOrigins } from './src/lib/sso.config';
 
 /**
  * Content security policy with a per-request nonce. No 'unsafe-inline' for styles or scripts: the site ships
@@ -8,6 +9,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 export function proxy(request: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV === 'development';
+  const formAction = ["'self'", ...(process.env.PAYMENT_GATEWAY_ORIGIN ? [process.env.PAYMENT_GATEWAY_ORIGIN] : []), ...ssoFormActionOrigins()];
   const csp = [
     `default-src 'self'`,
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? ` 'unsafe-eval'` : ''}`,
@@ -15,8 +17,9 @@ export function proxy(request: NextRequest) {
     `img-src 'self' blob: data:`,
     `font-src 'self'`,
     `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
-    // A form post may be redirected to the payment provider's page; its origin is listed here when one is configured.
-    `form-action 'self'${process.env.PAYMENT_GATEWAY_ORIGIN ? ` ${process.env.PAYMENT_GATEWAY_ORIGIN}` : ''}`,
+    // A form post may be redirected to the payment provider's page, or to a sign-in provider's page ("Continue with
+    // Google / Apple", only those switched on); their origins are listed here, nothing else.
+    `form-action ${formAction.join(' ')}`,
     `frame-ancestors 'none'`,
     `base-uri 'self'`,
     `object-src 'none'`,

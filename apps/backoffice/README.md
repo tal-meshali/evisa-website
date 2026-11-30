@@ -69,8 +69,9 @@ submitted" refused without the ticks and without the reference; the pop-out; a p
 every URL of the flows checked for passport numbers; an agent gets the 403 page for refunds and no Live/Draft
 switch; Live refused for an unverified config; a refund recorded; axe (WCAG 2.1 A/AA) on every screen at
 1440 px. `03-attacks` and the additions to `02-flows`: unpaid orders answer 404 and write no access row, an
-agent's direct POSTs of refund, Live/Draft switch, override and report resolution are refused, a by-hand step
-without the statement and a decision confirmed without opening the file are refused by direct POST, a
+agent's direct POSTs of refund, Live/Draft switch, override and report resolution are refused, a later by-hand
+step cannot be ticked ahead of the current one (whatever the form says about "by hand"), a caller without a staff
+session cannot tick a step, and a decision confirmed without opening the file is refused by direct POST, a
 passport number in `?q=` gets 303 before any search, a sign-in code works once, page loads do not extend the
 idle window and an expired one sends to sign-in, new recovery codes need a fresh code, a step-up code works
 once and five failures end every session, and the countries table fits at 1440.

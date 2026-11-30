@@ -23,7 +23,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <a className="bo-skip" href="#main">{t('nav.skip')}</a>
       <form id="sign-out-form" action={signOutAction} hidden />
       <BackofficeShell
-        nav={<ShellNav user={user} labels={{ brand: t('app.brand'), product: t('app.product'), applications: t('nav.applications'), countries: t('nav.countries'), nav: t('nav.label') }} />}
+        nav={<ShellNav user={user} labels={{ brand: t('app.brand'), product: t('app.product'), applications: t('nav.applications'), countries: t('nav.countries'), pricing: t('nav.pricing'), nav: t('nav.label') }} />}
       >
         <div id="main" tabIndex={-1} className="bo-main">{children}</div>
       </BackofficeShell>

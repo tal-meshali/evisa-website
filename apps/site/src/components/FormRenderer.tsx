@@ -65,6 +65,12 @@ export interface FormRendererProps {
   lead?: ReactNode;
   /** Hints with markup (links) that replace a field's plain config hint, by field key. */
   richHints?: Record<string, ReactNode>;
+  /**
+   * Fields not to render (religion / health answers before the traveler's consent, Tal's decision A): the
+   * first active one is replaced by `node` (the notice and its box), the others are left out. A field that is
+   * not rendered is never sent. `before`: shown above the first of `keys` when they are rendered.
+   */
+  gate?: { keys: readonly string[]; node?: ReactNode; before?: ReactNode };
 }
 
 const EMAIL_FIXES: Record<string, string> = { 'gmial.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmai.com': 'gmail.com', 'hotmial.com': 'hotmail.com', 'yaho.com': 'yahoo.com', 'walla.co': 'walla.co.il' };
@@ -381,9 +387,19 @@ export function FormRenderer(props: FormRendererProps) {
   };
 
   const ctxNow = contextOf(values);
+  const gated = props.gate ? fields.filter((f) => props.gate!.keys.includes(f.key) && isFieldActive(f as never, ctxNow)) : [];
+  const firstGated = gated[0]?.key;
 
-  const renderField = (field: PublicField) => {
+  const renderField = (field: PublicField): ReactNode => {
     if (!isFieldActive(field as never, ctxNow)) return null;
+    if (props.gate?.node && gated.some((f) => f.key === field.key)) {
+      return field.key === firstGated ? <div key={field.key} className="site-field-wide">{props.gate.node}</div> : null;
+    }
+    if (props.gate?.before && field.key === firstGated) return [<div key={`${field.key}-before`} className="site-field-wide">{props.gate.before}</div>, renderOne(field)];
+    return renderOne(field);
+  };
+
+  const renderOne = (field: PublicField) => {
     const id = fieldId(scope, field.key);
     const value = values[field.key] ?? '';
     const error = errors[field.key] ?? null;

@@ -33,6 +33,12 @@ export const APPROVAL_ITEMS: Record<ApprovalKey, { owner: PendingOwner; what: st
   },
   refundMethod: { owner: 'tal', what: 'how refunds are paid and how long they take, once the payment gateway is chosen (decision 2)' },
   subProcessorUpdates: { owner: 'tal', what: 'whether we commit to updating this page before a new provider starts' },
+  specialCategoryData: {
+    owner: 'lawyer',
+    what: 'confirm explicit consent as the basis for religion and health answers (Amendment 13; GDPR art. 9 for EU residents), consent given for another traveler or a child, and withdrawal',
+    draft:
+      'Some destination forms ask about religion (Vietnam) or health (the COVID-19 vaccination question of Sri Lanka). These are especially sensitive data. We ask them only because that government\'s form does, and only after you agree for each traveler. We use the answer only to fill in that government\'s form, keep it encrypted with the other answers and delete it on the same schedule. If you do not agree we cannot file that application, and you can stop without applying.',
+  },
 };
 const APPROVAL_TOKENS: Record<string, ApprovalKey> = {
   APPROVED_LEGALLY_REQUIRED: 'legallyRequired',
@@ -44,6 +50,7 @@ const APPROVAL_TOKENS: Record<string, ApprovalKey> = {
   APPROVED_PRIVACY_LAW_FRAMING: 'privacyLawFraming',
   APPROVED_REFUND_METHOD: 'refundMethod',
   APPROVED_SUB_PROCESSOR_UPDATES: 'subProcessorUpdates',
+  APPROVED_SPECIAL_CATEGORY_DATA: 'specialCategoryData',
 };
 
 function approval(c: Ctx, key: ApprovalKey): string {

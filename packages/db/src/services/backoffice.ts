@@ -14,12 +14,14 @@ import {
   orderLines, orders, priceSnapshots, staff, type AccessPurpose, type InfoRequestItem,
 } from '../schema';
 import { runChecksIn, toResultView, type CheckRunView } from './checks';
+import { detailsConfirmationIn, type DetailsConfirmationView } from './details';
 import { isPdfOrImage, sniffMime, storeDocument, toDocumentView, verifiedBytes, type DocumentView } from './documents';
 import {
   configFor, configOrNone, dataKey, enqueue, inTx, knownSensitive, latestRun, loadApplication, loadOrder, logAccess, logActivity, needUuid, NOTHING_KNOWN, orderApplications,
   readAnswers, readTripAnswers, referenceIndex, refreshPurgeAfter, refuseSensitiveText, requireOwner, requireStaff, staffPaidGate, type ApplicationRow, type Ctx,
   type OrderRow, type PaidOnlyOption,
 } from './internal';
+import { consentsByApplication, specialConsentGaps, statusOf, type SpecialCategoryStatus } from './sensitive';
 import { applyTransition } from './transition';
 
 // ---------------------------------------------------------------- staff, queue, assignment
@@ -294,6 +296,13 @@ export interface ApplicationDetail {
   money: { governmentFeeMinor: number; serviceFeeMinor: number; totalMinor: number; currency: 'ILS' } | null;
   /** Document ids this staff member already opened (from access_log). */
   viewerOpened: string[];
+  /** The traveler's "every detail is correct" confirmation for the order (migration 0008). */
+  detailsConfirmation: DetailsConfirmationView;
+  /**
+   * Religion / health answers (Tal's decision A): which the config asks, which are answered, and the
+   * traveler's consent (when, which notice). No values. For the "consent recorded" badge (migration 0007).
+   */
+  specialCategory: SpecialCategoryStatus;
 }
 
 /**
@@ -319,9 +328,10 @@ export function getApplicationDetail(db: Db, actor: Actor, input: { applicationI
       .where(and(eq(accessLog.actorId, actor.id), eq(accessLog.applicationId, app.id), eq(accessLog.purpose, 'document_open')));
     const ov = await overview(ctx, order);
     await logAccess(ctx, actor, input.purpose ?? 'detail_view', { orderId: order.id, applicationId: app.id });
+    const answers = await readAnswers(ctx, order, app, key);
     return {
       order: ov, applicationId: app.id, position: app.position, isLead: app.position === 0, status: app.status, statusChangedAt: app.statusChangedAt,
-      answersVersion: app.answersVersion, answers: await readAnswers(ctx, order, app, key), tripAnswers: await readTripAnswers(ctx, order, key),
+      answersVersion: app.answersVersion, answers, tripAnswers: await readTripAnswers(ctx, order, key),
       checks: run ? {
         runId: run.run.id, applicationId: app.id, trigger: run.run.trigger, answersVersion: run.run.answersVersion, createdAt: run.run.createdAt,
         results: run.results.map(toResultView), failuresWithoutOverride: run.failuresWithoutOverride,
@@ -332,6 +342,8 @@ export function getApplicationDetail(db: Db, actor: Actor, input: { applicationI
       decision: dec ? { decisionId: dec.id, outcome: dec.outcome, governmentReference: dec.govReference, decisionDate: dec.decisionDate, documentId: dec.documentId, recordedBy: dec.recordedBy, recordedAt: dec.createdAt, reason: decReason?.reason ?? null } : null,
       money: snap ? { governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, totalMinor: snap.totalMinor, currency: 'ILS' } : null,
       viewerOpened: opened.map((o) => o.id).filter((x): x is string => !!x),
+      detailsConfirmation: await detailsConfirmationIn(ctx, order),
+      specialCategory: statusOf(configOrNone(ctx, order), answers, (await consentsByApplication(ctx, [app.id])).get(app.id)),
     };
   });
 }
@@ -360,11 +372,13 @@ export interface FilingView {
   /** Consent records of the order (key, version, when), to compare with the config's government declarations. */
   consents: Array<{ key: string; version: number; acceptedAt: Date; locale: string }>;
   /** What "mark as submitted" still needs, as refusal codes with the step or traveler concerned. Empty = can submit. */
-  missing: Array<{ code: 'not_ready' | 'checks_stale' | 'step_not_ticked' | 'step_not_by_person' | 'gov_fee_not_recorded' | 'reference_missing'; stepKey?: string; applicationId?: string }>;
+  missing: Array<{ code: 'special_category_consent_missing' | 'not_ready' | 'checks_stale' | 'step_not_ticked' | 'step_not_by_person' | 'gov_fee_not_recorded' | 'reference_missing'; stepKey?: string; applicationId?: string }>;
 }
 
-async function submissionGaps(ctx: Ctx, filingId: string, apps: ApplicationRow[], filing: typeof filings.$inferSelect): Promise<FilingView['missing']> {
+async function submissionGaps(ctx: Ctx, filingId: string, apps: ApplicationRow[], filing: typeof filings.$inferSelect, order: OrderRow): Promise<FilingView['missing']> {
   const missing: FilingView['missing'] = [];
+  // A religion / health answer without the traveler's recorded consent may not be filed (Tal's decision A).
+  for (const id of await specialConsentGaps(ctx, configOrNone(ctx, order), order, apps)) missing.push({ code: 'special_category_consent_missing', applicationId: id });
   for (const a of apps) {
     if (a.status !== 'ready_to_submit') { missing.push({ code: 'not_ready', applicationId: a.id }); continue; }
     // Every traveler of the filing must have been checked against the answers stored now.
@@ -435,7 +449,7 @@ export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpo
       feeDue: { original: [...orig].map(([currency, amountMinor]) => ({ currency, amountMinor })), chargedIlsMinor: lines.reduce((a, { l }) => a + l.amountMinor, 0), travelers: apps.length },
       feePayments: pays.map(({ p, name }) => ({ id: p.id, amountMinor: p.amountMinor, currency: p.currency, paidAt: p.paidAt, cardLabel: p.cardLabel, reference: p.reference, receiptDocumentId: p.receiptDocumentId, note: p.note, recordedBy: p.recordedBy, recordedByName: name })),
       consents: cons.map((c) => ({ key: c.declarationKey, version: c.version, acceptedAt: c.acceptedAt, locale: c.locale })),
-      missing: filing.submittedAt ? [] : await submissionGaps(ctx, filing.id, apps, filing),
+      missing: filing.submittedAt ? [] : await submissionGaps(ctx, filing.id, apps, filing, order),
     };
   });
 }
@@ -773,7 +787,8 @@ export function recordGovFeePayment(db: Db, actor: Actor, input: {
  * The server checks everything again, whatever the page believed.
  * Refusals: staff_required, mfa_required, not_found, filing_submitted, not_ready ({ applicationId }),
  * step_not_ticked ({ stepKey, label }), step_not_by_person ({ stepKey, label }), gov_fee_not_recorded,
- * reference_missing, reference_duplicate ({ orderNo }), conflict.
+ * reference_missing, reference_duplicate ({ orderNo }), conflict, special_category_consent_missing ({ applicationId }: a religion or
+ * health answer is stored for a traveler who has no recorded consent; checked first).
  */
 export function markSubmitted(db: Db, actor: Actor, input: { filingId: string }): Promise<{ applicationIds: string[]; governmentReference: string; submittedAt: Date }> {
   return inTx(db, async (ctx) => {
@@ -781,7 +796,7 @@ export function markSubmitted(db: Db, actor: Actor, input: { filingId: string })
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
     if (filing.submittedAt) refuse('filing_submitted');
     if (apps.length === 0) refuse('conflict');
-    const [gap] = await submissionGaps(ctx, filing.id, apps, filing);
+    const [gap] = await submissionGaps(ctx, filing.id, apps, filing, order);
     if (gap) {
       const [s] = gap.stepKey ? await ctx.tx.select().from(filingSteps).where(and(eq(filingSteps.filingId, filing.id), eq(filingSteps.stepKey, gap.stepKey))) : [];
       refuse(gap.code, { ...(gap.stepKey ? { stepKey: gap.stepKey, label: s?.label } : {}), ...(gap.applicationId ? { applicationId: gap.applicationId } : {}) });

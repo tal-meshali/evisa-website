@@ -77,7 +77,7 @@ export async function createTestDatabase(opts: { countries?: CountryResolver; ad
   const fileDir = await mkdtemp(join(tmpdir(), 'evisa-files-'));
   let fixed: Date | null = null;
   const now = () => fixed ?? new Date();
-  const fileStore = new LocalDiskFileStore({ dir: fileDir, signingKey: randomBytes(32), baseUrl: 'http://localhost.test/files', now });
+  const fileStore = new LocalDiskFileStore({ dir: fileDir, signingKey: randomBytes(32), baseUrl: 'http://localhost.test/files', encryption: { currentKeyId: 'test1', keys: { test1: randomBytes(32) } }, now });
   const db = createDb({
     connectionString,
     max: 5,

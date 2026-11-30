@@ -5,7 +5,8 @@
  *   pnpm --filter @evisa/site test:e2e            (stop any other server on port 3000 first)
  *
  * Arguments after the script name are passed to `playwright test` (for example a file or `-g "Morocco"`).
- * Nothing here contacts an outside host: the server, the stub gateway and the file mailer are all local.
+ * Nothing here contacts an outside host: the server, the stub gateway, the file mailer and the mock sign-in
+ * provider (e2e/mock-oidc.ts, 127.0.0.1:3990) are all local.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -15,12 +16,15 @@ import { fileURLToPath } from 'node:url';
 import { getCountry, publicProjection, tripDateKeys, type OfferedCountry } from '@evisa/countries';
 import { devCountries } from '@evisa/db';
 import { createTestDatabase } from '@evisa/db/testing';
+import { startMockOidc, type MockOidc } from './mock-oidc';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const siteDir = resolve(here, '..');
 const repoRoot = resolve(siteDir, '../..');
 const PORT = 3000;
 const BASE = `http://localhost:${PORT}`;
+/** The local mock sign-in provider ("Continue with …" tests); Google and Apple are never contacted. */
+const OIDC_PORT = 3990;
 
 function run(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }): Promise<number> {
   return new Promise((done) => {
@@ -58,8 +62,10 @@ async function main() {
   const dirs = { files: join(tmp, 'files'), outbox: join(tmp, 'outbox'), stub: join(tmp, 'stub-charges') };
   const t = await createTestDatabase({ countries: devCountries(getCountry) });
   let server: ChildProcess | undefined;
+  let oidc: MockOidc | undefined;
   let code = 1;
   try {
+    oidc = await startMockOidc({ port: OIDC_PORT, clientId: 'site-e2e', clientSecret: 'site-e2e-fake-secret', redirectUri: `${BASE}/api/auth/callback/test-oidc` });
     // 1. Seed through the service layer, with the same keys and file store the server will use.
     const seedEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: t.ownerConnectionString, DATABASE_ADMIN_URL: t.ownerConnectionString, FILE_STORE_DIR: dirs.files };
     const seeded = await run(join(repoRoot, 'node_modules/.bin/tsx'), ['--env-file-if-exists=../../.env', 'src/seed.ts'], { cwd: join(repoRoot, 'packages/db'), env: seedEnv });
@@ -67,7 +73,7 @@ async function main() {
 
     // 2. What the tests need to fill in the forms: the public projection of the two countries under test.
     const fixture: Record<string, unknown> = {};
-    for (const c of ['LK', 'MA']) {
+    for (const c of ['LK', 'MA', 'VN']) {
       const config = getCountry(c) as OfferedCountry;
       const pub = publicProjection(config);
       fixture[c] = { name: config.content.name.en, slug: config.content.slug, dateKeys: tripDateKeys(config), fields: pub.fields, documents: pub.documents, declarations: pub.declarations };
@@ -96,6 +102,14 @@ async function main() {
       RATE_LIMIT_IP: '20',
       RATE_LIMIT_EMAIL: '5',
       TRUSTED_PROXY_HOPS: '1',
+      // "Continue with …" against the local mock provider only (lib/sso.config.ts). Real providers stay off.
+      SSO_TEST_ISSUER: oidc.issuer,
+      SSO_TEST_CLIENT_ID: oidc.clientId,
+      SSO_TEST_CLIENT_SECRET: oidc.clientSecret,
+      GOOGLE_CLIENT_ID: '',
+      GOOGLE_CLIENT_SECRET: '',
+      APPLE_CLIENT_ID: '',
+      APPLE_PRIVATE_KEY: '',
     };
     server = spawn(join(siteDir, 'node_modules/.bin/next'), ['dev', '--webpack', '-p', String(PORT)], { cwd: siteDir, env: serverEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     server.stdout?.on('data', (d: Buffer) => process.env.E2E_SERVER_LOG && process.stdout.write(d));
@@ -103,7 +117,7 @@ async function main() {
     await waitFor(`${BASE}/robots.txt`, 120_000);
     // Compile the routes once so that a first visit in a test is not reloaded by the dev server.
     const someId = '00000000-0000-4000-8000-000000000000';
-    for (const path of ['/', '/visa/sri-lanka', '/visa/morocco', '/check', '/apply/new?country=LK', '/sign-in', '/sign-in/code', '/trips', `/apply/${someId}/trip`, `/apply/${someId}/travelers`, `/apply/${someId}/documents`, `/apply/${someId}/review`, `/apply/${someId}/pay/return`, `/apply/${someId}/confirmation`, `/trips/DV-00000/fix/${someId}`, '/stub-gateway/checkout?ref=x', '/legal/privacy']) {
+    for (const path of ['/', '/visa/sri-lanka', '/visa/morocco', '/check', '/apply/new?country=LK', '/sign-in', '/sign-in/code', '/sign-in/sso/done', '/api/auth/callback/test-oidc', '/trips', `/apply/${someId}/trip`, `/apply/${someId}/travelers`, `/apply/${someId}/documents`, `/apply/${someId}/review`, `/apply/${someId}/pay/return`, `/apply/${someId}/confirmation`, `/trips/DV-00000/fix/${someId}`, '/stub-gateway/checkout?ref=x', '/legal/privacy']) {
       await fetch(`${BASE}${path}`, { redirect: 'manual' }).catch(() => undefined);
     }
 
@@ -121,6 +135,7 @@ async function main() {
       }
     }
     await new Promise((r) => setTimeout(r, 1000));
+    await oidc?.close();
     await t.drop();
     await rm(tmp, { recursive: true, force: true });
   }

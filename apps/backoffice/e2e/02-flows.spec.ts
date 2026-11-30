@@ -53,22 +53,22 @@ async function markReady(page: Page, path: string) {
   await expect(page.locator('.dv-app__header')).toContainText(/ready/i);
 }
 
-/** Ticks every current step (by-hand statements included) and records the fee, until none is left. */
+/** Ticks every current step (one button each, by a person in this staff session) and records the fee, until none is left. */
 async function tickAll(page: Page) {
   for (let guard = 0; guard < 30; guard++) {
     const tick = page.locator('[data-testid^="tick-"]').first();
     const pay = page.getByTestId('payment-form');
     if (await tick.isVisible().catch(() => false)) {
       const key = (await tick.getAttribute('data-testid'))!.slice(5);
-      await tick.check();
-      await page.getByTestId(`save-${key}`).click();
+      await tick.click();
       await expect(page.getByTestId(`tick-${key}`)).toHaveCount(0);
       continue;
     }
     if (await pay.isVisible().catch(() => false)) {
       const amount = pay.locator('input[name="amount"]:not([type="hidden"])');
       if (await amount.count()) { if (!(await amount.inputValue())) await amount.fill('50.00'); }
-      await page.getByTestId('fee-statement').check();
+      const noPayment = page.getByTestId('fee-no-payment');
+      if (await noPayment.count()) await noPayment.check();
       await page.getByTestId('save-payment').click();
       await expect(page.getByTestId('payment-form')).toHaveCount(0);
       continue;
@@ -175,18 +175,38 @@ test('Vietnam one-filing-per-person order: each filing submitted and decided', a
   expect(people).toHaveLength(2);
   for (const p of people) await markReady(page, p);
 
-  // Review S4: a direct POST of a by-hand step without the first-person statement (and with the old
-  // `byHand=0` field) is refused: the server reads whether the step is by hand from the filing itself.
+  // Decision 1 (Tal): the traveler confirmed every detail before paying; the aside says when.
+  await page.goto(people[0]!);
+  await expect(page.getByTestId('details-confirmed')).toContainText(/Traveler confirmed details on/);
+  // Tal's decision A: the religion answer was collected with the traveler's recorded consent; the header says when.
+  await expect(page.getByTestId('special-category-badge')).toContainText(/Sensitive data: consent recorded/);
+
+  // Review S4, after decision 1 (no first-person statement any more): whether a step is by hand comes from the
+  // filing's step row, never from the form, so a direct POST with the old `byHand=0` field cannot skip ahead to a
+  // later by-hand step, and a caller without a staff session cannot tick one at all.
   const [, , orderNo, firstApp] = people[0]!.split('/');
-  const [step] = await sql<{ filing_id: string; step_key: string }>(
-    `SELECT fs.filing_id, fs.step_key FROM filing_steps fs JOIN applications a ON a.filing_id = fs.filing_id
-      WHERE a.id = $1 AND fs.by_hand AND fs.done_at IS NULL AND fs.kind <> 'payment' ORDER BY fs.position LIMIT 1`, [firstApp]);
-  expect(step).toBeTruthy();
+  const steps = await sql<{ filing_id: string; step_key: string; by_hand: boolean; done_at: Date | null }>(
+    `SELECT fs.filing_id, fs.step_key, fs.by_hand, fs.done_at FROM filing_steps fs JOIN applications a ON a.filing_id = fs.filing_id
+      WHERE a.id = $1 ORDER BY fs.position`, [firstApp]);
+  const open = steps.filter((x) => !x.done_at);
+  const later = open.slice(1).find((x) => x.by_hand);
+  expect(later).toBeTruthy();
+  const ticked = async (x: { filing_id: string; step_key: string }) =>
+    (await sql('SELECT 1 FROM filing_steps WHERE filing_id = $1 AND step_key = $2 AND done_at IS NOT NULL', [x.filing_id, x.step_key])).length > 0;
   await page.goto(`${people[0]}?tab=submission`);
-  const tick = await postAction(page, people[0]!, 'tickStepAction', { orderNo: orderNo!, applicationId: firstApp!, filingId: step!.filing_id, stepKey: step!.step_key, byHand: '0' });
-  expect(tick.redirect).toBeNull();
-  expect(tick.body).toContain('Tick the box to confirm you did this yourself.');
-  expect((await sql('SELECT 1 FROM filing_steps WHERE filing_id = $1 AND step_key = $2 AND done_at IS NOT NULL', [step!.filing_id, step!.step_key]))).toHaveLength(0);
+  const skip = await postAction(page, people[0]!, 'tickStepAction', { orderNo: orderNo!, applicationId: firstApp!, filingId: later!.filing_id, stepKey: later!.step_key, byHand: '0' });
+  expect(skip.redirect).toBeNull();
+  expect(await ticked(later!)).toBe(false);
+  // No staff session: the action never reaches the service.
+  const stranger = await page.context().browser()!.newContext({ baseURL: new URL(page.url()).origin });
+  const anon = await stranger.newPage();
+  await anon.goto('/sign-in');
+  const current = open[0]!;
+  const anonTick = await postAction(anon, people[0]!, 'tickStepAction', { orderNo: orderNo!, applicationId: firstApp!, filingId: current.filing_id, stepKey: current.step_key, byHand: '0' });
+  expect(anonTick.body).not.toContain('"ticked"');
+  expect(await ticked(current)).toBe(false);
+  await stranger.close();
+  // And "mark as submitted" is refused while a by-hand step is open (submitFiling below starts with that).
 
   for (const [i, p] of people.entries()) {
     await page.goto(`${p}?tab=submission`);

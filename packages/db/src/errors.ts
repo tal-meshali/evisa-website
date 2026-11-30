@@ -17,9 +17,10 @@ export type RefusalCode =
   | 'order_paid' | 'order_not_paid' | 'order_purged' | 'already_paid' | 'not_editable' | 'trip_dates_missing' | 'too_many_travelers' | 'last_traveler'
   // answers, documents, consents
   | 'unknown_field' | 'unknown_document_kind' | 'document_type_not_accepted' | 'document_too_large' | 'file_deleted' | 'file_integrity_failed' | 'unknown_declaration'
+  | 'special_category_consent_missing' | 'no_special_category'
   // money
   | 'fx_rate_missing' | 'fx_rate_invalid' | 'no_price_snapshot' | 'payment_mismatch' | 'refund_exceeds_line'
-  | 'price_changed' | 'consents_missing' | 'order_incomplete'
+  | 'price_changed' | 'consents_missing' | 'order_incomplete' | 'details_changed' | 'details_not_confirmed'
   // back office work
   | 'already_assigned' | 'sensitive_data_in_text' | 'info_request_open' | 'no_open_info_request'
   | 'step_not_found' | 'step_out_of_order' | 'step_not_ticked' | 'step_not_by_person' | 'use_record_gov_fee_payment' | 'filing_submitted'

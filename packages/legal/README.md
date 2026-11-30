@@ -17,6 +17,8 @@ pnpm --filter @evisa/legal test
 listLegalPages(audience?: 'public' | 'internal'): { slug, title, audience }[]
 getLegalPage(slug, params, { audience? }): { slug, title, audience, markdown, draft: true, banner, pending, contentHash }
 COLLECTION_NOTICE(params): { title, draft: true, banner, items, privacyPolicyUrl, markdown, pending, contentHash }
+SPECIAL_CATEGORY_NOTICE(params, { countryName, categories }): { version, title, draft: true, marker, items, checkboxLabel, markdown, contentHash, pending }
+SPECIAL_CATEGORY_NOTICE_VERSION, LEGAL_REVIEW_MARKER
 isPublicLegalSlug(value): value is LegalSlug   // guard for the traveler site's /legal/[slug] route
 isLegalSlug(value): value is LegalSlug         // any page, internal ones included
 APPROVAL_ITEMS                                 // the wording that needs sign-off, by key
@@ -49,7 +51,7 @@ visas: the destination government decides."
 Render the markdown with raw HTML disabled.
 
 `COLLECTION_NOTICE(params).items` has `draftNotice`, `purpose`, `recipients`, `required`, `saving`,
-`accessAndCorrection`, `controller` as separate strings for the Travelers step. `draftNotice` must be shown
+`accessAndCorrection`, `controller`, `specialCategories` as separate strings for the Travelers step. `draftNotice` must be shown
 with the others while `draft` is true. Store `COLLECTION_NOTICE(params).contentHash` with the consent
 record: it is the SHA-256 of the notice markdown and equals
 `getLegalPage('collection-notice', params).contentHash`.
@@ -127,3 +129,12 @@ anything else becomes a pending item instead of text.
 Templates are in `src/pages/`. Tokens look like `[BRAND_NAME]` and are resolved in `src/engine.ts`
 (`RESOLVERS`). An unknown token makes rendering throw. Keep the wording to what we do; do not state what
 the law requires beyond `docs/plan.md`.
+
+## Religion and health notice (Tal, 2026-11-30)
+
+`SPECIAL_CATEGORY_NOTICE(params, { countryName, categories: ['religion' | 'health'] })` is the notice shown
+before the first religion or health question of a traveler, with one unticked box (`checkboxLabel`). It
+starts with the `[LEGAL REVIEW]` marker and lists one lawyer item in `pending`. Store `version` and
+`contentHash` with the consent (`recordSpecialCategoryConsent` in `@evisa/db`); bump
+`SPECIAL_CATEGORY_NOTICE_VERSION` when the template changes. The privacy policy carries the approval item
+`specialCategoryData` (lawyer) and says documents are encrypted and may be cropped or converted by a person.

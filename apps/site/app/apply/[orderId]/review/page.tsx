@@ -1,16 +1,20 @@
 import type { Metadata } from 'next';
 import { POLICY, isFieldActive } from '@evisa/core';
 import { publicProjection } from '@evisa/countries';
+import { getDetailsConfirmation } from '@evisa/db';
 import type { PublicField } from '@evisa/countries/public';
 import { Actions, Card, Data, DefinitionList, Heading, LinkButton, Notice, RowBetween, Stack, Text, type DefinitionItem } from '@evisa/ui';
 import { AccountBlock, ApplyShell, FinishFirstNotice, NoAccess, SummaryCard } from '@/components/ApplyShell';
 import { Declarations } from '@/components/Declarations';
+import { DetailsConfirm } from '@/components/DetailsConfirm';
 import { Fees } from '@/components/Fees';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
 import { SubmitButton } from '@/components/SubmitButton';
+import { UrgentChoice } from '@/components/UrgentChoice';
 import { displayValue } from '@/lib/display';
 import { gateway } from '@/lib/gateway';
-import { officialUrl } from '@/lib/data';
+import { activeServiceRule } from '@/lib/quotes';
+import { db, officialUrl } from '@/lib/data';
 import { applyContext, orderDocuments } from '@/lib/order';
 import { requirement } from '@/lib/requirements';
 import { groupFields, RESERVED_KEYS } from '@/lib/sections';
@@ -43,6 +47,11 @@ export default async function ReviewPage({ params, searchParams }: Props) {
   const official = officialUrl(config);
   const officialTags: Record<string, string> = official ? { official } : {};
   const canPay = !!fees && !!gw && ctx.countryLive && window?.kind === 'needed';
+  // Filing speed (pricing platform): offered only when the country's pricing rule has an urgent modifier.
+  const active = await activeServiceRule(config.code);
+  const urgentModifier = active?.rule.modifiers.find((m) => m.kind === 'urgent');
+  const urgentChosen = !!fees && fees.serviceSubLines.some((l) => l.key.startsWith('urgent:'));
+  const details = await getDetailsConfirmation(db(), ctx.actor, { orderId: order.orderId });
 
   const rows = (fields: readonly PublicField[], answers: Record<string, unknown>, tripAnswers: Record<string, unknown>): DefinitionItem[] =>
     fields
@@ -58,7 +67,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
     { key: 'email', label: t('review.email'), value: order.email },
   ];
   const travelerFields = groupFields(pub.fields.filter((f) => f.level === 'traveler')).flatMap((s) => s.fields);
-  const summary = { country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees, placeholder: config.fees.service.placeholder };
+  const summary = { country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees };
 
   return (
     <ApplyShell
@@ -82,6 +91,11 @@ export default async function ReviewPage({ params, searchParams }: Props) {
           {query.e === 'decl' ? (
             <Notice tone="danger" role="alert">
               {t('review.decl.changed')}
+            </Notice>
+          ) : null}
+          {query.e === 'details-changed' ? (
+            <Notice tone="warning" role="alert">
+              {t('review.details.changed')}
             </Notice>
           ) : null}
           {query.e === 'gateway' ? (
@@ -135,6 +149,10 @@ export default async function ReviewPage({ params, searchParams }: Props) {
         );
       })}
 
+      {urgentModifier && !late && !notServed ? (
+        <UrgentChoice orderId={order.orderId} urgent={urgentChosen} adjust={urgentModifier.adjust} status={query.urgent === 'saved' || query.urgent === 'failed' ? query.urgent : undefined} />
+      ) : null}
+
       {late ? (
         <Notice tone="danger" role="alert" title={t('review.late.title', { arrival: order.arrivalDate ? formatDate(order.arrivalDate) : '' })}>
           <Rich k="review.late.body" params={{ applyBy: formatDate(late.applyBy), adjective }} tags={officialTags} />
@@ -157,6 +175,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
 
       {canPay && fees ? (
         <form method="post" action={`${base}/pay`} className="dv-stack dv-gap-6">
+          <DetailsConfirm revision={details.revision} problem={query.e === 'details-missing' ? 'missing' : query.e === 'details-changed' ? 'changed' : null} />
           <Declarations declarations={config.declarations} adjective={adjective} missing={query.e === 'decl-missing'} />
           <section className="dv-only-narrow dv-stack" aria-labelledby="review-fees">
             <Heading level={2} id="review-fees">

@@ -30,6 +30,7 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
   const arrive = query.arrive && isIsoDate(query.arrive) ? query.arrive : null;
   const { sections, allFields, dateKeys } = tripSections(config, { includeEmail: !session });
   const country = config.content.name.en;
+  const fees = await marketingFees(config, product.code, travelers, arrive);
   // The email hint carries the privacy link (review S10); it replaces the config's own hint on this step.
   const withHint = sections.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === 'email' ? { ...f, label: { en: t('trip.email.label') } } : f)) }));
 
@@ -40,7 +41,7 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
       asideLabel={t('apply.summary.label')}
       aside={
         <>
-          <SummaryCard summary={{ country, product: product.name.en, entries: product.entries, arrivalDate: arrive, travelers, fees: marketingFees(config, product.code, travelers, arrive), placeholder: config.fees.service.placeholder }} />
+          <SummaryCard summary={{ country, product: product.name.en, entries: product.entries, arrivalDate: arrive, travelers, fees }} />
           <SaveStatus notYet />
         </>
       }

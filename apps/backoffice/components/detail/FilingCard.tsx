@@ -46,6 +46,17 @@ export function FilingCard({ c }: { c: DetailCtx }) {
         ? t('filing.paidLine', { instant: formatInstant(d.order.paidAt), govAmount: formatMoney(d.money.governmentFeeMinor, 'ILS'), serviceAmount: formatMoney(d.money.serviceFeeMinor, 'ILS') })
         : t('filing.unpaid'),
     },
+    {
+      // Decision 1 (Tal): the traveler confirmed before paying that every detail matches the passport.
+      key: 'details', label: t('filing.details'),
+      value: (
+        <span data-testid="details-confirmed">
+          {d.detailsConfirmation.confirmedAt
+            ? t(d.detailsConfirmation.confirmed ? 'filing.details.confirmed' : 'filing.details.changed', { instant: formatInstant(d.detailsConfirmation.confirmedAt) })
+            : t('filing.details.none')}
+        </span>
+      ),
+    },
   ];
 
   let state: React.ReactNode = null;

@@ -7,6 +7,7 @@ import { FileNotFoundError, POLICY, TRAVELER_EDITABLE, type Actor } from '@evisa
 import { sha256Hex } from '@evisa/core/server';
 import type { Db } from '../client';
 import { refuse } from '../errors';
+import { FileIntegrityError } from '../localFileStore';
 import { applications, decisions, documents, filings, govFeePayments, type AccessPurpose } from '../schema';
 import { runChecksIn } from './checks';
 import { configFor, inTx, loadApplication, loadOrder, logAccess, logActivity, needUuid, requireOwner, requireStaff, staffPaidGate, type Ctx, type OrderRow, type PaidOnlyOption } from './internal';
@@ -58,6 +59,7 @@ export async function verifiedBytes(ctx: Ctx, doc: { id: string; storageKey: str
     bytes = await ctx.deps.fileStore.get(doc.storageKey);
   } catch (e) {
     if (e instanceof FileNotFoundError) return refuse('file_deleted');
+    if (e instanceof FileIntegrityError) return refuse('file_integrity_failed', { documentId: doc.id });
     throw e;
   }
   if (sha256Hex(bytes) !== doc.sha256) return refuse('file_integrity_failed', { documentId: doc.id });
@@ -83,6 +85,15 @@ export function fileExtensionFor(mime: string | null | undefined): 'pdf' | 'jpg'
 export const storageKeyFor = (orderId: string, documentId: string, mime?: string): string =>
   mime ? `orders/${orderId}/${documentId}.${fileExtensionFor(mime)}` : `orders/${orderId}/${documentId}`;
 
+/**
+ * Id of the key the store seals new files with (`documents.enc_key_id`), when the store encrypts itself.
+ * Null for a store that does not (a bucket with storage-side encryption only).
+ */
+const storeKeyId = (store: unknown): string | null => {
+  const id = (store as { currentKeyId?: unknown } | null)?.currentKeyId;
+  return typeof id === 'string' ? id : null;
+};
+
 /** Store bytes and insert the documents row inside the caller's transaction. */
 export async function storeDocument(ctx: Ctx, actor: Actor, order: OrderRow, input: Omit<RegisterDocumentInput, 'orderId'> & { source: DocumentSource }): Promise<{ documentId: string; sha256: string; bytes: number; storageKey: string }> {
   const documentId = randomUUID();
@@ -94,6 +105,7 @@ export async function storeDocument(ctx: Ctx, actor: Actor, order: OrderRow, inp
     await ctx.tx.insert(documents).values({
       id: documentId, orderId: order.id, applicationId: input.applicationId ?? null, filingId: input.filingId ?? null, kind: input.kind, source: input.source,
       storageKey, sha256, mime: input.mime, bytes: bytes.length, derivedFrom: input.derivedFrom ?? null, uploadedByKind: actor.kind, uploadedById: actor.id, createdAt: ctx.now,
+      encKeyId: storeKeyId(ctx.deps.fileStore),
     });
   } catch (e) {
     await ctx.deps.fileStore.delete(storageKey).catch(() => undefined);
@@ -263,6 +275,7 @@ async function verifiedDecisionFile(ctx: Ctx, actor: Actor, input: { application
     bytes = await ctx.deps.fileStore.get(row.doc.storageKey);
   } catch (e) {
     if (e instanceof FileNotFoundError) return refuse('file_deleted');
+    if (e instanceof FileIntegrityError) return refuse('file_integrity_failed', { documentId: row.doc.id });
     throw e;
   }
   if (sha256Hex(bytes) !== row.doc.sha256 || bytes.length !== row.doc.bytes) return refuse('file_integrity_failed', { documentId: row.doc.id });

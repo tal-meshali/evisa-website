@@ -41,7 +41,7 @@ export default async function TripPage({ params, searchParams }: Props) {
       notice={<FinishFirstNotice show={query.notice === 'finish-first'} />}
       aside={
         <>
-          <SummaryCard summary={{ country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees: ctx.fees, placeholder: config.fees.service.placeholder }} />
+          <SummaryCard summary={{ country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees: ctx.fees }} />
           <AccountBlock orderId={order.orderId} email={ctx.session.email} />
         </>
       }

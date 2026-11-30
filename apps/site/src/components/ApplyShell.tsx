@@ -17,7 +17,6 @@ export interface ShellSummary {
   arrivalDate: string | null;
   travelers: number;
   fees: FeeView | null;
-  placeholder: boolean;
 }
 
 export function SummaryCard({ summary }: { summary: ShellSummary }) {
@@ -32,7 +31,7 @@ export function SummaryCard({ summary }: { summary: ShellSummary }) {
           ? t('apply.summary.line', { entries, arrival: formatDate(summary.arrivalDate), travelers: travelersCount(summary.travelers) })
           : t('apply.summary.line.noDate', { entries, travelers: travelersCount(summary.travelers) })}
       </Text>
-      {summary.fees ? <Fees view={summary.fees} placeholder={summary.placeholder} /> : <Text muted>{t('fees.unavailable')}</Text>}
+      {summary.fees ? <Fees view={summary.fees} /> : <Text muted>{t('fees.unavailable')}</Text>}
     </Card>
   );
 }

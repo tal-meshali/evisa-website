@@ -42,6 +42,11 @@ export function submitRefusal(r: Refusal, ctx: { nameOf: (applicationId: string)
         message: t('sub.refused.notReady', { name: d.applicationId ? ctx.nameOf(str(d.applicationId)) : t('activity.traveler') }),
         target: d.applicationId ? { kind: 'traveler', applicationId: str(d.applicationId) } : undefined,
       };
+    case 'special_category_consent_missing':
+      return {
+        message: t('sub.refused.sensitiveConsent', { name: d.applicationId ? ctx.nameOf(str(d.applicationId)) : t('activity.traveler') }),
+        target: d.applicationId ? { kind: 'traveler', applicationId: str(d.applicationId) } : undefined,
+      };
     case 'checks_stale':
       return {
         message: t('sub.refused.stale', { name: d.applicationId ? ctx.nameOf(str(d.applicationId)) : t('activity.traveler') }),

@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { getCountry, listCountries, tripDateKeys, type Field, type OfferedCountry } from '@evisa/countries';
 import { addDays, POLICY, zonedDate, type Actor, type Answers, type FxRate } from '@evisa/core';
+import { sha256Hex } from '@evisa/core/server';
 import { createDbFromEnv, versionedCountries } from './client';
 import { devCountries } from './devCountries';
 import { adminUrlFromEnv, migrateFromEnv } from './migrate';
@@ -63,7 +64,7 @@ function fakeAnswers(config: OfferedCountry, level: 'traveler' | 'trip', n: numb
 
 async function main() {
   if (process.env.NODE_ENV === 'production') throw new Error('The seed script creates fake data and must not run in production.');
-  for (const k of ['ANSWERS_MASTER_KEY', 'PASSPORT_HMAC_KEY', 'FILE_LINK_SIGNING_KEY'])
+  for (const k of ['ANSWERS_MASTER_KEY', 'PASSPORT_HMAC_KEY', 'FILE_LINK_SIGNING_KEY', 'FILE_ENCRYPTION_KEY'])
     if (!process.env[k]) throw new Error(`${k} is not set. Run "node scripts/dev-keys.mjs >> .env" in the repo root first.`);
   // Migrations and the seed run as the owner (DATABASE_ADMIN_URL); the apps connect as the application role (DATABASE_URL).
   for (const line of await migrateFromEnv()) console.log(line);
@@ -94,6 +95,10 @@ async function main() {
       const order = await svc.createDraftOrder(db, user, { countryCode: code, productCode: config.products[0]!.code, email: `traveler${n}@example.test`, travelerCount: travelers, arrivalDate: dates.arrival, exitDate: dates.exit });
       await svc.saveTripAnswers(db, user, { orderId: order.orderId, expectedVersion: order.tripAnswersVersion, answers: fakeAnswers(config, 'trip', n, dates) });
       for (const a of order.applications) {
+        // Religion / health answers need the traveler's consent first (migration 0007). The seed has no browser:
+        // the notice hash is of a fixed text that says so, never the real notice's.
+        if (svc.specialCategoryFields(config).length)
+          await svc.recordSpecialCategoryConsent(db, user, { applicationId: a.applicationId, noticeVersion: 1, noticeSha256: sha256Hex('SEED (fake): special-category notice not shown to anyone') });
         await svc.saveAnswers(db, user, { applicationId: a.applicationId, expectedVersion: 0, answers: fakeAnswers(config, 'traveler', n * 10 + a.position, dates) });
         for (const d of config.documents.filter((x) => x.required))
           await svc.registerDocument(db, user, { applicationId: a.applicationId, kind: d.kind, mime: d.accept[0]!, content: FAKE_JPEG });
@@ -104,7 +109,10 @@ async function main() {
       if (stage === 'unpaid') return done();
 
       const quote = await svc.quoteOrder(db, user, { orderId: order.orderId, fx: FX });
-      const { price } = await svc.startPayment(db, user, { orderId: order.orderId, fx: FX, expectedTotalMinor: quote.totals.totalMinor });
+      // The traveler confirms every detail before paying (decision 1, migration 0008), as the site requires.
+      const details = await svc.getDetailsConfirmation(db, user, { orderId: order.orderId });
+      await svc.confirmDetails(db, user, { orderId: order.orderId, revision: details.revision, text: 'I checked that every detail matches my passport and is correct. (seed)' });
+      const { price } = await svc.startPayment(db, user, { orderId: order.orderId, fx: FX, expectedTotalMinor: quote.totals.totalMinor, requireDetailsConfirmed: true });
       const paid = await svc.markPaidFromPaymentEvent(db, system, {
         id: `seed-evt-${randomUUID()}`, provider: 'stub', providerRef: `seed-${randomUUID()}`, orderPublicNo: order.publicNo, currency: 'ILS',
         lines: price.lines.map((l) => ({ kind: l.kind, travelerRef: l.travelerRef, amountMinor: l.amountMinor })),

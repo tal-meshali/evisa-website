@@ -13,6 +13,8 @@ import {
   notGovernmentLine,
   type LegalParams,
   type LegalSlug,
+  SPECIAL_CATEGORY_NOTICE,
+  SPECIAL_CATEGORY_NOTICE_VERSION,
 } from './index';
 
 /** The same shape and values as POLICY in @evisa/core today: placeholders and open decisions included. */
@@ -74,6 +76,7 @@ const FULL: LegalParams = {
     privacyLawFraming: true,
     refundMethod: 'Approved test wording about how refunds are paid.',
     subProcessorUpdates: 'Approved test wording about updating the list.',
+    specialCategoryData: true,
   },
 };
 
@@ -507,6 +510,7 @@ describe('review S10: unconfirmed legal statements are pending, not fact', () =>
       privacyLawFraming: ['privacy'],
       refundMethod: ['refunds'],
       subProcessorUpdates: ['sub-processors'],
+      specialCategoryData: ['privacy'],
     };
     for (const [key, slugs] of Object.entries(where) as [keyof typeof APPROVAL_ITEMS, LegalSlug[]][]) {
       for (const slug of slugs) {
@@ -570,5 +574,50 @@ describe('review S11 and nits', () => {
     expect(noticeUrl.markdown).not.toContain('javascript:');
     expect(noticeUrl.privacyPolicyUrl).toMatch(/^\[PENDING APP: privacy policy address/);
     expect(COLLECTION_NOTICE({ ...FULL, privacyPolicyUrl: '/en/legal/privacy' }).privacyPolicyUrl).toBe('/en/legal/privacy');
+  });
+});
+
+describe('SPECIAL_CATEGORY_NOTICE (Tal, 2026-11-30: religion and health answers with explicit consent)', () => {
+  it('says what is asked, why, the use, who sees it, retention and the choice not to apply, with the [LEGAL REVIEW] marker', () => {
+    const n = SPECIAL_CATEGORY_NOTICE(FULL, { countryName: 'Vietnam', categories: ['religion'] });
+    expect(n.version).toBe(SPECIAL_CATEGORY_NOTICE_VERSION);
+    expect(n.draft).toBe(true);
+    expect(n.marker).toBe('[LEGAL REVIEW]');
+    expect(n.items.draftNotice.startsWith('[LEGAL REVIEW] Draft, not reviewed by a lawyer')).toBe(true);
+    expect(n.items.what).toMatch(/Vietnam government's visa form asks for this traveler's religion/);
+    expect(n.items.why).toMatch(/requires it/);
+    expect(n.items.use).toMatch(/only to fill in that government's form/);
+    expect(n.items.who).toMatch(/person on our team who files the application/);
+    expect(n.items.retention).toContain('41 days');
+    expect(n.items.retention).toContain('97 days');
+    expect(n.items.retention).toMatch(/encrypted/);
+    expect(n.items.choice).toMatch(/stop here and not apply/);
+    expect(n.items.choice).toContain('help@testbrand.test');
+    expect(n.checkboxLabel).toBe('I agree that you collect this to file my application.');
+    expect(n.pending.map((p) => p.owner)).toEqual(['lawyer']);
+    expect(n.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    for (const [key, text] of Object.entries(n.items)) if (key !== 'draftNotice') expect(n.markdown).toContain(text);
+    expect(n.markdown.startsWith('> **[LEGAL REVIEW] Draft, not reviewed by a lawyer.**')).toBe(true);
+  });
+
+  it('names health for Sri Lanka, and its hash follows the exact text', () => {
+    const lk = SPECIAL_CATEGORY_NOTICE(FULL, { countryName: 'Sri Lanka', categories: ['health'] });
+    expect(lk.items.what).toMatch(/COVID-19 vaccination status, which is health information/);
+    const vn = SPECIAL_CATEGORY_NOTICE(FULL, { countryName: 'Vietnam', categories: ['religion'] });
+    expect(lk.contentHash).not.toBe(vn.contentHash);
+    expect(SPECIAL_CATEGORY_NOTICE(FULL, { countryName: 'Vietnam', categories: ['religion'] }).contentHash).toBe(vn.contentHash);
+    expect(SPECIAL_CATEGORY_NOTICE({ ...FULL, retention: { ...FULL.retention, afterTripEndDays: 42 } }, { countryName: 'Vietnam', categories: ['religion'] }).contentHash).not.toBe(vn.contentHash);
+    expect(() => SPECIAL_CATEGORY_NOTICE(FULL, { countryName: 'Vietnam', categories: [] })).toThrow();
+  });
+
+  it('the privacy policy and the collection notice mention it; the privacy policy says documents are encrypted and may be cropped or converted', () => {
+    const privacy = getLegalPage('privacy', FULL).markdown;
+    expect(privacy).toMatch(/Religion and health answers, only where the destination's form asks for them:\*\* Some destination forms ask about religion \(Vietnam\) or health/);
+    expect(privacy).toMatch(/Each document is encrypted before it is written to storage/);
+    expect(privacy).toMatch(/a person on our team crops or converts the photo or scan to that format/);
+    expect(getLegalPage('privacy', POLICY_LIKE).markdown).toMatch(/delete it on the same schedule\. If you do not agree we cannot file that application, and you can stop without applying\. \[PENDING LAWYER: confirm explicit consent/);
+    const notice = COLLECTION_NOTICE(FULL);
+    expect(notice.items.specialCategories).toMatch(/only after you agree for each traveler/);
+    expect(notice.markdown).toContain(notice.items.specialCategories);
   });
 });

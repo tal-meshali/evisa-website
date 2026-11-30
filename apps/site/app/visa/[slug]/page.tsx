@@ -122,7 +122,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
   const live = state === 'live';
   const requestedProduct = typeof query.product === 'string' ? query.product : undefined;
   const product = config.products.find((p) => p.code === requestedProduct) ?? config.products[0]!;
-  const fees = marketingFees(config, product.code, 1);
+  const fees = await marketingFees(config, product.code, 1);
   const timing = config.timing;
   const illustrative = new Set<string>(timing.illustrative ?? []);
   const today = todayInIsrael();
@@ -173,7 +173,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
             <Heading level={2} look={3}>
               {t('fees.title.one')}
             </Heading>
-            {fees ? <Fees view={fees} placeholder={config.fees.service.placeholder} /> : <Text muted>{t('fees.unavailable')}</Text>}
+            {fees ? <Fees view={fees} /> : <Text muted>{t('fees.unavailable')}</Text>}
             {live ? (
               <Suspense fallback={null}>
                 <StartControls country={projection} today={today} code={config.code} canStart={fees !== null} />

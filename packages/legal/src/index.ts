@@ -145,6 +145,8 @@ export interface CollectionNotice {
     saving: string;
     accessAndCorrection: string;
     controller: string;
+    /** Religion / health questions come with their own notice and consent (`SPECIAL_CATEGORY_NOTICE`). */
+    specialCategories: string;
   };
   privacyPolicyUrl: string;
   markdown: string;
@@ -185,3 +187,8 @@ export function COLLECTION_NOTICE(params: LegalParams): CollectionNotice {
 export function notGovernmentLine(brandName: string): string {
   return `${brandName} is a private service, not a government website. We do not issue visas: the destination government decides.`;
 }
+
+export {
+  LEGAL_REVIEW_MARKER, SPECIAL_CATEGORY_NOTICE, SPECIAL_CATEGORY_NOTICE_VERSION,
+  type SpecialCategoryKind, type SpecialCategoryNotice, type SpecialCategoryNoticeInput,
+} from './special-category';

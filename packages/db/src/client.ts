@@ -7,7 +7,7 @@ import pg from 'pg';
 import { getCountry, getCountryVersion, type CountryConfig } from '@evisa/countries';
 import type { FileStore } from '@evisa/core';
 import { keyFromBase64, LocalKeyWrapper, type KeyWrapper } from '@evisa/core/server';
-import { LocalDiskFileStore } from './localFileStore';
+import { fileKeyringFromEnv, LocalDiskFileStore } from './localFileStore';
 import * as schema from './schema';
 
 /**
@@ -63,7 +63,8 @@ export function createDb(opts: { connectionString: string; max?: number } & Omit
 /**
  * Build a `Db` from environment variables (see .env.example): DATABASE_URL (the application role, a member
  * of `evisa_app`; never the owner in production), ANSWERS_MASTER_KEY,
- * PASSPORT_HMAC_KEY, FILE_LINK_SIGNING_KEY, FILE_STORE_DIR. Uses the local key wrapper and local-disk store.
+ * PASSPORT_HMAC_KEY, FILE_LINK_SIGNING_KEY, FILE_STORE_DIR, FILE_ENCRYPTION_KEY (+ FILE_ENCRYPTION_KEY_ID,
+ * FILE_ENCRYPTION_OLD_KEYS, FILE_STORE_LEGACY_PLAINTEXT). Uses the local key wrapper and the encrypting local-disk store.
  * `fileBaseUrl` is the app route that serves signed links (it calls `LocalDiskFileStore.readSigned`).
  */
 export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl: string; env?: Record<string, string | undefined>; mfaMaxAgeMs?: number; staffReadsPaidOnly?: boolean }): Db & { fileStore: LocalDiskFileStore } {
@@ -72,6 +73,9 @@ export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl:
     dir: env.FILE_STORE_DIR ?? '.data/files',
     signingKey: keyFromBase64(env.FILE_LINK_SIGNING_KEY),
     baseUrl: opts.fileBaseUrl,
+    encryption: fileKeyringFromEnv(env),
+    // Files stored before encryption: readable in development until `reencrypt-files` ran; never in production.
+    legacyPlaintext: env.NODE_ENV === 'production' ? 'refuse' : env.FILE_STORE_LEGACY_PLAINTEXT === 'refuse' ? 'refuse' : 'read',
   });
   const db = createDb({
     connectionString: env.DATABASE_URL ?? 'postgres://evisa:evisa@127.0.0.1:5432/evisa_dev',

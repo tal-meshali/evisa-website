@@ -81,7 +81,10 @@ All service calls go through `apps/backoffice/lib/services.ts`.
   and order action also checks, before any logged read, that the order is paid and that every id in the
   request belongs to that order (`isPaidPlace` in `lib/services.ts`). An unpaid order looks like a missing one.
 - **Server-side rules that used to be browser-only.** Whether a filing step is by hand comes from the filing's
-  step row (S4). "Record decision" is accepted only when this staff member was issued a `document_open` link
+  step row (S4); the service decides it and requires a staff session with a second factor. **Changed by Tal's
+  decision 1 (auth follow-ups):** a by-hand step is ticked with one "Mark as done" button, with no first-person
+  statement box; the payment step keeps only the "portal asked for no payment" box for a zero amount. The traveler
+  instead confirms every detail before paying; the filing card shows "Traveler confirmed details on <date>". "Record decision" is accepted only when this staff member was issued a `document_open` link
   for the stored file after it was stored (S5).
 - **Sign-in limits** (B1, S1, S2, N6). Five wrong passwords per email, and five wrong codes typed inside a
   session (step-up, the enrolment check, new recovery codes) per person, each per 15 minutes, reserved

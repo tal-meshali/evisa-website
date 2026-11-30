@@ -21,6 +21,7 @@ import { requirement } from '@/lib/requirements';
 import { PENDING_EMAIL_COOKIE, sessionFromHeaders } from '@/lib/session';
 import { normaliseEmail, sendSignInCode } from '@/lib/signin';
 import { tripSections } from '@/lib/tripForm';
+import { ssoNames } from '@/lib/ssoText';
 import { formatDate, t, todayInIsrael } from '@/messages';
 
 export interface StartState {
@@ -77,6 +78,10 @@ export async function startApplication(prev: StartState, form: FormData): Promis
   if (sealed.length > PENDING_START_MAX_CHARS) return fail(t('country.start.tooLong'));
   const sent = await sendSignInCode(email, h);
   if (sent === 'limited') return fail(t('country.start.limit'));
+  if (sent === 'locked') {
+    const providers = ssoNames();
+    return fail(providers ? t('country.start.locked.sso', { providers }) : t('country.start.locked'));
+  }
   if (sent === 'failed') return fail(t('signin.sendFailed'));
   const jar = await cookies();
   jar.set(PENDING_EMAIL_COOKIE, email, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: PENDING_START_SECONDS, secure: SITE_IS_HTTPS });

@@ -6,12 +6,13 @@ import type { ReactNode } from 'react';
 import { BackofficeNav } from '@evisa/ui';
 
 /**
- * The side navigation: exactly Applications and Countries (DESIGN.md 1.1). Payments, Staff and Reports are
+ * The side navigation: Applications, Countries and Pricing (DESIGN.md 1.1; Pricing from the pricing squad). Payments, Staff and Reports are
  * not rendered at all. A client component only because the current item follows the path.
  */
-export function ShellNav({ labels, user }: { labels: { brand: string; product: string; applications: string; countries: string; nav: string }; user: ReactNode }) {
+export function ShellNav({ labels, user }: { labels: { brand: string; product: string; applications: string; countries: string; pricing: string; nav: string }; user: ReactNode }) {
   const path = usePathname() ?? '';
   const inCountries = path.startsWith('/countries');
+  const inPricing = path.startsWith('/pricing');
   const inApplications = path.startsWith('/applications') || path.startsWith('/orders') || path.startsWith('/filings');
   return (
     <BackofficeNav
@@ -22,6 +23,7 @@ export function ShellNav({ labels, user }: { labels: { brand: string; product: s
       items={[
         { href: '/applications', label: labels.applications, icon: 'document', current: inApplications },
         { href: '/countries', label: labels.countries, icon: 'globe', current: inCountries },
+        { href: '/pricing', label: labels.pricing, icon: 'card', current: inPricing },
       ]}
       user={user}
     />

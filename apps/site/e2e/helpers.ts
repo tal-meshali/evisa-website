@@ -13,6 +13,8 @@ export interface FixtureField {
   options?: { value: string }[];
   rules?: { name: string; params?: Record<string, unknown> }[];
   when?: { field: string; equals: unknown };
+  /** Religion / health question: hidden behind a consent notice until the box is ticked (Tal, 2026-11-30). */
+  specialCategory?: { category: string };
 }
 export interface FixtureCountry {
   name: string;
@@ -175,4 +177,16 @@ export async function browserStorage(page: Page): Promise<string> {
     const dbs = 'databases' in indexedDB ? (await indexedDB.databases()).map((d) => d.name).join(',') : '';
     return [dump(localStorage), dump(sessionStorage), document.cookie, dbs].join('\n');
   });
+}
+
+/**
+ * When the country asks a religion or health question, tick the consent box in its notice and send it
+ * (one page load), so that the question appears. Does nothing for a country without one.
+ */
+export async function consentIfAsked(page: Page, scope: string, country: FixtureCountry): Promise<void> {
+  if (!country.fields.some((f) => f.level === 'traveler' && f.specialCategory)) return;
+  await expect(async () => { await page.locator(`#sc-${scope}-agree`).check(); }).toPass(); // a tick before hydration can be reset
+  await page.getByRole('button', { name: 'Continue to the question' }).click();
+  await page.waitForURL(/consent=recorded/);
+  await expect(page.locator(`#sc-${scope}`)).toContainText('You agreed on');
 }

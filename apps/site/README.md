@@ -39,6 +39,14 @@ code arrives as a file in `.data/outbox/*.eml` (file mailer, development only).
 | `JOBS_SECRET` | Enables `POST /api/jobs/outbox` (Bearer) for a scheduler that sends the order emails |
 | `TRUSTED_PROXY_HOPS` | Number of proxies in front of the site that append to `X-Forwarded-For` (default 0: no client address is believed and the per-IP limit is off). Set it in production |
 | `RATE_LIMIT_EMAIL`, `RATE_LIMIT_IP`, `RATE_LIMIT_GLOBAL`, `RATE_LIMIT_CODE_FAILURES` | Change the limits outside production (tests): 5 code emails per address and 10 per IP per hour, 300 per process per hour, 10 failed codes per address per 24 hours |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" (Tal's decision 6). On only when both are set; otherwise the button is hidden and `/api/auth/callback/google` answers 404. Register the redirect URL `<SITE_URL>/api/auth/callback/google` |
+| `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | "Continue with Apple". `APPLE_CLIENT_ID` is the Services ID; the key is a "Sign in with Apple" key (.p8 PEM text, `\n` escapes allowed). The site signs Apple's client secret itself (`src/lib/appleSecret.ts`, renewed every 30 days). Return URL `<SITE_URL>/api/auth/callback/apple`. On only when all four are set |
+| `SSO_TEST_ISSUER`, `SSO_TEST_CLIENT_ID`, `SSO_TEST_CLIENT_SECRET` | Tests only: the local mock provider (`e2e/mock-oidc.ts`). Accepted only for a 127.0.0.1/localhost URL outside production; production refuses to start with it |
+
+Provider sign-in (`src/lib/sso.config.ts`, DESIGN in `docs/squads/auth-followups/DESIGN.md`): the email code stays as
+the fallback; only a provider-verified email is accepted and it is linked to the traveler account with the same
+address; the code lockout blocks the email code only, never the providers; the CSP `form-action` lists only the
+providers that are on. Half-configured providers stop production at start-up (`productionEnvProblems`).
 
 ## Structure
 
@@ -50,6 +58,9 @@ app/                       routes (DESIGN 1.2); every POST handler checks Origin
   api/payments/webhook     gateway event -> markPaidFromPaymentEvent (400 / 200 / 500, see below)
   stub-gateway/…           the payments package's fake page; 404 unless stub + not live + NODE_ENV dev/test
   sign-in, sign-in/code    email code (better-auth email OTP); sign-in/send, sign-in/verify, sign-out (POST)
+  sign-in/sso (POST)       "Continue with Google / Apple": 303 to the provider (PKCE, server-side state)
+  api/auth/callback/[p]    the only better-auth route mounted; 404 for a provider that is off
+  sign-in/sso/done         after the provider: creates the Trip step's order from the pending start (B1)
   trips                    My trips; trips/[orderNo]/fix/[requestId] (+ send, upload); decisions/[id]/download
   files/[token]            serves a 60-second signed decision link
   legal/[doc]              @evisa/legal pages (isPublicLegalSlug, react-markdown without raw HTML, draft banner)
@@ -92,4 +103,10 @@ a log line or an email; only the public projection of a country config reaches a
     second user cannot open the first user's order.
   - `trips.spec.ts`: My trips and the decision download (owner-only POST) at both widths; the fix flow;
     webhook 400 and stub-gateway 404/403.
+  - `sso.spec.ts`: "Continue with …" against the local mock provider (`e2e/mock-oidc.ts`, 127.0.0.1:3990, PKCE
+    S256, exact redirect URI, one-time codes); never Google or Apple. Sign-in, linking to an existing email-code
+    account, the Trip step's order created only after the callback (B1), an unverified email refused with nothing
+    stored, a code-locked address still signing in with the provider, CSP `form-action`, forged state.
+  - `apply.spec.ts` also proves the details confirmation on Review (Tal's decision 1): pay is refused without the
+    box and with a stale details revision.
   Pass extra Playwright arguments after the script: `pnpm test:e2e -g "Morocco"`.

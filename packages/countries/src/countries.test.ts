@@ -417,6 +417,23 @@ describe('fields', () => {
       expect(sensitive('VN', key), key).toBe(true);
   });
 
+  it('marks religion and health answers special-category, with the government as the reason (Tal, 2026-11-30)', () => {
+    const special = (code: string) => getOffered(code).fields.filter((f) => f.specialCategory).map((f) => [f.key, f.specialCategory!.category]);
+    expect(special('VN')).toEqual([['religion', 'religion']]);
+    expect(special('LK')).toEqual([['covidVaccinated', 'health']]);
+    expect(special('MA')).toEqual([]);
+    for (const c of offered) for (const f of c.fields) if (f.specialCategory) {
+      expect(f.sensitive, `${c.code} ${f.key}`).toBe(true);
+      expect(f.specialCategory.reason).toBe('required_by_destination_government');
+    }
+    // The browser needs the marker to show the consent notice before the field.
+    expect(publicProjection(getOffered('VN')).fields.find((f) => f.key === 'religion')?.specialCategory).toEqual({ category: 'religion', reason: 'required_by_destination_government', officialOptional: false });
+    // Additive schema rule: a special-category field that is not sensitive is refused.
+    const bad = clone(getOffered('VN')) as { fields: Array<{ key: string; sensitive: boolean }> };
+    bad.fields.find((f) => f.key === 'religion')!.sensitive = false;
+    expect(() => parseCountry(bad)).toThrow(/must be sensitive/);
+  });
+
   it('Vietnam allows 90 days counting the entry day, as the filler counts', () => {
     const rule = getOffered('VN').fields.find((f) => f.key === 'trip.validTo')!.rules.find((r) => r.name === 'maxDaysAfter');
     expect(rule?.params).toEqual({ days: 89, on: 'arrival' });
@@ -568,6 +585,7 @@ describe('public projection', () => {
       ['timing', Timing],
       ['field', Field],
       ['when', inner(Field.shape.when)],
+      ['specialCategory', inner(Field.shape.specialCategory)],
       ['option', inner(Field.shape.options)],
       ['rule', Rule],
       ['document', DocumentSpec],

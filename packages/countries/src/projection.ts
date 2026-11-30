@@ -33,8 +33,10 @@ export const PUBLIC_KEYS = {
     'filingPromiseHours',
     'illustrative',
   ],
-  field: ['key', 'label', 'hint', 'scope', 'level', 'type', 'required', 'when', 'options', 'rules', 'sensitive'],
+  field: ['key', 'label', 'hint', 'scope', 'level', 'type', 'required', 'when', 'options', 'rules', 'sensitive', 'specialCategory'],
   when: ['field', 'equals'],
+  /** The site needs it to show the consent notice before the field. No value, only what kind of data it is. */
+  specialCategory: ['category', 'reason', 'officialOptional'],
   option: ['value', 'label'],
   rule: ['name', 'params', 'message'],
   document: ['kind', 'label', 'hint', 'required', 'accept', 'maxBytes', 'sentToGovernment', 'convertTo', 'maxOutputBytes', 'photo'],
@@ -105,6 +107,7 @@ const field = (v: unknown) =>
     label: text,
     hint: text,
     when: (w) => pick(w, PUBLIC_KEYS.when),
+    specialCategory: (sc) => pick(sc, PUBLIC_KEYS.specialCategory),
     options: each(option),
     rules: each(rule),
   });

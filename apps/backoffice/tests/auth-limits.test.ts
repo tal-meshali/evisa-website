@@ -46,7 +46,7 @@ beforeAll(async () => {
   t = await createTestDatabase();
   process.env.DATABASE_URL = t.connectionString;
   // Throwaway keys for the service layer's Db (the attempt counters key their rows with an HMAC).
-  for (const k of ['ANSWERS_MASTER_KEY', 'PASSPORT_HMAC_KEY', 'FILE_LINK_SIGNING_KEY']) process.env[k] = randomBytes(32).toString('base64');
+  for (const k of ['ANSWERS_MASTER_KEY', 'PASSPORT_HMAC_KEY', 'FILE_LINK_SIGNING_KEY', 'FILE_ENCRYPTION_KEY']) process.env[k] = randomBytes(32).toString('base64');
   process.env.FILE_STORE_DIR = t.fileDir;
   authMod = await import('@/lib/auth');
   lockout = await import('@/lib/lockout');
