@@ -54,7 +54,7 @@ export default async function PricingPage() {
           });
         })}
       </div>
-      <Stack as="section" gap={3} className="dv-prose" aria-labelledby="rules-title">
+      <section className="dv-prose" aria-labelledby="rules-title">
         <Heading level={2} id="rules-title">
           {t('pricing.rules.title')}
         </Heading>
@@ -70,7 +70,7 @@ export default async function PricingPage() {
         <p>
           <a href="/legal/pricing">{t('pricing.rules.title')}</a>
         </p>
-      </Stack>
+      </section>
       {others.length > 0 ? (
         <Stack as="section" gap={3} aria-labelledby="soon-title">
           <Heading level={2} id="soon-title">

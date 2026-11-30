@@ -33,8 +33,10 @@ export function ActivityTab({ c, entries, filter, hasOlder, olderHref }: { c: De
         {chip('changes', t('activity.filter.changes'))}
         {chip('views', t('activity.filter.views'))}
       </div>
-      {!entries || entries.length === 0 ? (
-        <Notice tone="danger" icon="alert">{t('activity.empty')}</Notice>
+      {!entries ? (
+        <Notice tone="danger" icon="alert" role="alert">{t('activity.empty')}</Notice>
+      ) : entries.length === 0 ? (
+        <p className="bo-p bo-muted" data-testid="activity-none">{t('activity.none')}</p>
       ) : (
         <Timeline
           dense

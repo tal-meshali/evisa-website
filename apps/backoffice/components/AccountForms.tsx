@@ -11,11 +11,11 @@ export function PreferencesForm({ theme }: { theme: string }) {
   return (
     <ActionForm action={savePreferencesAction} className="bo-form" data-testid="preferences-form">
       <fieldset className="bo-fieldset">
-        <legend>{t('account.theme')}</legend>
+        <legend className="dv-visually-hidden">{t('account.theme')}</legend>
         <div className="bo-options bo-options--row">
           {(['light', 'dark', 'system'] as const).map((v) => (
-            <label key={v} className="dv-radio">
-              <input type="radio" className="dv-radio__input" name="theme" value={v} defaultChecked={theme === v} /> <span>{t(`account.theme.${v}`)}</span>
+            <label key={v} className="dv-check dv-check--sm">
+              <input type="radio" name="theme" value={v} defaultChecked={theme === v} /> <span>{t(`account.theme.${v}`)}</span>
             </label>
           ))}
         </div>

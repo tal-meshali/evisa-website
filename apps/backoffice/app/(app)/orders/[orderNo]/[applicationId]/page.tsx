@@ -16,7 +16,7 @@ import { BoStatusBadge } from '@/components/queue/QueueTable';
 import { SubmissionTab } from '@/components/submission/SubmissionTab';
 import { orderConfig } from '@/lib/countries';
 import { buildDetailCtx, kindLabel, placeFields, travelerName, viewerLabels, type DetailCtx } from '@/lib/detail-context';
-import { formatDate, formatIsoDate, israelDate } from '@/lib/format';
+import { formatDate, formatIsoDate, israelDate, productWithEntries } from '@/lib/format';
 import { isUuid } from '@/lib/mapping';
 import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
 import { activity, applicationDetail, isPaidPlace, staffList, type ActivityEntry } from '@/lib/services';
@@ -124,7 +124,7 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
           <Badge tone="rejected" icon="alert" data-testid="special-category-badge">{t('detail.sensitive.noConsent')}</Badge>
         ) : null}
         <span className="dv-app__meta">
-          {t('detail.subtitle', { product: product?.name.en ?? config.content.name.en, entries: t(`detail.entries.${product?.entries ?? 'single'}` as MessageKey), date: formatIsoDate(d.order.arrivalDate) })}
+          {t('detail.subtitle', { product: productWithEntries(product?.name.en ?? config.content.name.en, t(`detail.entries.${product?.entries ?? 'single'}` as MessageKey)), date: formatIsoDate(d.order.arrivalDate) })}
         </span>
       </div>
       {done && doneKey ? <Notice tone="success" role="status" data-testid="done-notice">{t(doneKey, { orderNo, name: c.name })}</Notice> : null}

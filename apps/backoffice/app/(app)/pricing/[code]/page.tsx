@@ -80,7 +80,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
         <p className="bo-p bo-muted">{t('pricing.preview.intro')}</p>
         <form method="get" action={`/pricing/${code}`} className="bo-stack" data-testid="preview-form">
           <input type="hidden" name="preview" value="1" />
-          <div className="bo-row">
+          <div className="bo-fieldrow">
             {config.products.length > 1 ? (
               <div className="dv-field">
                 <label className="dv-label" htmlFor="pv-product">{t('pricing.preview.product')}</label>
@@ -93,10 +93,10 @@ export default async function PricingCountryPage({ params, searchParams }: { par
               <label className="dv-label" htmlFor="pv-n">{t('pricing.preview.travelers')}</label>
               <Input size="sm" id="pv-n" name="n" type="number" min={1} max={10} defaultValue={input?.travelers ?? 1} />
             </div>
-            <div className="dv-field">
+            <div className="dv-field bo-fieldrow__grow">
               <label className="dv-label" htmlFor="pv-ages">{t('pricing.preview.ages')}</label>
               <Input size="sm" id="pv-ages" name="ages" autoComplete="off" defaultValue={asked ? (spFlat.ages ?? '') : ''} aria-describedby="pv-ages-hint" />
-              <p className="dv-msg" id="pv-ages-hint">{t('pricing.preview.ages.hint')}</p>
+              <p className="dv-msg dv-msg--xs dv-msg--muted" id="pv-ages-hint">{t('pricing.preview.ages.hint')}</p>
             </div>
             <div className="dv-field">
               <label className="dv-label" htmlFor="pv-arrive">{t('pricing.preview.arrival')}</label>
@@ -120,7 +120,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
                 <tr>
                   <th scope="col">{t('pricing.preview.col.traveler')}</th>
                   <th scope="col">{t('pricing.preview.col.line')}</th>
-                  <th scope="col">{t('pricing.preview.col.amount')}</th>
+                  <th scope="col" className="bo-num">{t('pricing.preview.col.amount')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -131,7 +131,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
                     <tr key={`${row.traveler}-gov`} data-testid={`preview-gov-${row.traveler}`}>
                       <th scope="row">{who}</th>
                       <td>{t('pricing.preview.gov')}</td>
-                      <td className="dv-data">{gov}</td>
+                      <td className="dv-data bo-num">{gov}</td>
                     </tr>,
                     <tr key={`${row.traveler}-svc`} data-testid={`preview-service-${row.traveler}`}>
                       <th scope="row">{who}</th>
@@ -143,7 +143,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
                           </ul>
                         ) : null}
                       </td>
-                      <td className="dv-data">{ils(row.service.amountMinor)}</td>
+                      <td className="dv-data bo-num">{ils(row.service.amountMinor)}</td>
                     </tr>,
                   ];
                 })}
@@ -151,11 +151,11 @@ export default async function PricingCountryPage({ params, searchParams }: { par
               <tfoot>
                 <tr>
                   <th scope="row" colSpan={2}>{t('pricing.preview.total.service')}</th>
-                  <td className="dv-data" data-testid="preview-service-total">{ils(preview.serviceTotalMinor)}</td>
+                  <td className="dv-data bo-num" data-testid="preview-service-total">{ils(preview.serviceTotalMinor)}</td>
                 </tr>
                 <tr>
                   <th scope="row" colSpan={2}>{preview.governmentTotalMinor === null ? t('pricing.preview.total.gov.unconverted') : t('pricing.preview.total.gov')}</th>
-                  <td className="dv-data" data-testid="preview-gov-total">
+                  <td className="dv-data bo-num" data-testid="preview-gov-total">
                     {preview.governmentTotalMinor === null ? preview.governmentOriginal.map((g) => formatMoney(g.amountMinor, g.currency)).join(' + ') || ils(0) : ils(preview.governmentTotalMinor)}
                   </td>
                 </tr>

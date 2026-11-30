@@ -7,11 +7,20 @@ import { checkText, formatAnswer, summarize, worstFirst } from '@/lib/detail-vie
 import { kindLabel, placeFields, type DetailCtx } from '@/lib/detail-context';
 import { formatInstant } from '@/lib/format';
 import type { CheckResultView } from '@/lib/services';
-import { t } from '@/messages/en';
+import { t, type MessageKey } from '@/messages/en';
 import { ActionForm, SubmitButton } from '../forms';
 import { Hidden } from './Hidden';
 
 type Field = OfferedCountry['fields'][number];
+
+const RULE_NAMES: Record<string, MessageKey> = {
+  applyWindow: 'check.ruleName.applyWindow', documentPresent: 'check.ruleName.documentPresent', documentRequired: 'check.ruleName.documentRequired',
+  passportValidity: 'check.ruleName.passportValidity', mrzMatch: 'check.ruleName.mrzMatch',
+};
+/** Rule ids are code names; the agent reads words. An unknown rule keeps its id. */
+const ruleName = (rule: string): string => (RULE_NAMES[rule] ? t(RULE_NAMES[rule]!) : t('check.rule', { rule }));
+/** Order-level values a check can name that are not country-config fields. */
+const FIELD_NAMES: Record<string, MessageKey> = { arrivalDate: 'filing.arrival' };
 
 /**
  * Details and checks (DESIGN.md 5.3). Cards built from the country config's fields, never hard-coded. Each
@@ -121,10 +130,11 @@ export function DetailsTab({ c }: { c: DetailCtx }) {
             items={worstFirst(general).map((r) => {
               const docKind = r.fieldKey?.startsWith('document.') ? r.fieldKey.slice('document.'.length) : null;
               const { check } = checkCell([r]);
+              const subject = docKind ? kindLabel(docKind, config) : r.fieldKey ? (FIELD_NAMES[r.fieldKey] ? t(FIELD_NAMES[r.fieldKey]!) : r.fieldKey) : null;
               return {
                 key: r.id,
-                label: docKind ? kindLabel(docKind, config) : r.fieldKey ?? t('check.rule', { rule: r.rule }),
-                value: <span className="bo-muted">{t('check.rule', { rule: r.rule })}</span>,
+                label: ruleName(r.rule),
+                value: subject ? <span>{subject}</span> : <span className="bo-muted">–</span>,
                 detail: r.result === 'fail' && !r.override ? failActions(r, docKind ? { type: 'document', key: docKind } : { type: 'field', key: r.fieldKey ?? '' }) : undefined,
                 check,
               };

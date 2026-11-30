@@ -1,6 +1,7 @@
 import type { PriceAdjust } from '@evisa/core';
-import { Button, Card, Fieldset, Heading, Notice, Stack, Text } from '@evisa/ui';
+import { Card, Fieldset, Heading, Notice, Stack, Text } from '@evisa/ui';
 import { formatMoney, t } from '@/messages';
+import { SubmitButton } from './SubmitButton';
 
 /**
  * Filing speed on Review (pricing platform): shown only when the country's pricing rule has an urgent
@@ -19,27 +20,31 @@ export function UrgentChoice({ orderId, urgent, adjust, status }: { orderId: str
         {status === 'failed' ? <Notice tone="danger" role="alert">{t('urgent.failed')}</Notice> : null}
         <form method="post" action={`/apply/${orderId}/urgent`} className="dv-stack dv-gap-3" data-testid="urgent-form">
           <Fieldset legend={t('urgent.legend')} legendStyle="label">
-            <div className="dv-stack dv-gap-3">
-              <label className="dv-check">
-                <input type="radio" name="speed" value="standard" defaultChecked={!urgent} aria-describedby="speed-standard-hint" />
-                <span>{t('urgent.standard')}</span>
-              </label>
-              <Text size="sm" muted id="speed-standard-hint">
-                {t('urgent.standard.hint')}
-              </Text>
-              <label className="dv-check">
-                <input type="radio" name="speed" value="urgent" defaultChecked={urgent} aria-describedby="speed-urgent-hint" />
-                <span>{t('urgent.urgent')}</span>
-              </label>
-              <Text size="sm" muted id="speed-urgent-hint">
-                {hint}
-              </Text>
+            <div className="dv-stack dv-gap-2">
+              <div>
+                <label className="dv-check">
+                  <input type="radio" name="speed" value="standard" defaultChecked={!urgent} aria-describedby="speed-standard-hint" />
+                  <span>{t('urgent.standard')}</span>
+                </label>
+                <Text size="sm" muted id="speed-standard-hint" className="site-option-hint">
+                  {t('urgent.standard.hint')}
+                </Text>
+              </div>
+              <div>
+                <label className="dv-check">
+                  <input type="radio" name="speed" value="urgent" defaultChecked={urgent} aria-describedby="speed-urgent-hint" />
+                  <span>{t('urgent.urgent')}</span>
+                </label>
+                <Text size="sm" muted id="speed-urgent-hint" className="site-option-hint">
+                  {hint}
+                </Text>
+              </div>
             </div>
           </Fieldset>
           <div>
-            <Button type="submit" variant="secondary" size="sm">
+            <SubmitButton variant="secondary" size="sm" tap>
               {t('urgent.save')}
-            </Button>
+            </SubmitButton>
           </div>
         </form>
       </Stack>

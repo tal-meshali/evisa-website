@@ -81,6 +81,11 @@ export const formatMime = (mime: string): string => MIME_NAMES[mime] ?? mime;
 export const extensionOf = (mime: string): string => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heic', 'image/webp': 'webp', 'application/pdf': 'pdf' })[mime] ?? 'bin';
 
 /** "Surname, Given names" for lists; "Given Surname" for headings. Null parts are left out. */
+/** "Tourist ETA · 30 days, double entry" + "double entry": the entries word only when the name does not already say it. */
+export function productWithEntries(name: string, entries: string): string {
+  return !entries || name.toLowerCase().includes(entries.toLowerCase()) ? name : `${name} · ${entries}`;
+}
+
 export function listName(surname: string | null, givenNames: string | null): string {
   return [surname, givenNames].filter(Boolean).join(', ');
 }

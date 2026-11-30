@@ -2,7 +2,10 @@ import type { ReactNode } from 'react';
 import { t } from '@/messages';
 import { LEGAL_LINKS, Rich } from './Rich';
 
-/** The read-only rows at the top of the Trip form: the email (once fixed), the destination and the visa. */
+/**
+ * The read-only rows at the top of the Trip form: the email (once fixed), the destination and the visa. The note
+ * (a change link) follows the value; a `dv-hint` would be placed above it by the field grid.
+ */
 export function ReadOnlyField({ label, children, note, wide, id }: { label: string; children: ReactNode; note?: ReactNode; wide?: boolean; id?: string }) {
   return (
     <div className={wide ? 'dv-field site-field-wide' : 'dv-field'}>
@@ -10,7 +13,7 @@ export function ReadOnlyField({ label, children, note, wide, id }: { label: stri
       <p className="site-readonly" id={id}>
         {children}
       </p>
-      {note ? <span className="dv-hint">{note}</span> : null}
+      {note ? <span className="site-readonly__note">{note}</span> : null}
     </div>
   );
 }

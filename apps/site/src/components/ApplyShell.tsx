@@ -42,13 +42,15 @@ export function AccountBlock({ orderId, email }: { orderId: string; email: strin
     <div className="dv-stack dv-gap-3">
       <SaveStatus email={email} signInHref={`/sign-in?next=${encodeURIComponent(`/apply/${orderId}/trip`)}`} />
       <ResumeLinkButton email={email} send={sendResumeLinkAction.bind(null, orderId)} />
-      <FlushForm action="/sign-out" className="dv-cluster">
+      <FlushForm action="/sign-out" className="dv-stack dv-gap-1">
         <Text size="sm" muted as="span">
           {t('trips.signedInAs', { email })}
         </Text>
-        <FlushSubmit variant="ghost" size="sm" tap>
-          {t('signout')}
-        </FlushSubmit>
+        <div>
+          <FlushSubmit variant="ghost" size="sm" tap className="site-ghost-flush">
+            {t('signout')}
+          </FlushSubmit>
+        </div>
       </FlushForm>
     </div>
   );

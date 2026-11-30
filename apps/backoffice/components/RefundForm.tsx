@@ -57,14 +57,16 @@ export function RefundForm({ orderNo, travelers, reasons, today }: RefundFormPro
     <ActionForm action={refundAction} onSubmit={() => setReviewed(stamp)} className="bo-form bo-form--narrow" data-testid="refund-form">
       <Hidden values={{ orderNo }} />
       <Field name="travelerRef" label={t('refund.traveler')}>
-        {(a) => <select id="rf-travelerRef" name="travelerRef" className="dv-input dv-select" value={v.travelerRef} onChange={set('travelerRef')} {...a}>{travelers.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select>}
+        {(a) => <span className="dv-select"><select id="rf-travelerRef" name="travelerRef" className="dv-input" value={v.travelerRef} onChange={set('travelerRef')} {...a}>{travelers.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}</select></span>}
       </Field>
       <Field name="line" label={t('refund.line')}>
         {(a) => (
-          <select id="rf-line" name="line" className="dv-input dv-select" value={v.line} onChange={set('line')} {...a}>
-            <option value="service">{t('refund.line.service')}</option>
-            <option value="gov">{t('refund.line.gov')}</option>
-          </select>
+          <span className="dv-select">
+            <select id="rf-line" name="line" className="dv-input" value={v.line} onChange={set('line')} {...a}>
+              <option value="service">{t('refund.line.service')}</option>
+              <option value="gov">{t('refund.line.gov')}</option>
+            </select>
+          </span>
         )}
       </Field>
       <Field name="amount" label={t('refund.amount')}>
@@ -72,14 +74,16 @@ export function RefundForm({ orderNo, travelers, reasons, today }: RefundFormPro
       </Field>
       <Field name="reason" label={t('refund.reason')}>
         {(a) => (
-          <select id="rf-reason" name="reason" className="dv-input dv-select" value={v.reason} onChange={set('reason')} data-testid="refund-reason" {...a}>
-            <option value="" disabled>{t('common.choose')}</option>
-            {reasons.map((r) => <option key={r} value={r}>{t(`refund.reason.${r}` as MessageKey)}</option>)}
-          </select>
+          <span className="dv-select">
+            <select id="rf-reason" name="reason" className="dv-input" value={v.reason} onChange={set('reason')} data-testid="refund-reason" {...a}>
+              <option value="" disabled>{t('common.choose')}</option>
+              {reasons.map((r) => <option key={r} value={r}>{t(`refund.reason.${r}` as MessageKey)}</option>)}
+            </select>
+          </span>
         )}
       </Field>
       <Field name="note" label={t('refund.note')}>
-        {(a) => <textarea id="rf-note" name="note" className="dv-input dv-textarea" rows={2} maxLength={500} value={v.note} onChange={set('note')} {...a} />}
+        {(a) => <textarea id="rf-note" name="note" className="dv-input" rows={2} maxLength={500} value={v.note} onChange={set('note')} {...a} />}
       </Field>
       <Field name="gatewayRef" label={t('refund.gatewayRef')}>
         {(a) => <input id="rf-gatewayRef" name="gatewayRef" className="dv-input dv-input--latin" autoComplete="off" spellCheck={false} value={v.gatewayRef} onChange={set('gatewayRef')} data-testid="refund-gateway-ref" {...a} />}

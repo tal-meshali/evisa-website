@@ -184,7 +184,10 @@ export default async function TravelersPage({ params, searchParams }: Props) {
             : { targetId: `${fieldId(scope, e.key)}${isDate(e.key) ? '-day' : isBool(e.key) ? '-true' : ''}`, label: e.label, message: e.message },
         )}
       />
-      <Card as="fieldset" className="dv-fieldset">
+      {/* The card holds the fieldset (as in the design): a card that is itself the fieldset loses its padding to
+          dv-fieldset and draws its legend outside the box. */}
+      <Card>
+        <fieldset className="dv-fieldset">
         <legend className="dv-legend">{t('travelers.legend', { name: selected.name })}</legend>
         <FormRenderer
           key={scope}
@@ -207,6 +210,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           supportEmail={POLICY.brand.supportEmail}
           gate={gate}
         />
+        </fieldset>
       </Card>
       <FlushForm action={`${base}/travelers/continue?t=${scope}`}>
         <Actions stack>

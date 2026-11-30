@@ -126,7 +126,7 @@ export function ReportFormDialog({ closeHref, hidden, pages }: { closeHref: stri
             <legend>{t('report.kind')}</legend>
             <div className="bo-options">
               {kinds.map((k) => (
-                <label key={k} className="dv-radio"><input type="radio" className="dv-radio__input" name="kind" value={k} required /> <span>{t(`report.kind.${k}` as MessageKey)}</span></label>
+                <label key={k} className="dv-check dv-check--sm"><input type="radio" name="kind" value={k} required /> <span>{t(`report.kind.${k}` as MessageKey)}</span></label>
               ))}
             </div>
             <FieldError name="kind" />
@@ -135,8 +135,8 @@ export function ReportFormDialog({ closeHref, hidden, pages }: { closeHref: stri
           <fieldset className="bo-fieldset">
             <legend>{t('report.canFinish')}</legend>
             <div className="bo-options bo-options--row">
-              <label className="dv-radio"><input type="radio" className="dv-radio__input" name="canFinish" value="yes" required /> <span>{t('report.yes')}</span></label>
-              <label className="dv-radio"><input type="radio" className="dv-radio__input" name="canFinish" value="no" /> <span>{t('report.no')}</span></label>
+              <label className="dv-check dv-check--sm"><input type="radio" name="canFinish" value="yes" required /> <span>{t('report.yes')}</span></label>
+              <label className="dv-check dv-check--sm"><input type="radio" name="canFinish" value="no" /> <span>{t('report.no')}</span></label>
             </div>
             <FieldError name="canFinish" />
           </fieldset>

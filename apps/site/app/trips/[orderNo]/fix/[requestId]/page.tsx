@@ -13,6 +13,7 @@ import { SaveStatus } from '@/components/SaveStatus';
 import { countryOptions } from '@/lib/countryNames';
 import { db } from '@/lib/data';
 import { fixAnswers } from '@/lib/fixAnswers';
+import { fieldId } from '@/lib/issues';
 import { isUuid, loadMyOrder } from '@/lib/order';
 import { groupFields } from '@/lib/sections';
 import { requireSession } from '@/lib/session';
@@ -77,6 +78,12 @@ export default async function FixPage({ params, searchParams }: Props) {
   const showOpen = query.errors === '1' && open.length > 0;
   const today = todayInIsrael();
   const tileId = (kind: string) => `doc-${app.applicationId}-${kind}`;
+  // Each open item in the error summary links to its control, as on the apply steps (DESIGN 7.4).
+  const openTarget = (i: (typeof open)[number]) => {
+    if (i.type === 'document') return tileId(i.key);
+    const type = requestedFields.find((f) => f.key === i.key)?.type;
+    return `${fieldId(app.applicationId, i.key)}${type === 'date' ? '-day' : type === 'boolean' ? '-true' : ''}`;
+  };
 
   return (
     <Main id="main" topLarge>
@@ -88,7 +95,7 @@ export default async function FixPage({ params, searchParams }: Props) {
           <Heading level={1}>{t('fix.title')}</Heading>
           <Text muted>{t('fix.order', { country, product: product.name.en, orderNo: order.publicNo })}</Text>
         </Stack>
-        {showOpen ? <ErrorSummary items={[]} plainItems={open.map((i) => t('fix.item.open', { name, item: i.label.toLowerCase() }))} /> : null}
+        {showOpen ? <ErrorSummary items={[]} plainItems={open.map((i) => ({ text: t('fix.item.open', { name, item: i.label.toLowerCase() }), targetId: openTarget(i) }))} /> : null}
         {query.e === 'unavailable' ? (
           <Notice tone="danger" role="alert">
             {t('fix.unavailable')}
@@ -121,7 +128,8 @@ export default async function FixPage({ params, searchParams }: Props) {
             ))}
           </ul>
           {requestedFields.length > 0 ? (
-            <Card as="fieldset" className="dv-fieldset">
+            <Card>
+              <fieldset className="dv-fieldset">
               <legend className="dv-legend">{t('travelers.legend', { name })}</legend>
               <FormRenderer
                 scope={app.applicationId}
@@ -140,6 +148,7 @@ export default async function FixPage({ params, searchParams }: Props) {
                 passport={{ timing: config.timing, country }}
                 supportEmail={POLICY.brand.supportEmail}
               />
+              </fieldset>
             </Card>
           ) : null}
           {docItems.length > 0 ? (

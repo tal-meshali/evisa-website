@@ -20,17 +20,17 @@ export function FilingCard({ c }: { c: DetailCtx }) {
   const assign = (to: string, label: string, variant: 'ghost' | 'secondary' = 'ghost') => (
     <ActionForm action={assignAction} className="bo-inline-form">
       <Hidden values={{ ...placeFields(c), orderId: d.order.orderId, to, tab: c.tab }} />
-      <SubmitButton size="sm" variant={variant}>{label}</SubmitButton>
+      <SubmitButton size="sm" variant={variant} tight>{label}</SubmitButton>
     </ActionForm>
   );
 
   const agent = (
     <div className="bo-stack bo-stack--sm">
       <span>{d.order.assignedToName ?? <span className="bo-muted">{t('queue.unassigned')}</span>}</span>
-      <div className="bo-row">
+      <div className="bo-row bo-row--flush">
         {!d.order.assignedTo ? assign('me', t('queue.assign')) : null}
         {mine && !c.isAdmin ? assign('none', t('filing.release')) : null}
-        {c.isAdmin ? <Link className="dv-btn dv-btn--ghost dv-btn--sm" href={c.dialogHref('reassign')}>{t('filing.reassign')}</Link> : null}
+        {c.isAdmin ? <Link className="dv-btn dv-btn--ghost dv-btn--sm dv-btn--tight" href={c.dialogHref('reassign')}>{t('filing.reassign')}</Link> : null}
       </div>
     </div>
   );

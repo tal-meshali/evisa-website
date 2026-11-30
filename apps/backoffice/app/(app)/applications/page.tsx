@@ -97,7 +97,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             <option value="30d">{t('queue.filter.30d')}</option>
           </Select>
           <Button type="submit" variant="secondary" size="sm">{t('queue.filter.apply')}</Button>
-          {view?.filtered ? <Link href="/applications" data-testid="clear-filters">{t('queue.filter.clear')}</Link> : null}
+          {view?.filtered ? <Link className="dv-btn dv-btn--ghost dv-btn--sm" href="/applications" data-testid="clear-filters">{t('queue.filter.clear')}</Link> : null}
         </form>
       </div>
     </>

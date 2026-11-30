@@ -5,7 +5,7 @@ import { Badge, KeyValueList, Notice, Table } from '@evisa/ui';
 import { canGoLive } from '@evisa/countries';
 import { ResolveReportForm } from '@/components/ResolveReportForm';
 import { resolveCountry } from '@/lib/countries';
-import { formatDate, formatIsoDate, formatMoney } from '@/lib/format';
+import { formatDate, formatIsoDate, formatMoney, productWithEntries } from '@/lib/format';
 import { countryStates, openFormReports } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { t, type MessageKey } from '@/messages/en';
@@ -58,7 +58,7 @@ export default async function CountryPage({ params, searchParams }: { params: Pr
 
       <section className="bo-card" aria-labelledby="reports-title" data-testid="form-reports">
         <h2 className="bo-h2" id="reports-title">{t('countries.reports.title', { country: name })}</h2>
-        {reports === null ? <Notice tone="warning">{t('error.generic')}</Notice> : open.length === 0 ? <p className="bo-p bo-muted">—</p> : (
+        {reports === null ? <Notice tone="warning">{t('error.generic')}</Notice> : open.length === 0 ? <p className="bo-p bo-muted">{t('countries.reports.none')}</p> : (
           <ul className="bo-list bo-list--plain">
             {open.map((r) => (
               <li key={r.formReportId} className="bo-stack bo-stack--sm">
@@ -90,7 +90,7 @@ export default async function CountryPage({ params, searchParams }: { params: Pr
       <section className="bo-card" aria-labelledby="products-title">
         <h2 className="bo-h2" id="products-title">{t('countries.detail.product')}</h2>
         <ul className="bo-list">
-          {c.products.map((p) => <li key={p.code}>{p.name.en} · {t(`detail.entries.${p.entries}` as MessageKey)} · {p.nationalities.join(', ')}</li>)}
+          {c.products.map((p) => <li key={p.code}>{productWithEntries(p.name.en, t(`detail.entries.${p.entries}` as MessageKey))} · {p.nationalities.join(', ')}</li>)}
         </ul>
         <h3 className="bo-h3">{t('countries.detail.fees.gov')}</h3>
         <ul className="bo-list">
@@ -155,7 +155,7 @@ export default async function CountryPage({ params, searchParams }: { params: Pr
 
       <section className="bo-stack" aria-labelledby="fields-title">
         <h2 className="bo-h2" id="fields-title">{t('countries.detail.fields')}</h2>
-        <Table label={t('countries.detail.fields')}>
+        <Table label={t('countries.detail.fields')} className="bo-table--wrap">
           <thead>
             <tr>
               <th scope="col">{t('countries.field.key')}</th>

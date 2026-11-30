@@ -20,7 +20,7 @@ export function SpecialCategoryGate({ notice, orderId, applicationId, state }: {
   const msgId = `${id}-msg`;
   return (
     <section id={id} className="dv-notice dv-notice--action site-field-wide" aria-labelledby={`${id}-title`} data-testid="special-category-gate">
-      <div className="dv-notice__body">
+      <div className="dv-notice__body dv-stack dv-gap-3">
         <h3 className="dv-notice__title" id={`${id}-title`}>
           {notice.title}
         </h3>
@@ -30,7 +30,7 @@ export function SpecialCategoryGate({ notice, orderId, applicationId, state }: {
             <li key={item}>{item}</li>
           ))}
         </ul>
-        <FlushForm action={`/apply/${orderId}/travelers/consent`}>
+        <FlushForm action={`/apply/${orderId}/travelers/consent`} className="dv-stack dv-gap-3">
           <input type="hidden" name="applicationId" value={applicationId} />
           <Checkbox name="agree" value="yes" id={`${id}-agree`} aria-describedby={state ? msgId : undefined}>
             {notice.checkboxLabel}
@@ -40,10 +40,12 @@ export function SpecialCategoryGate({ notice, orderId, applicationId, state }: {
               <span>{t(state === 'required' ? 'sc.consent.required' : 'sc.consent.failed')}</span>
             </p>
           ) : null}
-          <FlushSubmit variant="secondary">{t('sc.consent.continue')}</FlushSubmit>
-          <p className="dv-text-sm">
-            <a href="/trips">{t('sc.consent.stop')}</a>
-          </p>
+          <div className="dv-cluster dv-gap-4">
+            <FlushSubmit variant="secondary">{t('sc.consent.continue')}</FlushSubmit>
+            <a className="dv-text-sm" href="/trips">
+              {t('sc.consent.stop')}
+            </a>
+          </div>
         </FlushForm>
       </div>
     </section>

@@ -107,6 +107,7 @@ export function activityWords(e: ActivityLike, labelOf: (key: string) => string)
     case 'answers.saved': case 'trip_answers.saved': case 'order.trip_updated': return done(t('activity.answersSaved', { fields }));
     case 'document.registered': return done(t('activity.documentAdded', { kind: fields }));
     case 'consents.recorded': return done(t('activity.consents'));
+    case 'consent.special_category': return done(t('activity.sensitiveConsent'), fields ? t('activity.fields', { fields }) : null);
     case 'info.requested': return action(t('activity.infoRequested', { items: fields }));
     case 'info.resolved': return done(t('activity.infoResolved', { items: fields || t('docs.kind.other') }));
     case 'filing.step_ticked': return done(t(m.byHand ? 'activity.stepTickedByHand' : 'activity.stepTicked', { label: labelOf(text(m.stepKey)) }));

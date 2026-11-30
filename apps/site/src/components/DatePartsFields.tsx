@@ -46,7 +46,8 @@ export function DatePartsFields(props: {
   required?: boolean;
 }) {
   const { id, name, value, defaultValue, onPart, invalid } = props;
-  const months = monthNames();
+  // Short names (as a passport prints them) stay readable in a date control a third of the form wide.
+  const months = monthNames('short');
   const bind = (part: keyof DatePartsValue) =>
     value
       ? { value: value[part], onChange: (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onPart?.(part, e.target.value) }

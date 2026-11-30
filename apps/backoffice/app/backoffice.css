@@ -4,13 +4,18 @@
  */
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-sans); }
 [hidden] { display: none !important; }
+/* Browser surfaces in the palette: native radios and checkboxes, text selection. */
+:root { accent-color: var(--brand); }
+::selection { background: var(--brand-soft); color: var(--ink); }
+/* The shell fills the window, so the side navigation reaches the bottom on short pages. */
+.dv-app { min-height: 100dvh; }
 
 .bo-skip { position: absolute; inset-inline-start: var(--space-3); inset-block-start: -100px; z-index: 50; padding: var(--space-2) var(--space-4); background: var(--ink); color: var(--bg); border-radius: var(--radius-md, 8px); }
 .bo-skip:focus { inset-block-start: var(--space-3); }
 .bo-main { display: flex; flex-direction: column; gap: var(--space-5); outline: none; min-width: 0; }
 .bo-nav-user { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
 .bo-nav-user a { padding: 0; min-height: 0; color: var(--ink); text-decoration: underline; }
-.bo-linkbtn { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--brand-ink, var(--ink)); text-decoration: underline; cursor: pointer; }
+.bo-linkbtn { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--brand); text-decoration: underline; cursor: pointer; }
 .bo-muted { color: var(--ink-muted); }
 .bo-small { font-size: 12px; line-height: 16px; }
 .bo-stack { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -18,6 +23,8 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .bo-row--between { justify-content: space-between; }
 .bo-row--end { justify-content: flex-end; }
+/* Tight ghost buttons under a line of text: their label lines up with the text, not their padding. */
+.bo-row--flush { margin-inline-start: calc(var(--space-2) * -1); }
 .bo-grow { flex: 1 1 auto; min-width: 0; }
 .bo-h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .bo-h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
@@ -51,16 +58,22 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-person__name { display: block; font-weight: 500; }
 .bo-person__role { display: block; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .bo-kv-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-1); }
+/* Check results wrap in their column instead of running over the value on narrow widths. */
+.dv-kv__check { max-inline-size: 28ch; text-align: end; }
+.dv-kv__check .dv-msg { white-space: normal; justify-content: flex-end; }
+/* A row whose value is several lines (the agent and its actions) reads from the top. */
+.dv-kv__row:has(.bo-stack) { align-items: start; }
 .bo-check { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: end; }
 .bo-check .dv-msg { white-space: normal; }
 .bo-value { overflow-wrap: anywhere; }
 
 /* Queue. */
 .bo-tiles { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.bo-tile { flex: 1 1 150px; display: block; color: inherit; text-decoration: none; border-radius: var(--radius-lg, 12px); }
-.bo-tile[aria-current="true"] .dv-stat { outline: 2px solid var(--brand); outline-offset: -2px; }
-.bo-tile .dv-stat { block-size: 100%; }
-.bo-tile__zero .dv-stat__value { color: var(--ink-muted); }
+a.bo-tile { flex: 1 1 150px; display: flex; flex-direction: column; gap: var(--space-1); color: inherit; text-decoration: none; border-radius: var(--radius-lg, 12px); }
+/* The active filter tile: a 2 px brand ring drawn inside, so the focus outline stays free. */
+a.bo-tile[aria-current="true"] { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand), var(--shadow-sm); }
+.bo-tile .dv-stat__label, .bo-tile .dv-stat__value { display: block; }
+.dv-stat__value.bo-tile__zero { color: var(--ink-muted); }
 .bo-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .bo-toolbar__group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .bo-toolbar__filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
@@ -70,13 +83,20 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-queue__group th[scope="row"] { font-weight: 500; text-align: start; }
 .bo-queue__shared { vertical-align: top; }
 .bo-due-sub { display: block; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.bo-search { display: flex; gap: var(--space-2); flex: 0 1 380px; }
-.bo-search > :first-child { flex: 1 1 auto; }
+.bo-search { display: flex; gap: var(--space-2); flex: 0 1 440px; }
+.bo-search > .dv-input-icon { flex: 1 1 auto; min-width: 0; }
+/* Row headers in a table body read as data, not as a second header row. */
+.dv-table :is(tbody, tfoot) th { position: static; background: none; color: var(--ink); font-size: 14px; line-height: 20px; letter-spacing: normal; font-weight: 500; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); vertical-align: middle; }
+.dv-table tfoot :is(th, td) { border-top: 1px solid var(--border-strong); }
+.dv-table td.dv-table__empty { block-size: auto; padding: var(--space-12) var(--space-4); white-space: normal; }
+.dv-table .bo-num { text-align: end; }
+/* Long configuration tables wrap their text cells instead of scrolling sideways. */
+.bo-table--wrap td { white-space: normal; min-inline-size: 12ch; }
 .bo-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 
 /* Documents and the viewer. */
-.bo-docs { display: flex; flex-wrap: wrap; gap: var(--space-4); }
-.bo-doc { flex: 1 1 320px; }
+.bo-docs { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.bo-doc { flex: 1 1 320px; display: flex; gap: var(--space-4); align-items: flex-start; min-width: 0; }
 .bo-viewer { inline-size: 90vw; max-inline-size: 90vw; block-size: 90vh; max-block-size: 90vh; }
 .bo-viewer[open] { display: flex; flex-direction: column; }
 .bo-viewer__stage { flex: 1 1 auto; min-block-size: 0; overflow: auto; display: grid; place-items: center; background: var(--surface-hover, var(--bg)); }
@@ -91,12 +111,14 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 /* Submission tab and the assist panel. */
 .bo-submission { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 @media (max-width: 1279px) { .bo-submission { grid-template-columns: 340px minmax(0, 1fr); } }
+/* Below the supported desktop width the checklist sits above the sheet instead of squeezing it. */
+@media (max-width: 1023px) { .bo-submission { grid-template-columns: minmax(0, 1fr); } .bo-submission .bo-submission__card { position: static; max-block-size: none; } }
 .bo-submission__card { position: sticky; inset-block-start: var(--space-4); max-block-size: calc(100dvh - var(--space-8)); overflow: auto; }
 .bo-step { display: flex; flex-direction: column; gap: var(--space-2); margin-block-start: var(--space-2); }
 .bo-step__help { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .bo-step form { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
 .bo-ref { font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
-.bo-assist { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+.bo-assist { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; container-type: inline-size; }
 .bo-assist__pages { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .bo-assist__page { display: flex; flex-direction: column; gap: var(--space-3); scroll-margin-block-start: var(--space-4); }
 .bo-assist__list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); }
@@ -107,11 +129,13 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-assist__name { min-width: 0; overflow-wrap: anywhere; }
 .bo-assist__hint { display: block; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 .bo-assist__value { min-width: 0; overflow-wrap: anywhere; user-select: all; }
+.bo-assist__value .dv-data { white-space: normal; overflow-wrap: anywhere; }
 .bo-assist__action { display: flex; align-items: center; gap: var(--space-2); justify-content: flex-end; min-inline-size: 104px; }
 .bo-popout { min-height: 100dvh; display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px; }
 .bo-popout .bo-submission__card { position: static; max-block-size: none; }
-@media (max-width: 640px) { .bo-assist__row { grid-template-columns: minmax(0, 1fr) auto; } .bo-assist__name { grid-column: 1 / -1; } }
-@media (max-width: 1100px) { .bo-app-narrow .bo-submission { grid-template-columns: minmax(0, 1fr); } }
+/* The sheet answers to its own width (the tab beside the checklist, or the narrow pop-out window):
+   below 560 px the field name sits above its value and the Copy button. */
+@container (max-width: 560px) { .bo-assist__row { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); } .bo-assist__name { grid-column: 1 / -1; } }
 
 /* Dialog extras. */
 .bo-dialog-cols { display: grid; grid-template-columns: minmax(0, 560fr) minmax(0, 320fr); gap: var(--space-5); align-items: start; }
@@ -123,6 +147,12 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-options--row { flex-direction: row; flex-wrap: wrap; gap: var(--space-4); }
 .bo-form { display: flex; flex-direction: column; gap: var(--space-4); }
 .bo-form--narrow { max-inline-size: 560px; }
+/* A row of labelled controls: labels line up at the top, a hint under one control does not push the others. */
+.bo-fieldrow { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-4); }
+.bo-fieldrow > .dv-field { flex: 0 1 auto; }
+.bo-fieldrow > .bo-fieldrow__grow { flex: 1 1 280px; }
+.bo-fieldrow > .dv-check { margin-block-start: calc(20px + var(--space-1)); min-block-size: var(--control-height-sm); padding-block: var(--space-1); font-size: 14px; line-height: 20px; align-items: center; }
+.bo-fieldrow > .dv-check input { margin: 0; }
 .bo-skeleton { display: block; block-size: 16px; border-radius: 6px; background: var(--surface-hover, var(--border)); }
 .bo-skeleton--row { block-size: 44px; }
 .bo-skeleton--tile { block-size: 72px; flex: 1 1 150px; }
@@ -139,7 +169,7 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-stack--start { align-items: flex-start; }
 .bo-h4 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); }
 .bo-more { align-self: flex-start; }
-.bo-doc__tile { display: flex; flex-direction: column; gap: var(--space-2); }
+.bo-doc__tile { flex: none; display: grid; place-items: center; inline-size: 48px; block-size: 60px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-tint); color: var(--ink-muted); }
 .bo-chip-radio { position: relative; cursor: pointer; }
 .bo-chip-radio[data-checked="true"] { outline: 2px solid var(--brand); outline-offset: -2px; }
 .bo-chip-radio:focus-within { outline: 2px solid var(--focus, var(--brand)); outline-offset: 2px; }

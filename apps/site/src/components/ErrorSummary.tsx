@@ -12,7 +12,7 @@ export interface SummaryItem {
  * The list of things to fix, shown above a form after Continue was refused (DESIGN 4.5). It is an alert and
  * takes focus (autoFocus on a tabindex=-1 block), and each item links to its control.
  */
-export function ErrorSummary({ items, plainItems }: { items: SummaryItem[]; plainItems?: string[] }) {
+export function ErrorSummary({ items, plainItems }: { items: SummaryItem[]; plainItems?: (string | { text: string; targetId: string })[] }) {
   const count = items.length + (plainItems?.length ?? 0);
   if (count === 0) return null;
   return (
@@ -26,7 +26,15 @@ export function ErrorSummary({ items, plainItems }: { items: SummaryItem[]; plai
               <a href={`#${item.targetId}`}>{t('form.errors.item', { label: item.label, message: item.message })}</a>
             </li>
           ))}
-          {plainItems?.map((text) => <li key={text}>{text}</li>)}
+          {plainItems?.map((item) =>
+            typeof item === 'string' ? (
+              <li key={item}>{item}</li>
+            ) : (
+              <li key={item.targetId}>
+                <a href={`#${item.targetId}`}>{item.text}</a>
+              </li>
+            ),
+          )}
         </ul>
       </div>
     </div>

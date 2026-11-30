@@ -1,9 +1,10 @@
 import { POLICY } from '@evisa/core';
-import { Avatar, Button, Card, Heading, Icon, Label, Main, Select, Split, SplitAside, SplitMain, Stack, Text, Tiles } from '@evisa/ui';
+import { Avatar, Card, Heading, Icon, Label, Main, Select, Split, SplitAside, SplitMain, Stack, Text, Tiles } from '@evisa/ui';
 import { DatePartsFields } from '@/components/DatePartsFields';
 import { Fees } from '@/components/Fees';
 import { Gallery, type GalleryCard } from '@/components/Gallery';
 import { LEGAL_LINKS } from '@/components/Rich';
+import { SubmitButton } from '@/components/SubmitButton';
 import { countryStates, listCountries } from '@/lib/data';
 import { fxRates } from '@/lib/fx';
 import { marketingFees } from '@/lib/quotes';
@@ -120,9 +121,7 @@ export default async function HomePage() {
                 ))}
               </Select>
             </div>
-            <Button type="submit" block>
-              {t('home.check.submit')}
-            </Button>
+            <SubmitButton block>{t('home.check.submit')}</SubmitButton>
           </Card>
         </SplitAside>
       </Split>

@@ -20,7 +20,7 @@ export default function HelpPage() {
   };
   return (
     <Main id="main">
-      <Narrow className="dv-prose dv-stack dv-gap-4">
+      <Narrow className="dv-prose">
         <Heading level={1}>{t('help.title')}</Heading>
         <Heading level={2}>{t('help.contact.title')}</Heading>
         <p>{mail(t('help.contact.body', { supportEmail: brand.supportEmail, start: String(workWeek.startHour).padStart(2, '0'), end: workWeek.cutoffHour, days: workDays(workWeek.days) }))}</p>

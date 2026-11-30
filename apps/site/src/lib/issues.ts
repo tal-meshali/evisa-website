@@ -9,6 +9,7 @@ import { hasMessage, loc, t, type Params } from '@/messages';
 import { RESERVED_KEYS } from './sections';
 
 const CHOOSE_TYPES = new Set(['select', 'date', 'country', 'boolean']);
+const CLAUSE_START = /^(where|when|how|who|what|which|why)\b/i;
 
 /** The config label without a trailing "(optional)": the renderer adds its own (review S10). */
 export function fieldLabel(field: Pick<PublicField, 'label'>): string {
@@ -22,6 +23,9 @@ export function issueMessage(issue: ValidationIssue, field: PublicField, allFiel
   if (issue.rule === 'required') {
     const override = `rule.required@${field.key}`;
     if (hasMessage(override)) return t(override, { label });
+    // A label written as a question or a clause ("Where you will stay") does not read after "Enter the".
+    if (/\?\s*$/.test(label)) return t('rule.required.question');
+    if (CLAUSE_START.test(label)) return t('rule.required.clause', { label });
     return t(CHOOSE_TYPES.has(field.type) ? 'rule.required.choose' : 'rule.required', { label });
   }
   if (issue.rule === 'type') {

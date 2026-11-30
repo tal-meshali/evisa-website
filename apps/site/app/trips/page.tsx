@@ -4,6 +4,7 @@ import { attempt, getOrderCompleteness, listMyInfoRequests, listMyOrders, type M
 import type { OfferedCountry } from '@evisa/countries';
 import { Button, Card, Icon, Data, EmptyState, Heading, LinkButton, Main, Narrow, Notice, RowBetween, StatusBadge, Text, Timeline, type TimelineItem } from '@evisa/ui';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
+import { SubmitButton } from '@/components/SubmitButton';
 import { db } from '@/lib/data';
 import { firstIncompleteStep, isOrderNo, loadMyOrder, stepsDone } from '@/lib/order';
 import { requireSession } from '@/lib/session';
@@ -167,7 +168,7 @@ function OrderCard({ loaded, download }: { loaded: Loaded; download?: string }) 
                 <div>
                   <Button type="submit" variant={decision.outcome === 'approved' ? 'primary' : 'secondary'} aria-label={t('trips.download.aria', { name, country, product: product.name.en })}>
                     <Icon name="download" />
-                    {t('trips.download')}
+                    <span className="site-btn-text">{t('trips.download')}</span>
                   </Button>
                 </div>
                 <Text size="sm" muted>
@@ -220,9 +221,9 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
           <RowBetween>
             <Text muted>{t('trips.signedInAs', { email: session.email })}</Text>
             <form method="post" action="/sign-out">
-              <Button type="submit" variant="secondary" size="sm" tap>
+              <SubmitButton variant="secondary" size="sm" tap>
                 {t('signout')}
-              </Button>
+              </SubmitButton>
             </form>
           </RowBetween>
         </div>

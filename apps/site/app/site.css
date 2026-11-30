@@ -3,6 +3,14 @@
  * Tokens and logical properties only; nothing here restyles a dv- component.
  */
 @layer dv-site {
+  /* Browser surfaces in the palette: selected text and the text caret. */
+  ::selection {
+    background: var(--brand-soft);
+    color: var(--ink);
+  }
+  body {
+    caret-color: var(--brand);
+  }
   .site-skip {
     position: absolute;
     inset-inline-start: var(--space-4);
@@ -79,6 +87,26 @@
     margin: 0;
     font-weight: 500;
     overflow-wrap: anywhere;
+  }
+  .site-readonly__note {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink-muted);
+  }
+  /* The line under a radio option, aligned with the option's text (20px control + the dv-check gap). */
+  .site-option-hint {
+    padding-inline-start: calc(20px + var(--space-3));
+  }
+  /* A long button label that may wrap at 390 (dv-btn itself never wraps); the padding keeps two lines clear
+     of the edges, and one line at the control height. */
+  .site-btn-text {
+    white-space: normal;
+    text-align: center;
+    padding-block: var(--space-3);
+  }
+  /* A ghost button on its own line: its label lines up with the text above (the ghost padding is space-3). */
+  .site-ghost-flush {
+    margin-inline-start: calc(var(--space-3) * -1);
   }
   .site-field-wide {
     grid-column: 1 / -1;

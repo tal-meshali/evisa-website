@@ -45,7 +45,9 @@ export default async function CountryPage({ params, searchParams }: Props) {
   const adjective = config.content.adjective.en;
   const official = officialUrl(config);
   const pub = publicProjection(config);
-  const faqs = config.content.faqs;
+  // The site writes its own answers to these three (with links); a config that repeats one is not shown twice.
+  const siteQuestions = new Set([t('faq.official.q'), t('faq.refusal.q'), t('faq.data.q')]);
+  const faqs = config.content.faqs.filter((f) => !siteQuestions.has(f.q.en));
   const crumb = (
     <nav aria-label={t('country.breadcrumb.label')} className="site-crumb">
       <a href="/#destinations">{t('country.breadcrumb.root')}</a> / {country}
@@ -78,7 +80,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
   if (config.availability !== 'offered') {
     return (
       <Main id="main" gap={8}>
-        {crumb}
+        <div className="dv-narrow dv-narrow--lg">{crumb}</div>
         <Stack gap={6} className="dv-screen dv-narrow dv-narrow--lg">
           <Stack gap={3}>
             <Heading level={1}>{t('country.soon.title', { country })}</Heading>
@@ -159,7 +161,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
             </Notice>
           ) : null}
           <Stack gap={3}>
-            <Heading level={1}>{t('country.title', { country, product: product.name.en })}</Heading>
+            <Heading level={1}>{t('country.title', { country, product: product.name.en.replace(/ · /g, '\u00a0· ') })}</Heading>
             <Text size="lead" measure>
               {config.content.summary.en}
             </Text>

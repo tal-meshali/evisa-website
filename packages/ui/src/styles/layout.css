@@ -139,6 +139,15 @@
 .dv-dateparts > :nth-child(1) { flex: 0 0 4.5em; }
 .dv-dateparts > :nth-child(2) { flex: 1 1 0; }
 .dv-dateparts > :nth-child(3) { flex: 0 0 6em; }
+/* In a narrow field (a three-column fields grid) the month select kept only a few pixels for its text:
+   day and year give up their spare room, and the select's arrow gutter tightens. */
+.dv-dateparts { container: dv-dateparts / inline-size; }
+@container dv-dateparts (max-width: 300px) {
+  .dv-dateparts > :nth-child(1) { flex-basis: 3.5em; }
+  .dv-dateparts > :nth-child(3) { flex-basis: 4.5em; }
+  .dv-dateparts .dv-select > select { padding-inline-end: var(--space-8); }
+  .dv-dateparts .dv-select::after { inset-inline-end: var(--space-3); }
+}
 .dv-fields > .dv-field > .dv-dateparts, .dv-fields > .dv-field > .dv-field__controls { grid-row: 3; }
 /* 31. Country page: top block, aside, rest, in that DOM order. Wide: the aside is column 2 across both rows. */
 .dv-country { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-8); align-items: start; }

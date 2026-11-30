@@ -58,7 +58,9 @@ export default async function ReviewPage({ params, searchParams }: Props) {
       .filter((f) => !RESERVED_KEYS.has(f.key) && isFieldActive(f as never, { answers: answers as never, tripAnswers: tripAnswers as never }))
       .map((f) => ({ field: f, text: displayValue(f, answers[f.key] as never) }))
       .filter((r) => r.text !== '')
-      .map((r) => ({ key: r.field.key, label: r.field.label.en, value: r.text, data: r.field.sensitive && r.field.type !== 'date' && r.field.type !== 'select' && r.field.type !== 'country' && r.field.type !== 'boolean' }));
+      // Codes (passport number) read as data; a value with spaces (an address) stays wrappable text, because
+      // dv-data never wraps and pushed long addresses out of the card at 390.
+      .map((r) => ({ key: r.field.key, label: r.field.label.en, value: r.text, data: r.field.sensitive && r.field.type !== 'date' && r.field.type !== 'select' && r.field.type !== 'country' && r.field.type !== 'boolean' && !/\s/.test(r.text) }));
   const trip = tripSections(config, { includeEmail: false });
   const tripRows: DefinitionItem[] = [
     { key: 'visa', label: t('review.visa'), value: product.name.en },
@@ -177,12 +179,15 @@ export default async function ReviewPage({ params, searchParams }: Props) {
         <form method="post" action={`${base}/pay`} className="dv-stack dv-gap-6">
           <DetailsConfirm revision={details.revision} problem={query.e === 'details-missing' ? 'missing' : query.e === 'details-changed' ? 'changed' : null} />
           <Declarations declarations={config.declarations} adjective={adjective} missing={query.e === 'decl-missing'} />
-          <section className="dv-only-narrow dv-stack" aria-labelledby="review-fees">
-            <Heading level={2} id="review-fees">
-              {t('review.fees.title')}
-            </Heading>
-            <SummaryCard summary={summary} />
-          </section>
+          {/* dv-only-narrow sets `display: revert`, so the stack lives on an inner element. */}
+          <div className="dv-only-narrow">
+            <section className="dv-stack" aria-labelledby="review-fees">
+              <Heading level={2} id="review-fees">
+                {t('review.fees.title')}
+              </Heading>
+              <SummaryCard summary={summary} />
+            </section>
+          </div>
           <section className="dv-stack" aria-labelledby="review-pay">
             <Heading level={2} id="review-pay">
               {t('review.pay.title')}
@@ -215,7 +220,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
         </Actions>
       )}
       <Text size="sm" muted>
-        <Data>{order.publicNo}</Data>
+        {t('apply.orderNo')} <Data>{order.publicNo}</Data>
       </Text>
     </ApplyShell>
   );

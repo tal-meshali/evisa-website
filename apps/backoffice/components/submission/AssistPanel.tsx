@@ -8,7 +8,7 @@
  * "Copied" marks live in component memory only (row ids, never values) and reset on reload.
  */
 import { useRef, useState } from 'react';
-import { Button, Notice } from '@evisa/ui';
+import { Notice } from '@evisa/ui';
 import { t } from '@/messages/en';
 import { DocumentOpen, PortalDownload, type ViewerLabels } from '../detail/DocumentOpen';
 import type { FormAction } from '../forms';
@@ -98,7 +98,11 @@ export function AssistPanel(p: AssistPanelProps) {
         <div className="bo-row">
           <a className="dv-btn dv-btn--secondary dv-btn--sm" href={p.portalUrl} target="_blank" rel="noopener noreferrer">{t('sub.portal')}</a>
           {p.popoutHref ? (
-            <Button size="sm" variant="ghost" onClick={() => window.open(p.popoutHref!, `assist-${p.orderNo}`, `popup,width=520,height=${window.screen.availHeight}`)}>{t('sub.popout')}</Button>
+            <a className="dv-btn dv-btn--ghost dv-btn--sm" href={p.popoutHref} target={`assist-${p.orderNo}`} data-testid="open-popout"
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                if (window.open(p.popoutHref!, `assist-${p.orderNo}`, `popup,width=520,height=${window.screen.availHeight}`)) e.preventDefault();
+              }}>{t('sub.popout')}</a>
           ) : null}
           <a className="dv-btn dv-btn--ghost dv-btn--sm" href={p.reportHref}>{t('report.button')}</a>
         </div>

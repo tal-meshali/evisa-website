@@ -184,11 +184,14 @@ export function DocumentTile(props: DocumentTileProps) {
       <FileButton variant={variant} size="sm" tap icon="upload" name="file" accept={props.accept.join(',')} onChange={onFile} aria-label={aria} id={state === 'done' ? undefined : `${props.id}-file`}>
         {label}
       </FileButton>
-      {/* Review S9: on a narrow screen a second button opens the camera directly. */}
+      {/* Review S9: on a narrow screen a second button opens the camera directly. The wrapper carries
+          dv-only-narrow: its `display: revert` would turn the button itself from inline-flex into inline. */}
       {images.length > 0 ? (
-        <FileButton variant="secondary" size="sm" tap icon="camera" className="dv-only-narrow" accept={images.join(',')} capture={props.kind === 'photo' ? 'user' : 'environment'} onChange={onFile} aria-label={t('upload.camera.aria', { document: props.title, name: props.travelerName })} id={`${props.id}-camera`}>
-          {t('upload.camera')}
-        </FileButton>
+        <span className="dv-only-narrow">
+          <FileButton variant="secondary" size="sm" tap icon="camera" accept={images.join(',')} capture={props.kind === 'photo' ? 'user' : 'environment'} onChange={onFile} aria-label={t('upload.camera.aria', { document: props.title, name: props.travelerName })} id={`${props.id}-camera`}>
+            {t('upload.camera')}
+          </FileButton>
+        </span>
       ) : null}
     </>
   );

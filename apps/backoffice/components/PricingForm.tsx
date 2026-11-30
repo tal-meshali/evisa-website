@@ -34,9 +34,9 @@ export function PricingForm({ countryCode, expectedVersion, baseText, per, modif
     <ActionForm action={savePricingAction} className="bo-stack bo-stack--lg" data-testid="pricing-form" reloadLabel={t('common.reload')}>
       <Hidden values={{ countryCode, expectedVersion: String(expectedVersion) }} />
       <p className="bo-p bo-muted">{t('pricing.edit.intro')}</p>
-      <div className="bo-row">
-        <TextInput name="base" label={t('pricing.edit.base')} defaultValue={baseText} inputMode="decimal" autoComplete="off" required />
-        <SelectInput name="per" label={t('pricing.edit.per')} defaultValue={per}>
+      <div className="bo-fieldrow">
+        <TextInput name="base" label={t('pricing.edit.base')} defaultValue={baseText} size="sm" inputMode="decimal" autoComplete="off" required />
+        <SelectInput name="per" label={t('pricing.edit.per')} defaultValue={per} size="sm">
           <option value="traveler">{t('pricing.edit.per.traveler')}</option>
           <option value="order">{t('pricing.edit.per.order')}</option>
         </SelectInput>
@@ -46,7 +46,7 @@ export function PricingForm({ countryCode, expectedVersion, baseText, per, modif
         <legend id="urgent-legend">{t('pricing.edit.urgent.legend')}</legend>
         <Checkbox name="urgent.on" defaultChecked={!!urgent} aria-describedby="urgent-hint">{t('pricing.edit.urgent.offer')}</Checkbox>
         <p className="bo-p bo-small bo-muted" id="urgent-hint">{t('pricing.edit.urgent.hint')}</p>
-        <div className="bo-row">
+        <div className="bo-fieldrow">
           <AdjustFields prefix="urgent" mode={u.mode} value={u.value} legendId="urgent-legend" />
         </div>
       </fieldset>
@@ -58,7 +58,7 @@ export function PricingForm({ countryCode, expectedVersion, baseText, per, modif
           <fieldset key={`minor${i}`} className="bo-fieldset" data-testid={`minor-tier-${i}`}>
             <legend id={`minor${i}-legend`}>{t('pricing.edit.minor.legend', { n: i + 1 })}</legend>
             <p className="bo-p bo-small bo-muted">{t('pricing.edit.minor.hint')} {t('pricing.edit.value.hint')}</p>
-            <div className="bo-row">
+            <div className="bo-fieldrow">
               <TextInput name={`minor${i}.age`} label={t('pricing.edit.minor.age')} defaultValue={m ? String(m.underAge) : ''} size="sm" inputMode="numeric" autoComplete="off" />
               <AdjustFields prefix={`minor${i}`} mode={a.mode} value={a.value} legendId={`minor${i}-legend`} />
             </div>
@@ -73,7 +73,7 @@ export function PricingForm({ countryCode, expectedVersion, baseText, per, modif
           <fieldset key={`group${i}`} className="bo-fieldset" data-testid={`group-tier-${i}`}>
             <legend id={`group${i}-legend`}>{t('pricing.edit.group.legend', { n: i + 1 })}</legend>
             <p className="bo-p bo-small bo-muted">{t('pricing.edit.group.hint')} {t('pricing.edit.value.hint')}</p>
-            <div className="bo-row">
+            <div className="bo-fieldrow">
               <TextInput name={`group${i}.min`} label={t('pricing.edit.group.min')} defaultValue={g ? String(g.minTravelers) : ''} size="sm" inputMode="numeric" autoComplete="off" />
               <AdjustFields prefix={`group${i}`} mode={a.mode} value={a.value} legendId={`group${i}-legend`} />
             </div>
