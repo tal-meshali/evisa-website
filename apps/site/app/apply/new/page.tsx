@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { POLICY, isIsoDate } from '@evisa/core';
+import { selectableProducts } from '@evisa/countries';
 import { Heading, Notice, Stack, Text } from '@evisa/ui';
 import { ApplyShell, SummaryCard } from '@/components/ApplyShell';
 import { NewTripForm } from '@/components/NewTripForm';
@@ -24,7 +25,9 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
   if (!config) redirect('/#destinations');
   if ((await countryStates())[code] !== 'live') redirect(`/visa/${config.content.slug}?start=unavailable`);
   const session = await currentSession();
-  const product = config.products.find((p) => p.code === query.product) ?? config.products[0]!;
+  // The traveler picks a standard-track product; the government's urgent track is a choice on Review.
+  const choices = selectableProducts(config.products);
+  const product = choices.find((p) => p.code === query.product) ?? choices[0]!;
   const n = Number(query.n);
   const travelers = Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1;
   const arrive = query.arrive && isIsoDate(query.arrive) ? query.arrive : null;
@@ -67,12 +70,12 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
               </ReadOnlyField>
             ) : null}
             <DestinationField country={country} />
-            {config.products.length > 1 ? (
+            {choices.length > 1 ? (
               <div className="dv-field">
                 <label className="dv-label" htmlFor="trip-product">
                   {t('trip.product')}
                 </label>
-                <ProductSelect id="trip-product" value={product.code} options={config.products.map((p) => ({ code: p.code, label: p.name.en }))} />
+                <ProductSelect id="trip-product" value={product.code} options={choices.map((p) => ({ code: p.code, label: p.name.en }))} />
               </div>
             ) : (
               <>

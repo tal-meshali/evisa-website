@@ -1,21 +1,39 @@
-import type { PriceAdjust } from '@evisa/core';
+import type { PriceModifier } from '@evisa/core';
 import { Card, Fieldset, Heading, Notice, Stack, Text } from '@evisa/ui';
 import { formatMoney, t } from '@/messages';
 import { SubmitButton } from './SubmitButton';
 
 /**
- * Filing speed on Review (pricing platform): shown only when the country's pricing rule has an urgent
- * modifier. A plain form (no script needed); the server saves the choice and Review quotes again, so the fee
- * block always shows the server's own numbers.
+ * Standard or urgent track on Review (Tal: urgent = the visa is filed on the government's urgent track). Shown
+ * only where the government has an urgent track for the visa (`Product.urgentProduct` in the country config).
+ * Urgent switches the government fee to the urgent product's and adds our urgent surcharge when an admin set
+ * one. A plain form (no script needed); the server saves the choice and Review quotes again, so the fee block
+ * always shows the server's own numbers. No date is promised: the government decides.
  */
-export function UrgentChoice({ orderId, urgent, adjust, status }: { orderId: string; urgent: boolean; adjust: PriceAdjust; status?: 'saved' | 'failed' }) {
-  const hint = adjust.mode === 'flat' ? t('urgent.urgent.hint', { amount: formatMoney(adjust.amountMinor, 'ILS') }) : t('urgent.urgent.hint.percent', { percent: adjust.percent });
+export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, status }: {
+  orderId: string;
+  urgent: boolean;
+  adjective: string;
+  /** The service rule's urgent modifier; null = urgent changes only the government fee. */
+  surcharge: Extract<PriceModifier, { kind: 'urgent' }> | null;
+  per: 'traveler' | 'order';
+  status?: 'saved' | 'failed';
+}) {
+  const adjust = surcharge?.adjust;
+  const extra = !adjust
+    ? null
+    : adjust.mode === 'flat'
+      ? adjust.amountMinor > 0 ? t(per === 'order' ? 'urgent.urgent.hint.flat.order' : 'urgent.urgent.hint.flat', { amount: formatMoney(adjust.amountMinor, 'ILS') }) : null
+      : adjust.percent > 0 ? t('urgent.urgent.hint.percent', { percent: adjust.percent }) : null;
   return (
     <Card as="section" aria-labelledby="filing-speed-title" id="filing-speed">
       <Stack gap={3}>
         <Heading level={2} look={3} id="filing-speed-title">
           {t('urgent.title')}
         </Heading>
+        <Text size="sm" muted>
+          {t('urgent.lead', { adjective })}
+        </Text>
         {status === 'saved' ? <Notice tone="success" role="status">{t('urgent.saved')}</Notice> : null}
         {status === 'failed' ? <Notice tone="danger" role="alert">{t('urgent.failed')}</Notice> : null}
         <form method="post" action={`/apply/${orderId}/urgent`} className="dv-stack dv-gap-3" data-testid="urgent-form">
@@ -35,8 +53,9 @@ export function UrgentChoice({ orderId, urgent, adjust, status }: { orderId: str
                   <input type="radio" name="speed" value="urgent" defaultChecked={urgent} aria-describedby="speed-urgent-hint" />
                   <span>{t('urgent.urgent')}</span>
                 </label>
-                <Text size="sm" muted id="speed-urgent-hint" className="site-option-hint">
-                  {hint}
+                <Text size="sm" muted id="speed-urgent-hint" className="site-option-hint" data-testid="urgent-hint">
+                  {t('urgent.urgent.hint')}
+                  {extra ? <> {extra}</> : null}
                 </Text>
               </div>
             </div>

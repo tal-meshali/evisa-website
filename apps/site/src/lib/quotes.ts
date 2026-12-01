@@ -21,7 +21,7 @@ export const activeServiceRule = cache(async (code: string): Promise<{ rule: Ser
 });
 
 /** N adult travelers with the launch passport, for the home, country and pricing pages. Null when no rate or rule is available. */
-export async function marketingFees(config: OfferedCountry, productCode: string, travelers: number, arrivalDate?: string | null): Promise<FeeView | null> {
+export async function marketingFees(config: OfferedCountry, productCode: string, travelers: number, arrivalDate?: string | null, urgent?: boolean): Promise<FeeView | null> {
   const fx: FxRate[] = fxRates();
   const active = await activeServiceRule(config.code).catch(() => null);
   if (!active) return null;
@@ -32,8 +32,9 @@ export async function marketingFees(config: OfferedCountry, productCode: string,
       arrivalDate: arrivalDate ?? null,
       fx,
       serviceRule: active.rule,
+      urgent,
     });
-    return feeView({ lines: quote.lines, fx: quote.fx, adjective: config.content.adjective.en, travelers, placeholder: quote.servicePlaceholder });
+    return feeView({ lines: quote.lines, fx: quote.fx, adjective: config.content.adjective.en, travelers, placeholder: quote.servicePlaceholder, urgentTrack: quote.government.track === 'urgent' });
   } catch (error) {
     // Expected while no exchange rates are configured (e.g. during `next build`): logged once per country (review N12).
     if (!loggedFailures.has(config.code)) {

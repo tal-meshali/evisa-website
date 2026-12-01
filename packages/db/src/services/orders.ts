@@ -4,17 +4,17 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
-  checkApplyWindow, compileValidator, hardDeadline, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
+  checkApplyWindow, compileValidator, hardDeadline, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, resolveTrack, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
   type Actor, type Answers, type AnswerValue, type ApplicationStatus, type FxRate, type Quote, type ServiceComponent, type ValidationIssue,
 } from '@evisa/core';
 import { blindIndex, generateDataKey, sha256Hex } from '@evisa/core/server';
-import { tripDateKeys, type OfferedCountry } from '@evisa/countries';
+import { isUrgentTrack, tripDateKeys, type OfferedCountry } from '@evisa/countries';
 import type { Db } from '../client';
 import { refuse } from '../errors';
 import { applications, checkResults, checkRuns, consents, countryState, documents, infoRequests, orderLines, orders, priceSnapshots, staff, users } from '../schema';
 import { runChecksIn } from './checks';
 import { requireSpecialConsentForSave } from './sensitive';
-import { activeServiceRule, orderUrgent } from './pricing';
+import { activeServiceRule, orderUrgent, writeOrderUrgent } from './pricing';
 import { applyTransition } from './transition';
 import {
   configFor, configOrNone, dataKey, enqueue, inTx, loadApplication, loadOrder, logActivity, orderApplications, purgeAfter, readAnswers, readTripAnswers,
@@ -122,9 +122,18 @@ export interface PriceSnapshotView {
    * `components`: a service fee line's explained sub-lines (base, each modifier), frozen with the price; empty
    * on government lines and on prices frozen before the pricing platform.
    */
-  lines: Array<{ orderLineId: string; travelerRef: string; kind: 'government_fee' | 'service_fee'; amountMinor: number; currency: 'ILS'; original: { amountMinor: number; currency: string }; components: ServiceComponent[] }>;
-  /** The service rule this price was frozen with (pricing platform). */
+  lines: Array<{
+    orderLineId: string; travelerRef: string; kind: 'government_fee' | 'service_fee'; amountMinor: number; currency: 'ILS'; original: { amountMinor: number; currency: string }; components: ServiceComponent[];
+    /** Government fee lines priced by a government child band: the band ("child under 12"). Absent otherwise. */
+    ageBand?: { underAge: number };
+  }>;
+  /**
+   * The service rule this price was frozen with (pricing platform). `urgent`: since 0009, filed on the
+   * government's urgent track (same as `government.track === 'urgent'`).
+   */
   serviceRule: { source: 'config' | 'admin'; ruleId: string | null; version: number | null; placeholder: boolean; urgent: boolean };
+  /** Government track (0009): the product the price was quoted for; null on prices frozen before 0009. */
+  government: { productCode: string | null; track: 'standard' | 'urgent' };
 }
 
 export async function activePrice(ctx: Ctx, orderId: string): Promise<PriceSnapshotView | null> {
@@ -135,8 +144,12 @@ export async function activePrice(ctx: Ctx, orderId: string): Promise<PriceSnaps
   return {
     priceSnapshotId: snap.id, currency: 'ILS', governmentTotalMinor: snap.governmentTotalMinor, serviceTotalMinor: snap.serviceTotalMinor,
     totalMinor: snap.totalMinor, fx: snap.fx, frozenAt: snap.frozenAt,
-    lines: lines.map(({ l }) => ({ orderLineId: l.id, travelerRef: l.applicationId, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS', original: { amountMinor: l.originalAmountMinor, currency: l.originalCurrency }, components: l.components })),
+    lines: lines.map(({ l }) => ({
+      orderLineId: l.id, travelerRef: l.applicationId, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS', original: { amountMinor: l.originalAmountMinor, currency: l.originalCurrency }, components: l.components,
+      ...(l.ageBandUnder !== null ? { ageBand: { underAge: l.ageBandUnder } } : {}),
+    })),
     serviceRule: { source: snap.serviceRuleSource, ruleId: snap.serviceRuleId, version: snap.serviceRuleVersion, placeholder: snap.servicePlaceholder, urgent: snap.urgent },
+    government: { productCode: snap.productCode, track: snap.productCode !== null && snap.urgent ? 'urgent' : 'standard' },
   };
 }
 
@@ -235,6 +248,8 @@ export function createDraftOrder(db: Db, actor: Actor, input: {
       createdAt: ctx.now, updatedAt: ctx.now, purgeAfter: purgeAfter({ paidAt: null, createdAt: ctx.now, tripEnd: null, rejectedAt: [] }),
     }).returning();
     await ctx.tx.insert(applications).values(Array.from({ length: input.travelerCount }, (_, position) => ({ orderId, position, createdAt: ctx.now, updatedAt: ctx.now })));
+    // Naming an urgent-track product directly is choosing urgent (the government's urgent track).
+    if (isUrgentTrack(product)) await writeOrderUrgent(ctx, orderId, true);
     await logActivity(ctx, actor, { action: 'order.created', orderId, meta: { countryCode: config.code, productCode: product.code, configVersion: config.version, travelers: input.travelerCount } });
     await mirrorDatesToAnswers(ctx, order!, config);
     return orderView(ctx, order!);
@@ -307,6 +322,13 @@ export function updateTrip(db: Db, actor: Actor, input: { orderId: string; arriv
     checkTrip(next);
     const config = configFor(ctx, order);
     if (!config.products.some((p) => p.code === next.productCode)) refuse('unknown_product');
+    // The traveler picks a standard product; the stored urgent choice keeps it on the government's urgent track
+    // where that product has one (orders.product_code is always the product we file).
+    const urgentChoice = await orderUrgent(ctx, order.id);
+    const named = config.products.find((p) => p.code === next.productCode);
+    const wantUrgent = isUrgentTrack(named) || urgentChoice;
+    next.productCode = resolveTrack(config, next.productCode, wantUrgent).productCode;
+    if (isUrgentTrack(named) && !urgentChoice) await writeOrderUrgent(ctx, order.id, true);
     const [updated] = await ctx.tx.update(orders).set(next).where(eq(orders.id, order.id)).returning();
     await mirrorDatesToAnswers(ctx, updated!, config);
     await dropPrice(ctx, order.id);
@@ -571,7 +593,8 @@ export async function buildQuote(ctx: Ctx, order: OrderRow, apps: ApplicationRow
   }
   // The service fee is priced by the country's active rule (pricing platform), with the order's urgent choice.
   const serviceRule = await activeServiceRule(ctx, order.countryCode);
-  const urgent = await orderUrgent(ctx, order.id);
+  // Urgent = the government's urgent track: the stored choice, or an order already on the urgent product.
+  const urgent = (await orderUrgent(ctx, order.id)) || isUrgentTrack(config.products.find((p) => p.code === order.productCode));
   try {
     return coreQuote(config, { productCode: order.productCode, travelers, arrivalDate: order.arrivalDate, fx, serviceRule, urgent });
   } catch (e) {
@@ -648,12 +671,17 @@ export async function freezeIn(ctx: Ctx, actor: Actor, order: OrderRow, quote: Q
     await ctx.tx.update(orders).set({ configVersion: config.version }).where(eq(orders.id, order.id));
     order.configVersion = config.version;
   }
+  // orders.product_code is the product we file: the quote's (the urgent-track product when urgent).
+  if (order.productCode !== quote.productCode) {
+    await ctx.tx.update(orders).set({ productCode: quote.productCode }).where(eq(orders.id, order.id));
+    order.productCode = quote.productCode;
+  }
   await dropPrice(ctx, order.id);
   const [snap] = await ctx.tx.insert(priceSnapshots).values({
     orderId: order.id, configVersion: config.version, currency: 'ILS', governmentTotalMinor: quote.totals.governmentFeeMinor,
     serviceTotalMinor: quote.totals.serviceFeeMinor, totalMinor: quote.totals.totalMinor, fx: quote.fx, frozenAt: ctx.now,
     serviceRuleId: quote.serviceRule.ruleId, serviceRuleVersion: quote.serviceRule.version, serviceRuleSource: quote.serviceRule.source,
-    servicePlaceholder: quote.servicePlaceholder, urgent: quote.serviceRule.urgentApplied,
+    servicePlaceholder: quote.servicePlaceholder, urgent: quote.government.track === 'urgent', productCode: quote.productCode,
   }).returning();
   for (const l of quote.lines) {
     // The sub-lines must explain the whole line (pricing platform); government lines carry none.
@@ -664,8 +692,9 @@ export async function freezeIn(ctx: Ctx, actor: Actor, order: OrderRow, quote: Q
     orderId: order.id, priceSnapshotId: snap!.id, applicationId: l.travelerRef, kind: l.kind, amountMinor: l.amountMinor, currency: 'ILS',
     originalAmountMinor: l.original.amountMinor, originalCurrency: l.original.currency, createdAt: ctx.now,
     components: l.kind === 'service_fee' ? (l.components ?? []) : [],
+    ageBandUnder: l.kind === 'government_fee' && l.ageBand ? l.ageBand.underAge : null,
   })));
-  await logActivity(ctx, actor, { action, orderId: order.id, meta: { priceSnapshotId: snap!.id, totalMinor: quote.totals.totalMinor, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor, lines: quote.lines.length, serviceRuleVersion: quote.serviceRule.version, urgent: quote.serviceRule.urgentApplied } });
+  await logActivity(ctx, actor, { action, orderId: order.id, meta: { priceSnapshotId: snap!.id, totalMinor: quote.totals.totalMinor, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor, lines: quote.lines.length, serviceRuleVersion: quote.serviceRule.version, productCode: quote.productCode, urgent: quote.government.track === 'urgent', urgentSurcharge: quote.serviceRule.urgentApplied } });
   return (await activePrice(ctx, order.id))!;
 }
 

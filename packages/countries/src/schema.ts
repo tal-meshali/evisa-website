@@ -130,8 +130,27 @@ export const Product = z.object({
   stayDays: z.number().int().positive(),
   /** Nationalities we serve for this product (launch: ISR only). */
   nationalities: z.array(Nationality).min(1),
+  /**
+   * The government's processing track. Absent = standard. An `urgent` product is the same visa filed on the
+   * government's urgent / express track (the government usually answers sooner; it decides). It is never
+   * offered in a product list: the traveler reaches it by choosing "urgent" on its standard product, which
+   * names it in `urgentProduct`. Optional, additive.
+   */
+  track: z.enum(['standard', 'urgent']).optional(),
+  /**
+   * On a standard product: the code of the same visa on the government's urgent track. Absent = the
+   * government has no urgent track for it, so no urgent choice is offered. Optional, additive.
+   */
+  urgentProduct: z.string().regex(/^[a-z0-9-]+$/).optional(),
 });
 export type Product = z.infer<typeof Product>;
+
+/**
+ * A government child price: travelers younger than `underAge` (completed years on the arrival date) pay
+ * `amount` instead of the adult amount. With several bands the youngest band that fits wins.
+ */
+export const GovernmentAgeBand = z.object({ underAge: z.number().int().min(1).max(21), amount: MinorAmount });
+export type GovernmentAgeBand = z.infer<typeof GovernmentAgeBand>;
 
 export const GovernmentFee = z.object({
   product: z.string(),
@@ -140,8 +159,17 @@ export const GovernmentFee = z.object({
   amount: MinorAmount,
   currency: CurrencyCode,
   per: z.enum(['traveler', 'filing']),
-  /** Optional child price: travelers younger than `underAge` on arrival pay `amount`. */
+  /**
+   * Deprecated (read for old configs only): one child price. Use `ageBands`. A fee may not set both.
+   * Travelers younger than `underAge` on arrival pay `amount`.
+   */
   child: z.object({ underAge: z.number().int().positive(), amount: MinorAmount }).optional(),
+  /**
+   * Government child prices by age band (completed years on the arrival date), e.g. under 2 free, under 12
+   * half. Distinct `underAge`, each band no dearer than the adult amount. Only on a per-traveler fee. Absent =
+   * every traveler pays `amount`. Fill only from an official source. Optional, additive.
+   */
+  ageBands: z.array(GovernmentAgeBand).min(1).max(6).optional(),
   sourceUrl: z.string().url().optional(),
   checkedAt: IsoDate.optional(),
 });
@@ -316,6 +344,36 @@ export const OfferedCountry = Base.extend({
     if (!productCodes.has(g.product))
       ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'product'], message: `Unknown product ${g.product}` });
   }
+  for (const [i, g] of c.fees.government.entries()) {
+    if (g.child && g.ageBands)
+      ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'child'], message: 'Use ageBands, not both child and ageBands' });
+    const bands = governmentAgeBands(g);
+    if (bands.length && g.per !== 'traveler')
+      ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'ageBands'], message: 'Age bands need a per-traveler fee' });
+    if (new Set(bands.map((b) => b.underAge)).size !== bands.length)
+      ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'ageBands'], message: 'Duplicate underAge in ageBands' });
+    for (const b of bands)
+      if (b.amount > g.amount)
+        ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'ageBands'], message: `Child band under ${b.underAge} costs more than the adult fee` });
+  }
+  for (const [i, p] of c.products.entries()) {
+    if (p.track === 'urgent') {
+      if (p.urgentProduct)
+        ctx.addIssue({ code: 'custom', path: ['products', i, 'urgentProduct'], message: `Urgent product ${p.code} cannot name another urgent product` });
+      const links = c.products.filter((s) => s.urgentProduct === p.code);
+      if (links.length !== 1)
+        ctx.addIssue({ code: 'custom', path: ['products', i, 'track'], message: `Urgent product ${p.code} must be the urgentProduct of exactly one standard product` });
+    }
+    if (p.urgentProduct) {
+      const u = c.products.find((x) => x.code === p.urgentProduct);
+      if (!u || u.track !== 'urgent' || u.code === p.code)
+        ctx.addIssue({ code: 'custom', path: ['products', i, 'urgentProduct'], message: `urgentProduct ${p.urgentProduct} must be another product with track "urgent"` });
+      else if ([...u.nationalities].sort().join() !== [...p.nationalities].sort().join())
+        ctx.addIssue({ code: 'custom', path: ['products', i, 'urgentProduct'], message: `Urgent product ${u.code} must serve the same nationalities as ${p.code}` });
+    }
+  }
+  if (!c.products.some((p) => p.track !== 'urgent'))
+    ctx.addIssue({ code: 'custom', path: ['products'], message: 'At least one standard product is required' });
   for (const p of c.products)
     for (const n of p.nationalities)
       if (!c.fees.government.some((g) => g.product === p.code && g.nationality === n))
@@ -349,6 +407,46 @@ export type ComingSoonCountry = z.infer<typeof ComingSoonCountry>;
 
 export const CountryConfig = z.union([OfferedCountry, ComingSoonCountry]);
 export type CountryConfig = z.infer<typeof CountryConfig>;
+
+// ---------------------------------------------------------------- products and government tracks
+// Pure helpers over plain data (no config loading), so client code can use them via `@evisa/countries/schema`.
+
+type TrackProduct = { code: string; track?: 'standard' | 'urgent' | undefined; urgentProduct?: string | undefined };
+
+/** The products a traveler picks from (standard track). Urgent-track products are reached through "urgent". */
+export function selectableProducts<P extends TrackProduct>(products: readonly P[]): P[] {
+  return products.filter((p) => p.track !== 'urgent');
+}
+
+/** The standard product of a code: itself, or the standard product that links to this urgent product. */
+export function standardProductOf<P extends TrackProduct>(products: readonly P[], code: string): P | undefined {
+  const p = products.find((x) => x.code === code);
+  if (!p || p.track !== 'urgent') return p;
+  return products.find((x) => x.urgentProduct === p.code) ?? p;
+}
+
+/** The urgent-track counterpart of a product (of its standard product), or undefined when the government has none. */
+export function urgentProductOf<P extends TrackProduct>(products: readonly P[], code: string): P | undefined {
+  const base = standardProductOf(products, code);
+  if (!base?.urgentProduct) return undefined;
+  const u = products.find((x) => x.code === base.urgentProduct);
+  return u && u.track === 'urgent' ? u : undefined;
+}
+
+/** True when the product is filed on the government's urgent track. */
+export const isUrgentTrack = (p: TrackProduct | undefined): boolean => p?.track === 'urgent';
+
+/** A government fee's child bands, youngest first (the deprecated `child` read as one band). */
+export function governmentAgeBands(fee: { child?: { underAge: number; amount: number } | undefined; ageBands?: readonly GovernmentAgeBand[] | undefined }): GovernmentAgeBand[] {
+  const bands = fee.ageBands ?? (fee.child ? [fee.child] : []);
+  return [...bands].sort((a, b) => a.underAge - b.underAge);
+}
+
+/** The band a traveler of `age` (completed years on arrival) falls in, or undefined (adult price). */
+export function governmentAgeBandFor(fee: Parameters<typeof governmentAgeBands>[0], age: number | null): GovernmentAgeBand | undefined {
+  if (age === null || !Number.isFinite(age)) return undefined;
+  return governmentAgeBands(fee).find((b) => age < b.underAge);
+}
 
 /** The Live/Draft switch refuses Live unless this passes. */
 export function canGoLive(c: CountryConfig): { ok: true } | { ok: false; reason: string } {

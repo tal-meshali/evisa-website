@@ -152,4 +152,41 @@
 /* The agent's message on the fix page: plain text with its line breaks kept. */
 @layer dv-site {
   .site-preline { white-space: pre-line; overflow-wrap: anywhere; }
+  /* Public price lists (pricing and country pages): a plain two-column table that wraps to the width. */
+  .site-price-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    background: var(--surface);
+  }
+  .site-price-table caption {
+    padding-block-end: var(--space-2);
+    text-align: start;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .site-price-table th,
+  .site-price-table td {
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--border);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .site-price-table thead th {
+    background: var(--surface-tint);
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+  }
+  .site-price-table tbody th {
+    font-weight: 400;
+    color: var(--ink);
+  }
+  .site-price-table td {
+    inline-size: 45%;
+  }
 }

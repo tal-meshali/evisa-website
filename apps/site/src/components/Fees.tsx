@@ -9,11 +9,31 @@ import { formatMoney, t } from '@/messages';
  * whenever the fee or the brand is still a placeholder, in every environment (review S8): an illustrative
  * value is never presented as a real price. The fee is a placeholder while the country's pricing rule was never
  * saved by an admin (`view.placeholder`, from the server quote); `placeholder` can only add the note.
- * The service fee row lists its explained sub-lines (urgent filing, child, group) from the server's rule.
+ * The service fee row lists its explained sub-lines (urgent track, child, group) from the server's rule; the
+ * government fee row lists its own lines when a government child band applied ("Government fee, child under 12").
  */
 export function Fees({ view, when = 'before', size, showTotal = true, placeholder, compact }: { view: FeeView; when?: 'before' | 'paid'; size?: 'md' | 'sm'; showTotal?: boolean; placeholder?: boolean; compact?: boolean }) {
   const rate = compact ? null : rateFootnote(view, when);
   const subLines = compact ? [] : view.serviceSubLines;
+  const govLines = compact ? [] : view.governmentSubLines;
+  const governmentFee = govLines.length
+    ? {
+        ...view.governmentFee,
+        note: (
+          <>
+            {view.governmentFee.note}
+            <span className="dv-fees__sub" data-testid="government-sub-lines">
+              <span className="dv-visually-hidden">{t('fees.gov.sub.label')}: </span>
+              {govLines.map((s) => (
+                <span key={s.key} className="dv-fees__sub" data-fee-sub={s.key}>
+                  {s.label}: {formatMoney(s.amountMinor, 'ILS')}
+                </span>
+              ))}
+            </span>
+          </>
+        ),
+      }
+    : view.governmentFee;
   const serviceFee = subLines.length
     ? {
         ...view.serviceFee,
@@ -35,7 +55,7 @@ export function Fees({ view, when = 'before', size, showTotal = true, placeholde
   return (
     <>
       <FeeSummary
-        governmentFee={view.governmentFee}
+        governmentFee={governmentFee}
         serviceFee={serviceFee}
         total={showTotal ? view.total : undefined}
         size={size}

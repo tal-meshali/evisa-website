@@ -13,7 +13,9 @@
  *                           `underAge`); the youngest tier that fits wins. Any sign (a surcharge or a discount).
  *               group_size  the order has at least `minTravelers` travelers. Tiers allowed (distinct
  *                           `minTravelers`); the highest tier reached wins. Discount only (<= 0).
- *               urgent      the traveler (the order) opted in to faster filing. Surcharge only (>= 0).
+ *               urgent      the order is filed on the government's urgent track (the traveler chose it and the
+ *                           country has one, see `resolveTrack` in fees.ts). Surcharge only (>= 0). Optional:
+ *                           the urgent track exists without it (then only the government fee changes).
  *             minor and group_size need a per-traveler base.
  *
  * Stacking (documented order, fixed): base, then minor, then group_size, then urgent. Every percent is taken
@@ -220,7 +222,7 @@ function explain(c: Omit<ServiceComponent, 'explain'>): string {
     case 'base': return `Service fee${c.basis.mode === 'base' && c.basis.per === 'order' ? ' per order' : ' per traveler'}`;
     case 'minor': return `Traveler under ${c.underAge} on arrival${how}`;
     case 'group_size': return `Group of ${c.minTravelers} or more travelers${how}`;
-    case 'urgent': return `Urgent filing${how}`;
+    case 'urgent': return `Urgent track${how}`;
     case 'floor': return 'Fee cannot go below zero';
   }
 }
@@ -253,5 +255,17 @@ export function priceServiceUnit(rule: Pick<ServiceRule, 'baseMinor' | 'per' | '
   return { amountMinor: total, components: parts.map((p) => ({ ...p, explain: explain(p) })) };
 }
 
-/** True when the rule lets a traveler choose urgent filing. */
+/**
+ * PLACEHOLDER (Tal to decide, docs/squads/pricing/ASSUMPTIONS.md): our filing promise for an order on the
+ * government's urgent track, in working hours after payment. The country's own `timing.filingPromiseHours`
+ * applies when it is shorter. Not in `policy.ts` (commander-owned); it lives with the pricing rules.
+ */
+export const URGENT_TRACK_FILING_PROMISE_HOURS = 4;
+
+/** Our filing promise (working hours after payment) for an order on the standard or the urgent track. */
+export function filingPromiseHoursFor(timing: { filingPromiseHours: number }, urgentTrack: boolean): number {
+  return urgentTrack ? Math.min(timing.filingPromiseHours, URGENT_TRACK_FILING_PROMISE_HOURS) : timing.filingPromiseHours;
+}
+
+/** True when the rule has an urgent modifier (an extra service amount on the urgent track). */
 export const offersUrgent = (rule: Pick<ServiceRule, 'modifiers'>): boolean => rule.modifiers.some((m) => m.kind === 'urgent');

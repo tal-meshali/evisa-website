@@ -2,7 +2,8 @@
  * Money: payment event, refunds (manual record), order money summary.
  */
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
-import { computeFilingDeadline, isIsoDate, planFilings, type Actor, type FeeKind } from '@evisa/core';
+import { computeFilingDeadline, filingPromiseHoursFor, isIsoDate, planFilings, type Actor, type FeeKind } from '@evisa/core';
+import { isUrgentTrack } from '@evisa/countries';
 import type { Db } from '../client';
 import { isServiceError, refuse, ServiceError, type RefusalCode } from '../errors';
 import { applications, filings, filingSteps, orderLines, orders, outbox, payments, priceSnapshots, refunds } from '../schema';
@@ -151,13 +152,19 @@ function markPaidOnce(db: Db, actor: Actor, input: PaymentSucceededInput): Promi
       for (const ref of f.travelerRefs) await ctx.tx.update(applications).set({ filingId: row!.id }).where(eq(applications.id, ref));
     }
 
-    const deadline = computeFilingDeadline({ paidAt: ctx.now, timing: config.timing, arrivalDate: order.arrivalDate! });
+    // The product filed is the one the price was frozen for (the urgent-track product when urgent). An order on
+    // the government's urgent track gets the urgent filing promise (URGENT_TRACK_FILING_PROMISE_HOURS, placeholder).
+    const productCode = snap.productCode ?? order.productCode;
+    const urgentTrack = isUrgentTrack(config.products.find((p) => p.code === productCode));
+    const timing = { ...config.timing, filingPromiseHours: filingPromiseHoursFor(config.timing, urgentTrack) };
+    const deadline = computeFilingDeadline({ paidAt: ctx.now, timing, arrivalDate: order.arrivalDate! });
     const [updated] = await ctx.tx.update(orders).set({
+      productCode,
       paidAt: ctx.now, configVersion: config.version, promiseDeadlineAt: deadline.promiseDeadlineAt, hardDeadlineAt: deadline.hardDeadlineAt, filingDeadlineAt: deadline.filingDeadlineAt,
       purgeAfter: purgeAfter({ paidAt: ctx.now, createdAt: order.createdAt, tripEnd: tripEnd(order, config), rejectedAt: [] }),
     }).where(eq(orders.id, order.id)).returning();
 
-    await logActivity(ctx, actor, { action: 'order.paid', orderId: order.id, meta: { provider, totalMinor: snap.totalMinor, governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, filings: filingIds.length } });
+    await logActivity(ctx, actor, { action: 'order.paid', orderId: order.id, meta: { provider, productCode, urgentTrack, totalMinor: snap.totalMinor, governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, filings: filingIds.length } });
     for (const a of await orderApplications(ctx, order.id)) await runChecksIn(ctx, actor, updated!, a, 'payment');
     await enqueue(ctx, 'order.paid', order.id, { orderId: order.id, publicNo: order.publicNo, priceSnapshotId: snap.id });
     // Paid when the country's last safe filing moment has already passed: an admin must look at once (review N8).

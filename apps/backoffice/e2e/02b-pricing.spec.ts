@@ -57,22 +57,25 @@ test('admin: edit with modifiers, preview urgent + child, version history and ac
   await page.getByTestId('save-pricing').click();
   await expect(page.getByTestId('done-notice')).toContainText('Version 1 saved');
   await expect(page.getByTestId('current-base')).toHaveText(/ILS 120\.00 per traveler/);
-  await expect(page.getByTestId('current-modifiers')).toContainText('Urgent filing: +ILS 50.00');
+  await expect(page.getByTestId('current-modifiers')).toContainText('Urgent track: +ILS 50.00');
   await expect(page.getByTestId('current-modifiers')).toContainText('Under 12 on arrival: −50% of the base');
   await expect(page.getByTestId('version-1')).toContainText('Admin A. (fake)');
   await expect(page.getByTestId('version-1')).toContainText('End-to-end test price');
 
-  // Preview: two travelers, one 7 on arrival, urgent. Service lines follow the rule; Sri Lanka's fee is zero.
+  // Preview: two travelers, one 7 on arrival, urgent asked. Service lines follow the rule; Sri Lanka's fee is
+  // zero, the child is on the government's under-12 band, and Sri Lanka has no urgent track (nothing added).
   await page.locator('#pv-n').fill('2');
   await page.locator('#pv-ages').fill('40, 7');
   await page.locator('input[name="urgent"]').check();
   await page.getByTestId('preview-submit').click();
   await expect(page.getByTestId('preview-table')).toBeVisible();
-  await expect(page.getByTestId('preview-service-1')).toContainText('ILS 170.00');
-  await expect(page.getByTestId('preview-service-2')).toContainText('ILS 110.00');
+  await expect(page.getByText('The government has no urgent track for this visa')).toBeVisible();
+  await expect(page.getByTestId('preview-service-1')).toContainText('ILS 120.00');
+  await expect(page.getByTestId('preview-service-2')).toContainText('ILS 60.00');
   await expect(page.getByTestId('preview-service-2')).toContainText('Under 12 on arrival: −ILS 60.00');
-  await expect(page.getByTestId('preview-service-2')).toContainText('Urgent filing: ILS 50.00');
-  await expect(page.getByTestId('preview-service-total')).toHaveText('ILS 280.00');
+  await expect(page.getByTestId('preview-service-2').locator('[data-sub="urgent"]')).toHaveCount(0);
+  await expect(page.getByTestId('preview-service-total')).toHaveText('ILS 180.00');
+  await expect(page.getByTestId('preview-gov-2')).toContainText('Government fee, child under 12');
   await expect(page.getByTestId('preview-gov-1')).toContainText('ILS 0.00');
   await expect(page.getByTestId('preview-gov-total')).toHaveText('ILS 0.00');
   await axe(page, 'pricing preview');

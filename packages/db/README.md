@@ -701,6 +701,11 @@ All names, passports (`ZZ…`) and emails are fake. Running it again adds nothin
   second factor within `PRICING_STEP_UP_MAX_AGE_MS`; logs `pricing.rule_saved`), `setOrderUrgent`,
   `getOrderPricingChoices` (owner). `quoteOrder`, `freezePriceSnapshot` and `startPayment` price the service fee
   with the active rule; `PriceSnapshotView` has `lines[].components` and `serviceRule`.
+- Government urgent track and child bands (migration 0009, round 2): `orders.product_code` is the product filed
+  (the urgent-track product when urgent); `setOrderUrgent` switches it; `price_snapshots.product_code` and
+  `urgent` (= urgent track) are frozen; `order_lines.age_band_under` names a government child band.
+  `markPaidFromPaymentEvent` uses `filingPromiseHoursFor` (urgent promise); `queryQueue` rows have `urgentTrack`
+  and urgent orders sort first within the same filing deadline; `OrderOverview.urgentTrack`.
 - Tests: `src/pricing.test.ts`.
 
 ## Details confirmation (migration 0008, `src/services/details.ts`, auth follow-ups)

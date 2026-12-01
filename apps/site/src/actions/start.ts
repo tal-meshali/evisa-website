@@ -10,6 +10,7 @@
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { Answers } from '@evisa/core';
+import { selectableProducts } from '@evisa/countries';
 import { authSecret } from '@/lib/auth';
 import { countryStates, offeredCountry } from '@/lib/data';
 import { SITE_IS_HTTPS } from '@/lib/env';
@@ -43,7 +44,8 @@ export async function startApplication(prev: StartState, form: FormData): Promis
   const { answers, dateProblems } = readAnswers(fields, form);
   const email = session?.email ?? normaliseEmail(answers.email);
   if (session) answers.email = session.email;
-  const product = config.products.find((p) => p.code === form.get('product')) ?? config.products[0]!;
+  const choices = selectableProducts(config.products);
+  const product = choices.find((p) => p.code === form.get('product')) ?? choices[0]!;
   const n = Number(form.get('n'));
   const travelerCount = Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1;
   const today = todayInIsrael();

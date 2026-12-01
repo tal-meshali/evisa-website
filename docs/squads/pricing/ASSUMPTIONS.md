@@ -1,9 +1,8 @@
 # Pricing squad: assumptions and questions for Tal
 
 ## Assumed (change on Tal's word)
-1. **Urgent = we file first, nothing else.** The traveler opts in on Review; we add the urgent amount. The filing
-   deadline / `filingPromiseHours` and the queue order are NOT changed yet, and the government's processing
-   time is unaffected (the site says so). Needs Tal: see Q1.
+1. ~~Urgent = we file first, nothing else.~~ **Answered 2026-12-01:** urgent = filed on the government's urgent
+   track (see "Round 2" below).
 2. **Urgent is per order** (all travelers of the order or none). With a per-traveler base, a flat urgent amount
    is added per traveler; with a per-order base, once per order.
 3. **Child age is counted on the arrival date** (same as the government child price); unknown date of birth or
@@ -24,15 +23,38 @@
 12. Back office preview converts government fees only with `FX_RATES_JSON`; otherwise it shows them in their
     own currency (no fake rates in the back office).
 
+## Round 2 (2026-12-01): assumed after Tal's answers
+13. **Urgent track exists only where a source shows one.** Morocco: the portal's Processing select (Standard 72 /
+    Express 24 working hours, local mock and capture), so `evisa-express` is the urgent track of `evisa-standard`.
+    Vietnam: "No express option on the official site" (vietnam-evisa-family README). Sri Lanka: no express or
+    priority option in the local mock. So only Morocco offers urgent. **Needs Tal:** confirm LK and VN.
+14. **Urgent filing promise = `URGENT_TRACK_FILING_PROMISE_HOURS` = 4 working hours** after payment (or the
+    country's own promise when shorter), in `packages/core/src/pricing.ts`. Placeholder. **Needs Tal.**
+15. **Queue order:** urgent orders first only within the same filing deadline (exact instant); their shorter
+    promise already moves them up. No separate urgent deadline column.
+16. **No refund rule for urgent** (the government decides; we promise no date). The site never states a decision
+    date for the urgent track (the Morocco product names no longer say "about 1 business day").
+17. **Our urgent amount is optional**: urgent switches the government fee even with no admin surcharge. An urgent
+    modifier on a country without an urgent track is never applied nor shown.
+18. **Government child bands: unverified.** Only Sri Lanka has one: under 12 free, from `srilanka-eta-mock`
+    (`CHILD_FREE_AGE = 12`, marked illustrative there); the Israeli adult fee is 0 too, so it changes no amount.
+    Morocco and Vietnam: no source gives a child price, so none. `fieldsVerified` stays false everywhere.
+    **Needs Tal:** the real child prices per country and product (and whether Morocco's Express has any).
+19. Band ages count in completed years on the arrival date (same as our child modifier); unknown = adult.
+20. `price_snapshots.urgent` changed meaning at 0009 (was "our surcharge applied", now "urgent track"); only dev
+    data had it set before. Snapshots before 0009 have `product_code` NULL and count as standard.
+21. Seed gains an 8th order (Morocco, urgent track, ready) at the end, so earlier order numbers are unchanged.
+
 ## Questions for Tal
-- **Q1. What does "urgent" promise?** A shorter filing promise (e.g. filed within N working hours instead of the
-  country's `filingPromiseHours`)? Should urgent orders jump the queue / get their own deadline and badge in the
-  back office? Is there a refund if we miss it?
+- ~~Q1~~ answered (government urgent track). New: **Q1a** our filing promise on the urgent track (placeholder 4
+  working hours); **Q1b** do Sri Lanka or Vietnam have an urgent/express track we missed; **Q1c** any refund if
+  the government is slower than its urgent track.
+- **Q7. Government child prices:** the real bands per country and product (Sri Lanka's under-12 band comes from
+  an illustrative mock; Morocco and Vietnam have none recorded).
 - **Q2. Prices:** base fee per country, urgent amount, child tiers (under 2 free? under 12 half?), group tiers.
   Per traveler or per order for each country?
 - **Q3. "Young age":** is it a discount, a surcharge (minors need more paperwork), or both by age band?
-- **Q4.** Should the price page show the modifiers to travelers before they start (e.g. "children under 12 pay
-  half")? Today only the review step and the receipt show them.
+- ~~Q4~~ answered: the pricing and country pages now show the adjustments.
 - **Q5.** Other modifications wanted next (e.g. weekend/holiday filing, promo codes, repeat customer)? Each is a
   small addition to the registry.
 - **Q6.** Should agents be allowed to edit prices, or a separate "finance" role? (Now: admins only.)
@@ -41,5 +63,8 @@
 - Payments and compliance: the receipt and the `payment_received` email could list the service sub-lines
   (`order_lines.components`, `PriceSnapshotView.lines[].components`). Today they show one service line per
   traveler (correct, ground rule 2 holds) without the explanation.
-- Back office: show "urgent" on the queue row / order overview once Q1 is answered (`price_snapshots.urgent`).
+- ~~Back office: urgent badge~~ done in round 2 (queue, application header, submission tab).
+- Payments and compliance: the receipt / `payment_received` email could name the urgent track and the government
+  child band lines (`PriceSnapshotView.government`, `lines[].ageBand`).
+- Commander: CONTRACTS.md could mention `Product.track/urgentProduct`, `GovernmentFee.ageBands`, migration 0009.
 - Commander: CONTRACTS.md table list could add `service_price_rules`, `order_price_options`.

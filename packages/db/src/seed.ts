@@ -87,7 +87,7 @@ async function main() {
     const dates = { arrival: addDays(today, 30), exit: addDays(today, 37) };
 
     type Stage = 'unpaid' | 'paid' | 'needs_info' | 'ready' | 'submitted' | 'approved' | 'rejected';
-    const make = async (code: string, travelers: number, stage: Stage, assign: boolean) => {
+    const make = async (code: string, travelers: number, stage: Stage, assign: boolean, urgent = false) => {
       const config = devCountries(getCountry)(code) as OfferedCountry;
       const n = ++counter;
       const { userId } = await svc.ensureUser(db, system, { email: `traveler${n}@example.test` });
@@ -105,9 +105,11 @@ async function main() {
       }
       await svc.recordConsents(db, user, { orderId: order.orderId, consents: config.declarations.map((d) => ({ key: d.key, version: d.version })) });
       const appIds = order.applications.map((a) => a.applicationId);
-      const done = (extra = '') => console.log(`  ${order.publicNo}  ${code}  ${travelers} traveler(s)  ${stage}${extra}`);
+      const done = (extra = '') => console.log(`  ${order.publicNo}  ${code}  ${travelers} traveler(s)  ${stage}${urgent ? '  urgent track' : ''}${extra}`);
       if (stage === 'unpaid') return done();
 
+      // The government's urgent track (pricing, Tal): the order is filed as the urgent-track product.
+      if (urgent) await svc.setOrderUrgent(db, user, { orderId: order.orderId, urgent: true });
       const quote = await svc.quoteOrder(db, user, { orderId: order.orderId, fx: FX });
       // The traveler confirms every detail before paying (decision 1, migration 0008), as the site requires.
       const details = await svc.getDetailsConfirmation(db, user, { orderId: order.orderId });
@@ -157,6 +159,8 @@ async function main() {
     await make(pick('LK'), 1, 'submitted', true);
     await make(pick('MA'), 1, 'approved', true);
     await make(pick('VN'), 1, 'rejected', true);
+    // Last, so the numbers above stay as they were: a Morocco order on the government's urgent track (Express).
+    if (has('MA')) await make('MA', 1, 'ready', true, true);
     console.log('Done. All of it is fake data.');
   } finally {
     await db.close();

@@ -3,13 +3,17 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { POLICY } from '@evisa/core';
+import { selectableProducts } from '@evisa/countries';
 import { Card, DefinitionList, Faq, Heading, LinkButton, Main, Notice, Stack, Text } from '@evisa/ui';
 import { Fees } from '@/components/Fees';
 import { RequirementNotice, StartControls } from '@/components/RequirementNotice';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
 import { countryStates, getCountryBySlug, indexable, officialUrl, publicProjection } from '@/lib/data';
 import { absoluteUrl } from '@/lib/env';
-import { marketingFees } from '@/lib/quotes';
+import { priceAdjustments } from '@/lib/adjustments';
+import { fxRates } from '@/lib/fx';
+import { activeServiceRule, marketingFees } from '@/lib/quotes';
+import { PriceAdjustments } from '@/components/PriceAdjustments';
 import { plain, plural, t, todayInIsrael } from '@/messages';
 
 const brand = POLICY.brand.name;
@@ -123,8 +127,10 @@ export default async function CountryPage({ params, searchParams }: Props) {
   const state = (await countryStates())[config.code];
   const live = state === 'live';
   const requestedProduct = typeof query.product === 'string' ? query.product : undefined;
-  const product = config.products.find((p) => p.code === requestedProduct) ?? config.products[0]!;
+  const choices = selectableProducts(config.products);
+  const product = choices.find((p) => p.code === requestedProduct) ?? choices[0]!;
   const fees = await marketingFees(config, product.code, 1);
+  const adjustments = priceAdjustments(config, (await activeServiceRule(config.code).catch(() => null))?.rule ?? null, fxRates());
   const timing = config.timing;
   const illustrative = new Set<string>(timing.illustrative ?? []);
   const today = todayInIsrael();
@@ -212,6 +218,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
               ))}
             </ul>
           </Stack>
+          {adjustments ? <PriceAdjustments code={config.code} adjective={adjective} view={adjustments} headingLevel={2} /> : null}
           <Stack as="section" gap={3} aria-labelledby="faq-title">
             <Heading level={2} id="faq-title">
               {t('country.faq.title')}

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Badge, Input, Notice, Select, Table } from '@evisa/ui';
+import { selectableProducts } from '@evisa/countries';
 import { PricingForm } from '@/components/PricingForm';
 import { resolveCountry } from '@/lib/countries';
 import { formatInstant, formatMoney, israelDate } from '@/lib/format';
@@ -38,6 +39,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
   const isAdmin = s.staff.role === 'admin';
   const name = config.content.name.en;
   const rule = detail.rule;
+  const choices = selectableProducts(config.products);
   const mods = sortedModifiers(rule.modifiers);
   const done = Number(one(sp.done));
 
@@ -81,14 +83,14 @@ export default async function PricingCountryPage({ params, searchParams }: { par
         <form method="get" action={`/pricing/${code}`} className="bo-stack" data-testid="preview-form">
           <input type="hidden" name="preview" value="1" />
           <div className="bo-fieldrow">
-            {config.products.length > 1 ? (
+            {choices.length > 1 ? (
               <div className="dv-field">
                 <label className="dv-label" htmlFor="pv-product">{t('pricing.preview.product')}</label>
                 <Select size="sm" id="pv-product" name="product" defaultValue={input?.productCode}>
-                  {config.products.map((p) => <option key={p.code} value={p.code}>{p.name.en}</option>)}
+                  {choices.map((p) => <option key={p.code} value={p.code}>{p.name.en}</option>)}
                 </Select>
               </div>
-            ) : <input type="hidden" name="product" value={config.products[0]!.code} />}
+            ) : <input type="hidden" name="product" value={choices[0]!.code} />}
             <div className="dv-field">
               <label className="dv-label" htmlFor="pv-n">{t('pricing.preview.travelers')}</label>
               <Input size="sm" id="pv-n" name="n" type="number" min={1} max={10} defaultValue={input?.travelers ?? 1} />
@@ -115,6 +117,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
         {preview && input ? (
           <div className="bo-stack" aria-live="polite">
             {input.urgent && !preview.urgentOffered ? <Notice tone="info">{t('pricing.preview.urgentNotOffered')}</Notice> : null}
+            {preview.urgentApplied ? <p className="bo-p bo-small" data-testid="preview-product">{t('pricing.preview.urgentProduct', { product: config.products.find((p) => p.code === preview!.productCode)?.name.en ?? '' })}</p> : null}
             <Table label={t('pricing.preview.table')} data-testid="preview-table">
               <thead>
                 <tr>
@@ -125,12 +128,16 @@ export default async function PricingCountryPage({ params, searchParams }: { par
               </thead>
               <tbody>
                 {preview.rows.flatMap((row) => {
+                  const govLabel = (band: { underAge: number } | null) => {
+                    const what = preview!.urgentApplied ? t('pricing.preview.gov.urgent') : t('pricing.preview.gov');
+                    return band ? t('pricing.preview.gov.band', { what, age: band.underAge }) : what;
+                  };
                   const who = t('pricing.preview.traveler', { n: row.traveler, age: row.age === null ? t('pricing.preview.adult') : t('pricing.preview.age', { age: row.age }) });
                   const gov = row.government.amountMinor === null ? t('pricing.preview.gov.original', { amount: formatMoney(row.government.original.amountMinor, row.government.original.currency) }) : ils(row.government.amountMinor);
                   return [
                     <tr key={`${row.traveler}-gov`} data-testid={`preview-gov-${row.traveler}`}>
                       <th scope="row">{who}</th>
-                      <td>{t('pricing.preview.gov')}</td>
+                      <td>{govLabel(row.government.ageBand)}</td>
                       <td className="dv-data bo-num">{gov}</td>
                     </tr>,
                     <tr key={`${row.traveler}-svc`} data-testid={`preview-service-${row.traveler}`}>

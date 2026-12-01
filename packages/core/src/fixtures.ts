@@ -61,23 +61,38 @@ export const fixtureFamily: OfferedCountry = OfferedCountry.parse({
 /** Group unit: one filing per group of up to 3 (small on purpose), zero government fee, service fee per order. */
 export const fixtureGroup: OfferedCountry = OfferedCountry.parse({
   ...base('LK', 'Fixture Group'),
-  products: [{ code: 'eta-30', name: t('ETA 30 days'), entries: 'double', validityDays: 180, stayDays: 30, nationalities: ['ISR'] }],
+  products: [
+    { code: 'eta-30', name: t('ETA 30 days'), entries: 'double', validityDays: 180, stayDays: 30, nationalities: ['ISR'], urgentProduct: 'eta-30-urgent' },
+    { code: 'eta-30-urgent', name: t('ETA 30 days, urgent'), entries: 'double', validityDays: 180, stayDays: 30, nationalities: ['ISR'], track: 'urgent' },
+  ],
   fees: {
     service: { amount: 9900, currency: 'ILS', per: 'order', placeholder: true },
-    government: [{ product: 'eta-30', nationality: 'ISR', amount: 0, currency: 'USD', per: 'traveler' }],
+    government: [
+      { product: 'eta-30', nationality: 'ISR', amount: 0, currency: 'USD', per: 'traveler' },
+      { product: 'eta-30-urgent', nationality: 'ISR', amount: 0, currency: 'USD', per: 'traveler' },
+    ],
   },
   timing: { earliestDaysBeforeArrival: 90, latestDaysBeforeArrival: 3, passportValidDays: 180, passportValidFrom: 'arrival', typicalDecisionDays: 2, filingPromiseHours: 4 },
   documents: [{ kind: 'passportPage', label: t('Passport page'), required: false, accept: ['image/jpeg'], maxBytes: 5_000_000, sentToGovernment: false }],
   portal: { officialUrl: 'https://portal.example.test/lk', filingUnit: 'group', maxGroup: 3, steps, termsCheckedAt: null, needsMailbox: false },
 });
 
-/** Person unit: one filing per traveler, USD fee per traveler with a child price, passport rule counted from exit. */
+/**
+ * Person unit: one filing per traveler, USD fee per traveler with a child price (the old single `child` field),
+ * passport rule counted from exit. Its urgent track (`evisa-90-urgent`) has two government age bands.
+ */
 export const fixturePerson: OfferedCountry = OfferedCountry.parse({
   ...base('VN', 'Fixture Person'),
-  products: [{ code: 'evisa-90', name: t('eVisa 90 days'), entries: 'single', validityDays: 90, stayDays: 90, nationalities: ['ISR'] }],
+  products: [
+    { code: 'evisa-90', name: t('eVisa 90 days'), entries: 'single', validityDays: 90, stayDays: 90, nationalities: ['ISR'], urgentProduct: 'evisa-90-urgent' },
+    { code: 'evisa-90-urgent', name: t('eVisa 90 days, urgent'), entries: 'single', validityDays: 90, stayDays: 90, nationalities: ['ISR'], track: 'urgent' },
+  ],
   fees: {
     service: { amount: 12900, currency: 'ILS', per: 'traveler', placeholder: true },
-    government: [{ product: 'evisa-90', nationality: 'ISR', amount: 2500, currency: 'USD', per: 'traveler', child: { underAge: 12, amount: 1000 } }],
+    government: [
+      { product: 'evisa-90', nationality: 'ISR', amount: 2500, currency: 'USD', per: 'traveler', child: { underAge: 12, amount: 1000 } },
+      { product: 'evisa-90-urgent', nationality: 'ISR', amount: 6000, currency: 'USD', per: 'traveler', ageBands: [{ underAge: 2, amount: 0 }, { underAge: 12, amount: 3000 }] },
+    ],
   },
   timing: { earliestDaysBeforeArrival: 60, latestDaysBeforeArrival: 10, passportValidDays: 30, passportValidFrom: 'exit', typicalDecisionDays: 5, filingPromiseHours: 16 },
   documents: [],

@@ -19,11 +19,12 @@ export const PUBLIC_KEYS = {
   content: ['name', 'slug', 'adjective', 'summary', 'faqs'],
   faq: ['q', 'a'],
   text: ['en', 'he'],
-  product: ['code', 'name', 'entries', 'validityDays', 'stayDays', 'nationalities'],
+  product: ['code', 'name', 'entries', 'validityDays', 'stayDays', 'nationalities', 'track', 'urgentProduct'],
   fees: ['service', 'government'],
   serviceFee: ['amount', 'currency', 'per', 'placeholder'],
-  governmentFee: ['product', 'nationality', 'amount', 'currency', 'per', 'child', 'sourceUrl', 'checkedAt'],
+  governmentFee: ['product', 'nationality', 'amount', 'currency', 'per', 'child', 'ageBands', 'sourceUrl', 'checkedAt'],
   childFee: ['underAge', 'amount'],
+  ageBand: ['underAge', 'amount'],
   timing: [
     'earliestDaysBeforeArrival',
     'latestDaysBeforeArrival',
@@ -96,7 +97,8 @@ const faq = (v: unknown) => pick(v, PUBLIC_KEYS.faq, { q: text, a: text });
 const content = (v: unknown) =>
   pick(v, PUBLIC_KEYS.content, { name: text, adjective: text, summary: text, faqs: each(faq) });
 const product = (v: unknown) => pick(v, PUBLIC_KEYS.product, { name: text });
-const governmentFee = (v: unknown) => pick(v, PUBLIC_KEYS.governmentFee, { child: (c) => pick(c, PUBLIC_KEYS.childFee) });
+const governmentFee = (v: unknown) =>
+  pick(v, PUBLIC_KEYS.governmentFee, { child: (c) => pick(c, PUBLIC_KEYS.childFee), ageBands: each((b) => pick(b, PUBLIC_KEYS.ageBand)) });
 const fees = (v: unknown) =>
   pick(v, PUBLIC_KEYS.fees, { service: (s) => pick(s, PUBLIC_KEYS.serviceFee), government: each(governmentFee) });
 const timing = (v: unknown) => pick(v, PUBLIC_KEYS.timing);

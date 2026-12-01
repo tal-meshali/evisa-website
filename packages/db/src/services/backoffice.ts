@@ -7,6 +7,7 @@ import {
   type Actor, type Answers, type ApplicationStatus, type DecisionOutcome, APPLICATION_STATUSES,
 } from '@evisa/core';
 import { blindIndex, normalizePassportNumber } from '@evisa/core/server';
+import { isUrgentTrack } from '@evisa/countries';
 import type { Db } from '../client';
 import { refuse } from '../errors';
 import {
@@ -58,6 +59,8 @@ export interface QueueRow {
   applicationId: string; orderId: string; orderNo: string; position: number; isLead: boolean;
   surname: string | null; givenNames: string | null; status: ApplicationStatus; statusChangedAt: Date;
   failedChecks: number; countryCode: string; productCode: string; arrivalDate: string | null; travelers: number;
+  /** Filed on the government's urgent track (the paid price's product). Sorted first within the same filing deadline. */
+  urgentTrack: boolean;
   /** Filing deadline: the earlier of our promise and the country's last safe date (only the latter while paused). */
   fileByAt: Date | null; lastSafeFilingAt: Date | null; lastSafeFilingDate: string | null; promisePaused: boolean; paidAt: Date;
   assignedTo: string | null; assignedToName: string | null; filingId: string | null; governmentReference: string | null;
@@ -140,9 +143,11 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
     const statusFilter = input.status && APPLICATION_STATUSES.includes(input.status) ? sql` AND a.status = ${input.status}` : sql``;
     const dir = input.dir === 'desc' ? sql`DESC` : sql`ASC`;
     const done = sql`(a.status IN ('submitted', 'approved', 'rejected'))`;
+    // Government urgent track (pricing, 0009): the paid price was frozen for the urgent-track product.
+    const urgentTrack = sql`coalesce((SELECT ps.urgent AND ps.product_code IS NOT NULL FROM price_snapshots ps WHERE ps.order_id = o.id AND ps.superseded_at IS NULL LIMIT 1), false)`;
     const order = input.sort === 'arrival'
       ? sql`o.arrival_date ${dir} NULLS LAST, o.public_no, a.position`
-      : sql`${done} ASC, o.filing_deadline_at ${dir} NULLS LAST, o.public_no, a.position`;
+      : sql`${done} ASC, o.filing_deadline_at ${dir} NULLS LAST, ${urgentTrack} DESC, o.public_no, a.position`;
 
     const rows = await ctx.tx.execute(sql`
       SELECT a.id AS application_id, o.id AS order_id, o.public_no, a.position, a.surname, a.given_names, a.status, a.status_changed_at,
@@ -152,7 +157,7 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
              (SELECT count(*) FROM applications x WHERE x.order_id = o.id)::int AS travelers,
              (SELECT count(*) FROM check_results cr WHERE cr.result = 'fail' AND cr.override_at IS NULL AND cr.run_id =
                 (SELECT r.id FROM check_runs r WHERE r.application_id = a.id ORDER BY r.seq DESC LIMIT 1))::int AS failed_checks,
-             ${matchedBy} AS matched_by
+             ${matchedBy} AS matched_by, ${urgentTrack} AS urgent_track
       ${base} WHERE ${where}${statusFilter}
       ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
     const countRows = await ctx.tx.execute(sql`SELECT a.status, count(*)::int AS n ${base} WHERE ${where} GROUP BY a.status`);
@@ -177,7 +182,7 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
       rows: (rows.rows as Array<Record<string, any>>).map((r) => ({
         applicationId: r.application_id, orderId: r.order_id, orderNo: r.public_no, position: r.position, isLead: r.position === 0,
         surname: r.surname, givenNames: r.given_names, status: r.status, statusChangedAt: d(r.status_changed_at)!, failedChecks: r.failed_checks,
-        countryCode: r.country_code, productCode: r.product_code, arrivalDate: r.arrival_date, travelers: r.travelers,
+        countryCode: r.country_code, productCode: r.product_code, arrivalDate: r.arrival_date, travelers: r.travelers, urgentTrack: r.urgent_track === true,
         fileByAt: d(r.filing_deadline_at), lastSafeFilingAt: d(r.hard_deadline_at), lastSafeFilingDate: r.hard_deadline_at ? zonedDate(d(r.hard_deadline_at)!, tz) : null,
         promisePaused: r.promise_paused_at != null, paidAt: d(r.paid_at)!, assignedTo: r.assigned_to, assignedToName: r.assigned_to_name,
         filingId: r.filing_id, governmentReference: r.gov_reference, filedAt: d(r.submitted_at), decidedOn: r.decision_date, matchedBy: r.matched_by,
@@ -243,6 +248,8 @@ export interface FilingSummary {
 }
 export interface OrderOverview {
   orderId: string; orderNo: string; countryCode: string; productCode: string; configVersion: number; filingUnit: 'family' | 'group' | 'person' | null;
+  /** The product is the government's urgent-track product (file it on the urgent / express track). */
+  urgentTrack: boolean;
   arrivalDate: string | null; exitDate: string | null; paidAt: Date | null; purged: boolean;
   assignedTo: string | null; assignedToName: string | null;
   fileByAt: Date | null; lastSafeFilingAt: Date | null; promiseDeadlineAt: Date | null; promisePaused: boolean;
@@ -258,6 +265,7 @@ async function overview(ctx: Ctx, order: OrderRow): Promise<OrderOverview> {
   return {
     orderId: order.id, orderNo: order.publicNo, countryCode: order.countryCode, productCode: order.productCode, configVersion: order.configVersion,
     filingUnit: config?.availability === 'offered' ? config.portal.filingUnit : null,
+    urgentTrack: config?.availability === 'offered' && isUrgentTrack(config.products.find((p) => p.code === order.productCode)),
     arrivalDate: order.arrivalDate, exitDate: order.exitDate, paidAt: order.paidAt, purged: order.purgedAt !== null,
     assignedTo: order.assignedTo, assignedToName: agent?.displayName ?? null,
     fileByAt: order.filingDeadlineAt, lastSafeFilingAt: order.hardDeadlineAt, promiseDeadlineAt: order.promiseDeadlineAt, promisePaused: order.promisePausedAt !== null,

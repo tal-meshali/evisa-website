@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { quoteOrder as coreQuote, zonedTimeToUtc, type Actor, type PriceModifier } from '@evisa/core';
+import { filingPromiseHoursFor, promiseDeadline, quoteOrder as coreQuote, zonedTimeToUtc, type Actor, type PriceModifier } from '@evisa/core';
 import { FIXTURE_FX, fixtureAnswers, fixturePerson } from '@evisa/core/fixtures';
 import * as svc from './index';
 import { ServiceError, type RefusalCode } from './errors';
@@ -125,26 +125,48 @@ describe('rules: fallback, admin-only save with step-up, versions', () => {
 });
 
 describe('quotes use the active rule; the urgent choice', () => {
-  it('urgent + child: the service lines follow the rule, the government lines are untouched', async () => {
+  it('urgent + child: urgent files on the government urgent track (its product, its fee, its age bands) plus our urgent modifier', async () => {
     const d = await draft(['2019-05-05']); // 7 on arrival
-    expect(await svc.getOrderPricingChoices(t.db, d.user, { orderId: d.orderId })).toEqual({ urgent: false, urgentOffered: true });
-    await svc.setOrderUrgent(t.db, d.user, { orderId: d.orderId, urgent: true });
-    expect(await svc.getOrderPricingChoices(t.db, d.user, { orderId: d.orderId })).toEqual({ urgent: true, urgentOffered: true });
+    const surcharge = URGENT_CHILD[0];
+    expect(await svc.getOrderPricingChoices(t.db, d.user, { orderId: d.orderId })).toEqual({ urgent: false, urgentOffered: true, standardProductCode: 'evisa-90', urgentProductCode: 'evisa-90-urgent', surcharge });
+    expect(await svc.setOrderUrgent(t.db, d.user, { orderId: d.orderId, urgent: true })).toEqual({ urgent: true, productCode: 'evisa-90-urgent' });
+    expect(await svc.getOrderPricingChoices(t.db, d.user, { orderId: d.orderId })).toMatchObject({ urgent: true, urgentOffered: true });
+    // The order now files the urgent-track product (the back office and the assist sheet read this).
+    expect((await svc.resumeOrder(t.db, d.user, { orderId: d.orderId })).productCode).toBe('evisa-90-urgent');
     const quote = await svc.quoteOrder(t.db, d.user, { orderId: d.orderId, fx: FIXTURE_FX });
+    expect(quote.productCode).toBe('evisa-90-urgent');
+    expect(quote.government.track).toBe('urgent');
     const [lead, kid] = d.appIds;
     const svcLine = (ref: string) => quote.lines.find((l) => l.travelerRef === ref && l.kind === 'service_fee')!;
     expect(svcLine(lead!).amountMinor).toBe(20000 + 5000);
     expect(svcLine(kid!).amountMinor).toBe(20000 - 10000 + 5000);
     expect(svcLine(kid!).components!.map((c) => [c.code, c.amountMinor])).toEqual([['base', 20000], ['minor', -10000], ['urgent', 5000]]);
-    // Same numbers as the pure calculator; the government lines are those of the config (child price too).
-    const pure = coreQuote(fixturePerson, { productCode: 'evisa-90', arrivalDate: '2027-01-20', fx: FIXTURE_FX, travelers: [
+    // Same numbers as the pure calculator on the urgent product: the urgent government fee and its child band.
+    const pure = coreQuote(fixturePerson, { productCode: 'evisa-90-urgent', arrivalDate: '2027-01-20', fx: FIXTURE_FX, travelers: [
       { ref: lead!, nationality: 'ISR', dateOfBirth: '1990-03-15' }, { ref: kid!, nationality: 'ISR', dateOfBirth: '2019-05-05' }] });
     expect(quote.lines.filter((l) => l.kind === 'government_fee')).toEqual(pure.lines.filter((l) => l.kind === 'government_fee'));
-    expect(quote.totals.governmentFeeMinor).toBe(9250 + 3700);
+    expect(quote.lines.find((l) => l.travelerRef === kid && l.kind === 'government_fee')).toMatchObject({ child: true, ageBand: { underAge: 12 }, original: { amountMinor: 3000, currency: 'USD' } });
+    expect(quote.totals.governmentFeeMinor).toBe(22200 + 11100);
     expect(quote.serviceRule).toMatchObject({ source: 'admin', version: 1, urgentApplied: true });
     expect(quote.servicePlaceholder).toBe(false);
     const log = (await q(`SELECT fields, meta FROM activity_log WHERE action = 'order.urgent_set' AND order_id = $1`, [d.orderId])).rows;
-    expect(log).toEqual([{ fields: ['urgent'], meta: { urgent: true } }]);
+    expect(log).toEqual([{ fields: ['urgent'], meta: { urgent: true, productCode: 'evisa-90-urgent' } }]);
+    // Back to standard: the standard product and its fee (old single child price) again.
+    expect(await svc.setOrderUrgent(t.db, d.user, { orderId: d.orderId, urgent: false })).toEqual({ urgent: false, productCode: 'evisa-90' });
+    const std = await svc.quoteOrder(t.db, d.user, { orderId: d.orderId, fx: FIXTURE_FX });
+    expect(std.totals.governmentFeeMinor).toBe(9250 + 3700);
+    expect(std.serviceRule.urgentApplied).toBe(false);
+  });
+
+  it('changing the trip keeps the urgent choice; naming the urgent product on create is choosing urgent', async () => {
+    const d = await draft();
+    await svc.setOrderUrgent(t.db, d.user, { orderId: d.orderId, urgent: true });
+    const after = await svc.updateTrip(t.db, d.user, { orderId: d.orderId, productCode: 'evisa-90', arrivalDate: '2027-01-21' });
+    expect(after.productCode).toBe('evisa-90-urgent');
+    const { userId } = await svc.ensureUser(t.db, system, { email: `direct${++n}@example.test` });
+    const user: Actor = { kind: 'traveler', id: userId };
+    const o = await svc.createDraftOrder(t.db, user, { countryCode: 'VN', productCode: 'evisa-90-urgent', email: `p${n}@example.test`, travelerCount: 1, arrivalDate: '2027-01-20', exitDate: '2027-01-30' });
+    expect(await svc.getOrderPricingChoices(t.db, user, { orderId: o.orderId })).toMatchObject({ urgent: true });
   });
 
   it('urgent cannot be chosen where the rule offers none, nor by someone else, nor after payment', async () => {
@@ -167,6 +189,11 @@ describe('frozen prices never change', () => {
     await svc.setOrderUrgent(t.db, d.user, { orderId: d.orderId, urgent: true });
     const paid = await pay(d);
     expect(paid.serviceRule).toEqual({ source: 'admin', ruleId: expect.any(String), version: 1, placeholder: false, urgent: true });
+    expect(paid.government).toEqual({ productCode: 'evisa-90-urgent', track: 'urgent' });
+    // Government child band frozen on the line: the 7-year-old pays the urgent track's under-12 fee.
+    const kidGov = paid.lines.find((l) => l.travelerRef === d.appIds[1] && l.kind === 'government_fee')!;
+    expect(kidGov).toMatchObject({ ageBand: { underAge: 12 }, original: { amountMinor: 3000, currency: 'USD' } });
+    expect(paid.lines.find((l) => l.travelerRef === d.appIds[0] && l.kind === 'government_fee')!.ageBand).toBeUndefined();
     expect(paid.serviceTotalMinor).toBe((20000 - 1000 + 5000) * 2 + (20000 - 10000 - 1000 + 5000));
     const kidLine = paid.lines.find((l) => l.travelerRef === d.appIds[1] && l.kind === 'service_fee')!;
     expect(kidLine.components.map((c) => c.code)).toEqual(['base', 'minor', 'group_size', 'urgent']);
@@ -186,8 +213,8 @@ describe('frozen prices never change', () => {
     const fresh = await svc.quoteOrder(t.db, unpaid.user, { orderId: unpaid.orderId, fx: FIXTURE_FX });
     expect(fresh.totals.serviceFeeMinor).toBe(30000);
     expect(fresh.serviceRule.version).toBe(2);
-    // The urgent choice is no longer priced (version 2 has no urgent modifier) and no longer reported.
-    expect(await svc.getOrderPricingChoices(t.db, d.user, { orderId: d.orderId })).toEqual({ urgent: false, urgentOffered: false });
+    // The paid order stays on the urgent track; version 2 has no urgent modifier, so no surcharge is reported.
+    expect(await svc.getOrderPricingChoices(t.db, d.user, { orderId: d.orderId })).toMatchObject({ urgent: true, urgentOffered: true, surcharge: null });
   });
 
   it('the database refuses any change to a frozen price or its lines, even by the owner', async () => {
@@ -197,6 +224,8 @@ describe('frozen prices never change', () => {
     await expect(oq(`UPDATE price_snapshots SET service_rule_version = 99 WHERE id = $1`, [price.priceSnapshotId])).rejects.toThrow(/frozen price/);
     await expect(oq(`UPDATE order_lines SET amount_minor = 1 WHERE price_snapshot_id = $1`, [price.priceSnapshotId])).rejects.toThrow();
     await expect(oq(`UPDATE order_lines SET components = '[]' WHERE price_snapshot_id = $1`, [price.priceSnapshotId])).rejects.toThrow();
+    await expect(oq(`UPDATE price_snapshots SET product_code = 'evisa-90-urgent', urgent = true WHERE id = $1`, [price.priceSnapshotId])).rejects.toThrow(/frozen price/);
+    await expect(oq(`UPDATE order_lines SET age_band_under = 12 WHERE price_snapshot_id = $1 AND kind = 'government_fee'`, [price.priceSnapshotId])).rejects.toThrow();
     // Superseding (an unpaid order priced again) is the one change allowed, once.
     const u = await draft();
     const first = await svc.freezePriceSnapshot(t.db, u.user, { orderId: u.orderId, fx: FIXTURE_FX });
@@ -210,7 +239,34 @@ describe('frozen prices never change', () => {
     const gov = price.lines.find((l) => l.kind === 'government_fee')!;
     await expect(oq(`INSERT INTO order_lines (order_id, price_snapshot_id, application_id, kind, amount_minor, currency, original_amount_minor, original_currency, components)
       VALUES ($1, $2, $3, 'government_fee', 0, 'ILS', 0, 'ILS', '[{"code":"urgent","amountMinor":1}]')`, [d.orderId, price.priceSnapshotId, gov.travelerRef])).rejects.toThrow(/components_service_only|unique/);
+    // A government child band only ever explains a government line.
+    await expect(oq(`INSERT INTO order_lines (order_id, price_snapshot_id, application_id, kind, amount_minor, currency, original_amount_minor, original_currency, age_band_under)
+      VALUES ($1, $2, $3, 'service_fee', 0, 'ILS', 0, 'ILS', 12)`, [d.orderId, price.priceSnapshotId, gov.travelerRef])).rejects.toThrow(/age_band_government_only|unique/);
     await expect(oq(`INSERT INTO price_snapshots (order_id, config_version, currency, government_total_minor, service_total_minor, total_minor, service_rule_source)
       VALUES ($1, 1, 'ILS', 0, 0, 0, 'admin')`, [d.orderId])).rejects.toThrow(/rule_check/);
+  });
+});
+
+describe('urgent track in the back office: filing promise and queue order', () => {
+  it('an urgent order gets the urgent filing promise, a badge flag, and sorts first within the same filing deadline', async () => {
+    const std = await draft();
+    const urg = await draft();
+    await svc.setOrderUrgent(t.db, urg.user, { orderId: urg.orderId, urgent: true });
+    await pay(std);
+    await pay(urg);
+    const orderOf = async (id: string) => (await q(`SELECT product_code, promise_deadline_at, filing_deadline_at FROM orders WHERE id = $1`, [id])).rows[0];
+    const s1 = await orderOf(std.orderId);
+    const u1 = await orderOf(urg.orderId);
+    expect(u1.product_code).toBe('evisa-90-urgent');
+    // Paid at the same instant: the urgent promise (URGENT_TRACK_FILING_PROMISE_HOURS) is never later.
+    expect(new Date(u1.promise_deadline_at).getTime()).toBeLessThanOrEqual(new Date(s1.promise_deadline_at).getTime());
+    expect(new Date(u1.promise_deadline_at).getTime()).toBe(promiseDeadline(NOW, filingPromiseHoursFor(fixturePerson.timing, true)).getTime());
+    // Same filing deadline for both (forced here): the urgent one comes first.
+    await oq(`UPDATE orders SET filing_deadline_at = $2 WHERE id = ANY($1)`, [[std.orderId, urg.orderId], new Date(NOW.getTime() + 3_600_000)]);
+    const queue = await svc.queryQueue(t.db, agent, { country: 'VN', pageSize: 100 });
+    const ours = queue.rows.filter((r) => r.orderId === std.orderId || r.orderId === urg.orderId);
+    expect(ours.map((r) => [r.orderId, r.urgentTrack])).toEqual([[urg.orderId, true], [std.orderId, false]]);
+    const ov = await svc.getOrderOverview(t.db, agent, { orderNo: urg.publicNo } as Parameters<typeof svc.getOrderOverview>[2]);
+    expect(ov).toMatchObject({ productCode: 'evisa-90-urgent', urgentTrack: true });
   });
 });

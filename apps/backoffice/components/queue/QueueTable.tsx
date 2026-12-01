@@ -4,6 +4,7 @@ import { Due, StatusBadge, Table, TableEmpty, TableMuted, Td, Th, THead, Tr } fr
 import type { DeadlineView } from '@/lib/deadline';
 import type { QueueGroupView } from '@/lib/queue-view';
 import { t } from '@/messages/en';
+import { UrgentTrackBadge } from '../UrgentTrackBadge';
 
 /** The deadline cell (DESIGN.md 4.5). Overdue and today carry an icon and words, never colour alone. */
 export function DeadlineCell({ view }: { view: DeadlineView }) {
@@ -68,6 +69,7 @@ export function QueueTable({ groups, empty, sortHref, sort, renderAssign }: Queu
                   <Td rowSpan={g.rows.length} className="bo-queue__shared">
                     {g.country}
                     {g.unit ? <span className="bo-due-sub">{g.unit}</span> : null}
+                    {g.urgentTrack ? <span className="bo-due-sub"><UrgentTrackBadge /></span> : null}
                   </Td>
                   <Td rowSpan={g.rows.length} className="bo-queue__shared">{g.arrival}</Td>
                   <Td rowSpan={g.rows.length} className="bo-queue__shared"><DeadlineCell view={g.deadline} /></Td>

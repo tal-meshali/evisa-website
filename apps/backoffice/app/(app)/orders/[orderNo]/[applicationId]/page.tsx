@@ -22,6 +22,7 @@ import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
 import { activity, applicationDetail, isPaidPlace, staffList, type ActivityEntry } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { t, type MessageKey } from '@/messages/en';
+import { UrgentTrackBadge } from '@/components/UrgentTrackBadge';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: t('detail.breadcrumb') };
@@ -123,6 +124,7 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
         ) : d.specialCategory.answeredWithoutConsent ? (
           <Badge tone="rejected" icon="alert" data-testid="special-category-badge">{t('detail.sensitive.noConsent')}</Badge>
         ) : null}
+        {d.order.urgentTrack ? <UrgentTrackBadge /> : null}
         <span className="dv-app__meta">
           {t('detail.subtitle', { product: productWithEntries(product?.name.en ?? config.content.name.en, t(`detail.entries.${product?.entries ?? 'single'}` as MessageKey)), date: formatIsoDate(d.order.arrivalDate) })}
         </span>

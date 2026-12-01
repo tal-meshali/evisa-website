@@ -196,11 +196,13 @@ export async function SubmissionTab(p: SubmissionProps) {
     if (state === 'current' && step.kind === 'payment') {
       const due = f.feeDue.original[0] ?? { currency: config.fees.government[0]?.currency ?? 'USD', amountMinor: 0 };
       const per = config.fees.government.find((g) => g.product === order.productCode)?.per ?? 'filing';
-      const dueText = due.amountMinor === 0
+      const dueAmount = due.amountMinor === 0
         ? t('fee.none', { zero: formatMoney(0, due.currency) })
         : per === 'traveler' && f.feeDue.travelers > 1 && due.amountMinor % f.feeDue.travelers === 0
           ? t('fee.duePerTraveler', { amount: formatMoney(due.amountMinor / f.feeDue.travelers, due.currency), n: f.feeDue.travelers, total: formatMoney(due.amountMinor, due.currency) })
           : t('fee.duePerFiling', { total: formatMoney(due.amountMinor, due.currency) });
+      // On the urgent track the agent pays the government's urgent fee (frozen with the price).
+      const dueText = order.urgentTrack && due.amountMinor > 0 ? t('fee.urgentTrack', { due: dueAmount }) : dueAmount;
       control = (
         <PaymentForm
           action={savePaymentAction} hidden={place} dueText={dueText} paidText={t('fee.travelerPaid', { amountIls: formatMoney(f.feeDue.chargedIlsMinor, 'ILS') })}
@@ -281,6 +283,11 @@ export async function SubmissionTab(p: SubmissionProps) {
         <a className="dv-btn dv-btn--secondary dv-btn--sm" href={portalUrlOf(config)} target="_blank" rel="noopener noreferrer" data-testid="portal-link">{t('sub.portal')}</a>
         <span className="bo-small bo-muted">{t('sub.formVersion', { n: order.configVersion })}</span>
       </p>
+      {order.urgentTrack ? (
+        <Notice icon="clock" title={t('urgent.notice.title')} data-testid="urgent-track-notice">
+          {t('urgent.notice.body', { product: config.products.find((x) => x.code === order.productCode)?.name.en ?? '' })}
+        </Notice>
+      ) : null}
       {others ? <Notice tone="warning">{t('sub.othersNotReady')}</Notice> : null}
       {submitted ? <Notice tone="success" data-testid="filed-notice">{t('sub.filedBy', { instant: formatInstant(f.submittedAt!), name: p.staffName(f.steps.find((x) => x.kind === 'finalSubmit')?.doneByStaffId) })}</Notice> : null}
       <Checklist>{items}</Checklist>
@@ -390,6 +397,7 @@ function assistProps(sheet: AssistSheet, f: FilingView, config: OfferedCountry, 
     files,
     mailbox: sheet.mailbox.address ? { address: sheet.mailbox.address, note: t('assist.mailbox.pending') } : null,
     warnings: sheet.warnings,
+    urgentTrack: f.order.urgentTrack ? t('urgent.assist', { product: config.products.find((x) => x.code === f.order.productCode)?.name.en ?? '' }) : null,
     orderNo,
     openAction: openDocumentAction,
   };

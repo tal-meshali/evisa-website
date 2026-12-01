@@ -55,7 +55,8 @@ const travelConditions: DeclarationInput[] = [
 
 export const ma: OfferedCountryInput = {
   code: 'MA',
-  version: 1,
+  /** v2 (2026-12-01): express is the urgent track of the standard eVisa (Tal: urgent = the government's urgent track). */
+  version: 2,
   availability: 'offered',
   content: {
     name: en('Morocco'),
@@ -70,19 +71,26 @@ export const ma: OfferedCountryInput = {
   products: [
     {
       code: 'evisa-standard',
-      name: en('eVisa · single entry, standard processing (about 3 business days)'),
+      /** v2: no processing time in the name (the government decides; the portal says 72 working hours). */
+      name: en('eVisa · single entry'),
       entries: 'single',
       validityDays: 180,
       stayDays: 30,
       nationalities: ['ISR'],
+      track: 'standard',
+      /** The portal's "Processing" choice: Standard (72 working hours) or Express (24 working hours). */
+      urgentProduct: 'evisa-express',
     },
     {
       code: 'evisa-express',
-      name: en('eVisa · single entry, express processing (about 1 business day)'),
+      /** v2: the portal's "Express" processing (24 working hours on the portal; not promised to travelers). */
+      name: en('eVisa · single entry, urgent track (Express)'),
       entries: 'single',
       validityDays: 180,
       stayDays: 30,
       nationalities: ['ISR'],
+      /** Filed with Processing = Express. Reached only by choosing "urgent" on evisa-standard. */
+      track: 'urgent',
     },
   ],
   fees: {

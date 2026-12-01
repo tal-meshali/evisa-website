@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { POLICY } from '@evisa/core';
+import { selectableProducts, standardProductOf } from '@evisa/countries';
 import { Actions, Card, Heading, Stack, Text } from '@evisa/ui';
 import { loadAnswersAction, saveAnswersAction, updateProductAction } from '@/actions/apply';
 import { AccountBlock, ApplyShell, FinishFirstNotice, NoAccess, SummaryCard } from '@/components/ApplyShell';
@@ -31,6 +32,9 @@ export default async function TripPage({ params, searchParams }: Props) {
     : [];
   const dateField = (key: string) => fields.find((f) => f.key === key)?.type === 'date';
   const country = config.content.name.en;
+  // The select lists standard-track products; an urgent order shows its standard product there (urgent is on Review).
+  const choices = selectableProducts(config.products);
+  const chosen = standardProductOf(config.products, product.code) ?? product;
 
   return (
     <ApplyShell
@@ -75,12 +79,12 @@ export default async function TripPage({ params, searchParams }: Props) {
                 {order.email}
               </ReadOnlyField>
               <DestinationField country={country} />
-              {config.products.length > 1 ? (
+              {choices.length > 1 ? (
                 <div className="dv-field">
                   <label className="dv-label" htmlFor="trip-product">
                     {t('trip.product')}
                   </label>
-                  <ProductSelect id="trip-product" value={product.code} options={config.products.map((p) => ({ code: p.code, label: p.name.en }))} update={updateProductAction.bind(null, order.orderId)} />
+                  <ProductSelect id="trip-product" value={chosen.code} options={choices.map((p) => ({ code: p.code, label: p.name.en }))} update={updateProductAction.bind(null, order.orderId)} />
                 </div>
               ) : (
                 <ReadOnlyField label={t('trip.product')}>{product.name.en}</ReadOnlyField>

@@ -86,7 +86,9 @@ export { confirmDetails, DETAILS_ACCURACY_KEY, getDetailsConfirmation, type Deta
 //  - `listPricing(db, staff, { countryCodes })`, `getPricingDetail(db, staff, { countryCode })`: rule, config default, history.
 //  - `saveServiceRule(db, admin, { countryCode, expectedVersion, baseMinor, per, modifiers, note? })`: new version;
 //    step-up (second factor within PRICING_STEP_UP_MAX_AGE_MS); writes `pricing.rule_saved`.
-//  - `setOrderUrgent(db, traveler, { orderId, urgent })`, `getOrderPricingChoices(db, traveler, { orderId })`.
+//  - `setOrderUrgent(db, traveler, { orderId, urgent })`: the government's urgent track (migration 0009): switches
+//    `orders.product_code` to the standard product's `urgentProduct` (refuses `not_offered` where there is none).
+//  - `getOrderPricingChoices(db, traveler, { orderId })`: { urgent, urgentOffered, standardProductCode, urgentProductCode, surcharge }.
 export {
   getOrderPricingChoices, getPricingDetail, getServicePricing, listPricing, PRICING_STEP_UP_MAX_AGE_MS, saveServiceRule, setOrderUrgent,
   type PricingDetail, type SaveServiceRuleInput, type ServicePricingView, type ServiceRuleVersionView,

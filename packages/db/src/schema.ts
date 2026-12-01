@@ -2,7 +2,7 @@
  * Drizzle tables. The SQL in migrations/ is the source of truth (constraints and triggers live there);
  * `schema.test.ts` checks that every column here exists in the migrated database and the other way round.
  */
-import { bigint, boolean, customType, date, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, customType, date, integer, jsonb, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { ApplicationStatus, FxRate, PriceModifier, ServiceComponent } from '@evisa/core';
 
@@ -188,7 +188,10 @@ export const priceSnapshots = pgTable('price_snapshots', {
   serviceRuleVersion: integer('service_rule_version'),
   serviceRuleSource: text('service_rule_source').$type<'config' | 'admin'>().notNull().default('config'),
   servicePlaceholder: boolean('service_placeholder').notNull().default(true),
+  /** Since 0009: filed on the government's urgent track (before 0009: our urgent surcharge applied). */
   urgent: boolean('urgent').notNull().default(false),
+  /** Government track (0009): the product this price was quoted for; null on prices frozen before 0009. */
+  productCode: text('product_code'),
 });
 
 export const orderLines = pgTable('order_lines', {
@@ -204,6 +207,8 @@ export const orderLines = pgTable('order_lines', {
   createdAt: ts('created_at').notNull().defaultNow(),
   /** Pricing (0006): explained sub-lines of a service fee line; always empty on a government fee line. */
   components: jsonb('components').$type<ServiceComponent[]>().notNull().default([]),
+  /** Government child band (0009): the band's age limit on a government fee line priced by it; else null. */
+  ageBandUnder: smallint('age_band_under'),
 });
 
 export const payments = pgTable('payments', {

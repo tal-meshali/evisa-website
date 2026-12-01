@@ -11,6 +11,8 @@ export interface FeeLineLike {
   original: { amountMinor: number; currency: string };
   /** Service fee lines: the explained sub-lines from the server's pricing rule. */
   components?: ServiceComponent[];
+  /** Government fee lines priced by a government child band ("child under 12"). */
+  ageBand?: { underAge: number };
 }
 /** One explained sub-line of the service fee, summed over travelers (pricing platform). */
 export interface ServiceSubLine {
@@ -26,6 +28,13 @@ export interface FeeView {
   rate: FxRate | null;
   /** The service fee's sub-lines (base, each modifier applied). Empty when the fee has no modifier applied. */
   serviceSubLines: ServiceSubLine[];
+  /**
+   * The government fee's explained lines (adult, then each government child band), summed over travelers.
+   * Empty when no child band applied (nothing to explain).
+   */
+  governmentSubLines: ServiceSubLine[];
+  /** The order is filed on the government's urgent track. */
+  urgentTrack: boolean;
   /** The service fee is still a sample (the country's rule was never set by an admin). */
   placeholder: boolean;
 }
@@ -56,7 +65,31 @@ export function serviceSubLines(lines: FeeLineLike[]): ServiceSubLine[] {
   return [...groups.entries()].map(([key, g]) => ({ key, label: subLabel(g.first, g.count), amountMinor: g.amountMinor }));
 }
 
-export function feeView(input: { lines: FeeLineLike[]; fx: FxRate[]; adjective: string; travelers: number; placeholder: boolean }): FeeView {
+/** Government lines grouped by child band (ground rule 2: a government row of its own, never mixed with ours). */
+export function governmentSubLines(lines: FeeLineLike[]): ServiceSubLine[] {
+  const gov = lines.filter((l) => l.kind === 'government_fee');
+  if (!gov.some((l) => l.ageBand)) return [];
+  const groups = new Map<number, { amountMinor: number; count: number }>();
+  for (const l of gov) {
+    const key = l.ageBand?.underAge ?? 0;
+    const g = groups.get(key) ?? { amountMinor: 0, count: 0 };
+    g.amountMinor += l.amountMinor;
+    g.count += 1;
+    groups.set(key, g);
+  }
+  // Adults first, then the bands from the oldest down (as the price list reads).
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === 0 ? -1 : b === 0 ? 1 : b - a))
+    .map(([age, g]) => ({
+      key: age === 0 ? 'gov:adult' : `gov:band:${age}`,
+      label: age === 0
+        ? (g.count > 1 ? t('fees.gov.sub.adult.count', { count: g.count }) : t('fees.gov.sub.adult'))
+        : (g.count > 1 ? t('fees.gov.sub.band.count', { age, count: g.count }) : t('fees.gov.sub.band', { age })),
+      amountMinor: g.amountMinor,
+    }));
+}
+
+export function feeView(input: { lines: FeeLineLike[]; fx: FxRate[]; adjective: string; travelers: number; placeholder: boolean; urgentTrack?: boolean }): FeeView {
   const gov = input.lines.filter((l) => l.kind === 'government_fee');
   const service = input.lines.filter((l) => l.kind === 'service_fee');
   const sum = (list: FeeLineLike[]) => list.reduce((n, l) => n + l.amountMinor, 0);
@@ -73,7 +106,7 @@ export function feeView(input: { lines: FeeLineLike[]; fx: FxRate[]; adjective: 
       kind: 'government_fee',
       amountMinor: govTotal,
       currency: 'ILS',
-      label: t('fees.gov.label'),
+      label: input.urgentTrack ? t('fees.gov.label.urgent') : t('fees.gov.label'),
       note: govTotal === 0 ? t('fees.gov.note.zero', { adjective: input.adjective }) : many ? t('fees.gov.note.count', { adjective: input.adjective, travelers: count }) : t('fees.gov.note', { adjective: input.adjective }),
       original: govTotal === 0 ? undefined : original,
     },
@@ -81,6 +114,8 @@ export function feeView(input: { lines: FeeLineLike[]; fx: FxRate[]; adjective: 
     total: { amountMinor: govTotal + serviceTotal, currency: 'ILS', label: t('fees.total') },
     rate: original && govTotal > 0 ? (input.fx.find((r) => r.from === original.currency) ?? null) : null,
     serviceSubLines: serviceSubLines(input.lines),
+    governmentSubLines: governmentSubLines(input.lines),
+    urgentTrack: !!input.urgentTrack,
     placeholder: input.placeholder,
   };
 }

@@ -6,7 +6,7 @@
 import {
   addDays, quoteOrder, QuoteError, type FxRate, type PriceAdjust, type PriceModifier, type RuleIssue, type ServiceComponent, type ServiceRule, type ServiceRuleInput,
 } from '@evisa/core';
-import type { OfferedCountry } from '@evisa/countries';
+import { selectableProducts, type OfferedCountry } from '@evisa/countries';
 import { t, type MessageKey } from '@/messages/en';
 import { formatMoney, parseAmount } from './format';
 
@@ -135,7 +135,8 @@ export function parsePreview(sp: Record<string, string | undefined>, config: Off
   if (!Number.isInteger(n) || n < 1 || n > 10 || parts.length > 10) return null;
   if (parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 120)) return null;
   const arrival = sp.arrive && /^\d{4}-\d{2}-\d{2}$/.test(sp.arrive) ? sp.arrive : addDays(today, 30);
-  const product = config.products.find((p) => p.code === sp.product) ?? config.products[0]!;
+  const choices = selectableProducts(config.products);
+  const product = choices.find((p) => p.code === sp.product) ?? choices[0]!;
   const travelers = Math.max(n, parts.length);
   return { productCode: product.code, travelers, ages: Array.from({ length: travelers }, (_, i) => (parts[i] !== undefined ? Number(parts[i]) : null)), arrivalDate: arrival, urgent: sp.urgent === '1' };
 }
@@ -143,7 +144,7 @@ export function parsePreview(sp: Record<string, string | undefined>, config: Off
 export interface PreviewRow {
   traveler: number;
   age: number | null;
-  government: { amountMinor: number | null; original: { amountMinor: number; currency: string } };
+  government: { amountMinor: number | null; original: { amountMinor: number; currency: string }; ageBand: { underAge: number } | null };
   service: { amountMinor: number; components: ServiceComponent[] };
 }
 export interface Preview {
@@ -152,8 +153,12 @@ export interface Preview {
   /** Null when some government fee has no exchange rate here: then shown in its own currency. */
   governmentTotalMinor: number | null;
   governmentOriginal: Array<{ amountMinor: number; currency: string }>;
+  /** Filed on the government's urgent track (the urgent product's government fee). */
   urgentApplied: boolean;
+  /** The government has an urgent track for this visa (country config). */
   urgentOffered: boolean;
+  /** The product filed (the urgent-track product when urgent). */
+  productCode: string;
 }
 
 /** A date of birth that makes the traveler exactly `age` on the arrival date (birthday the day before). */
@@ -164,7 +169,7 @@ const dobFor = (age: number, arrival: string): string => addDays(`${Number(arriv
  * fee without a rate is shown in its own currency (the shekel amount is fixed at payment).
  */
 export function previewQuote(config: OfferedCountry, rule: ServiceRule, input: PreviewInput, fx: FxRate[]): Preview {
-  const govCurrencies = new Set(config.fees.government.filter((g) => g.product === input.productCode).map((g) => g.currency));
+  const govCurrencies = new Set(config.fees.government.map((g) => g.currency));
   const missing = [...govCurrencies].filter((c) => c !== 'ILS' && !fx.some((r) => r.from === c));
   // A stand-in rate for currencies without one: only the original amounts of those lines are shown.
   const usable = [...fx, ...missing.map((from): FxRate => ({ from, to: 'ILS', rate: '1', source: 'none', asOf: input.arrivalDate }))];
@@ -176,14 +181,14 @@ export function previewQuote(config: OfferedCountry, rule: ServiceRule, input: P
     const converted = !missing.includes(gov.original.currency) || gov.original.amountMinor === 0;
     return {
       traveler: i + 1, age: input.ages[i] ?? null,
-      government: { amountMinor: converted ? gov.amountMinor : null, original: gov.original },
+      government: { amountMinor: converted ? gov.amountMinor : null, original: gov.original, ageBand: gov.ageBand ?? null },
       service: { amountMinor: svc.amountMinor, components: svc.components ?? [] },
     };
   });
   const unconverted = rows.some((r) => r.government.amountMinor === null);
   return {
     rows, serviceTotalMinor: q.totals.serviceFeeMinor, governmentTotalMinor: unconverted ? null : q.totals.governmentFeeMinor,
-    governmentOriginal: q.governmentOriginal, urgentApplied: q.serviceRule.urgentApplied, urgentOffered: q.serviceRule.urgentOffered,
+    governmentOriginal: q.governmentOriginal, urgentApplied: q.government.track === 'urgent', urgentOffered: q.government.urgentProductCode !== null, productCode: q.productCode,
   };
 }
 

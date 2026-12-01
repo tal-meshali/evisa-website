@@ -7,11 +7,12 @@
  * records the rule version it used and never changes, so a new rule never alters an order already priced
  * or paid. The government fee is never priced here (ground rule 2).
  */
-import { desc, eq, inArray, sql } from 'drizzle-orm';
-import { offersUrgent, serviceRuleFromConfig, validateServiceRule, type Actor, type PriceModifier, type ServiceRule } from '@evisa/core';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { offersUrgent, resolveTrack, serviceRuleFromConfig, validateServiceRule, type Actor, type PriceModifier, type ServiceRule } from '@evisa/core';
+import { urgentProductOf } from '@evisa/countries';
 import type { Db } from '../client';
 import { refuse } from '../errors';
-import { orderPriceOptions, servicePriceRules, staff } from '../schema';
+import { orderPriceOptions, orders, priceSnapshots, servicePriceRules, staff } from '../schema';
 import { configFor, inTx, loadOrder, logActivity, requireOwner, requireStaff, type Ctx, type OrderRow } from './internal';
 
 /**
@@ -54,7 +55,10 @@ export async function orderUrgent(ctx: Ctx, orderId: string): Promise<boolean> {
 export interface ServicePricingView {
   countryCode: string;
   rule: ServiceRule;
-  /** The rule lets travelers choose urgent filing. */
+  /**
+   * The rule has an urgent modifier (an extra service amount on the government's urgent track). Whether a
+   * traveler can choose urgent depends on the country config (`Product.urgentProduct`), not on this.
+   */
   urgentOffered: boolean;
 }
 
@@ -188,34 +192,62 @@ export function saveServiceRule(db: Db, actor: Actor, input: SaveServiceRuleInpu
   });
 }
 
+/** Store the order's urgent choice (unpaid orders only: a trigger refuses a change once paid). */
+export async function writeOrderUrgent(ctx: Ctx, orderId: string, urgent: boolean): Promise<void> {
+  await ctx.tx.insert(orderPriceOptions).values({ orderId, urgent, updatedAt: ctx.now })
+    .onConflictDoUpdate({ target: orderPriceOptions.orderId, set: { urgent, updatedAt: ctx.now } });
+}
+
 /**
- * The traveler opts in or out of urgent filing on an unpaid order. Opting in needs the country's active rule
- * to have an urgent modifier. Any frozen, unpaid price stays until the pay step prices again (which refuses
- * `price_changed` when the total moved). Owner only.
+ * The traveler chooses the government's urgent track (or goes back to standard) on an unpaid order. Tal:
+ * urgent = the visa is filed on the government's urgent/express track, so the government usually answers
+ * sooner (it decides). Choosing urgent switches the order's product to the standard product's
+ * `urgentProduct` (its government fee, its filing), plus the service rule's urgent modifier when an admin set
+ * one. Offered only where the government has an urgent track for the product. Any frozen, unpaid price is
+ * dropped (the pay step prices again and refuses `price_changed` when the total moved). Owner only.
  * Refusals: not_found, order_paid, order_purged, invalid_input ({ field: 'urgent', reason: 'not_offered' }).
  */
-export function setOrderUrgent(db: Db, actor: Actor, input: { orderId: string; urgent: boolean }): Promise<{ urgent: boolean }> {
+export function setOrderUrgent(db: Db, actor: Actor, input: { orderId: string; urgent: boolean }): Promise<{ urgent: boolean; productCode: string }> {
   return inTx(db, async (ctx) => {
     const order: OrderRow = await loadOrder(ctx, { orderId: input.orderId });
     requireOwner(actor, order);
     if (order.purgedAt) refuse('order_purged');
     if (order.paidAt) refuse('order_paid');
     if (typeof input.urgent !== 'boolean') refuse('invalid_input', { field: 'urgent' });
-    if (input.urgent && !offersUrgent(await activeServiceRule(ctx, order.countryCode))) refuse('invalid_input', { field: 'urgent', reason: 'not_offered' });
-    if ((await orderUrgent(ctx, order.id)) === input.urgent) return { urgent: input.urgent };
-    await ctx.tx.insert(orderPriceOptions).values({ orderId: order.id, urgent: input.urgent, updatedAt: ctx.now })
-      .onConflictDoUpdate({ target: orderPriceOptions.orderId, set: { urgent: input.urgent, updatedAt: ctx.now } });
-    await logActivity(ctx, actor, { action: 'order.urgent_set', orderId: order.id, fields: ['urgent'], meta: { urgent: input.urgent } });
-    return { urgent: input.urgent };
+    const config = configFor(ctx, order);
+    const urgentProduct = urgentProductOf(config.products, order.productCode);
+    if (input.urgent && !urgentProduct) refuse('invalid_input', { field: 'urgent', reason: 'not_offered' });
+    const productCode = resolveTrack(config, order.productCode, input.urgent).productCode;
+    const before = await orderUrgent(ctx, order.id);
+    if (before === input.urgent && productCode === order.productCode) return { urgent: input.urgent, productCode };
+    await writeOrderUrgent(ctx, order.id, input.urgent);
+    if (productCode !== order.productCode) {
+      await ctx.tx.update(orders).set({ productCode, updatedAt: ctx.now }).where(eq(orders.id, order.id));
+      await ctx.tx.update(priceSnapshots).set({ supersededAt: ctx.now }).where(and(eq(priceSnapshots.orderId, order.id), isNull(priceSnapshots.supersededAt)));
+    }
+    await logActivity(ctx, actor, { action: 'order.urgent_set', orderId: order.id, fields: ['urgent'], meta: { urgent: input.urgent, productCode } });
+    return { urgent: input.urgent, productCode };
   });
 }
 
-/** Read the urgent choice of the traveler's own order, and whether the country offers it now. Owner only. */
-export function getOrderPricingChoices(db: Db, actor: Actor, input: { orderId: string }): Promise<{ urgent: boolean; urgentOffered: boolean }> {
+/**
+ * The traveler's own order: is it on the government's urgent track, and does the government offer one for its
+ * product. `surcharge`: the active rule's urgent modifier (null = none; urgent then changes only the
+ * government fee). Owner only.
+ */
+export function getOrderPricingChoices(db: Db, actor: Actor, input: { orderId: string }): Promise<{
+  urgent: boolean; urgentOffered: boolean; standardProductCode: string; urgentProductCode: string | null; surcharge: PriceModifier | null;
+}> {
   return inTx(db, async (ctx) => {
     const order = await loadOrder(ctx, { orderId: input.orderId }, false);
     requireOwner(actor, order);
-    const offered = offersUrgent(await activeServiceRule(ctx, order.countryCode));
-    return { urgent: offered && (await orderUrgent(ctx, order.id)), urgentOffered: offered };
+    const config = configFor(ctx, order);
+    const track = resolveTrack(config, order.productCode);
+    const rule = await activeServiceRule(ctx, order.countryCode);
+    return {
+      urgent: track.track === 'urgent', urgentOffered: track.urgentProductCode !== null,
+      standardProductCode: track.standardProductCode, urgentProductCode: track.urgentProductCode,
+      surcharge: rule.modifiers.find((m) => m.kind === 'urgent') ?? null,
+    };
   });
 }

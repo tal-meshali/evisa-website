@@ -39,6 +39,8 @@ export interface AssistPanelProps {
   files: AssistFileView[];
   mailbox: { address: string; note: string | null } | null;
   warnings: string[];
+  /** Set when the order is on the government's urgent track: what to choose on the portal. */
+  urgentTrack: string | null;
   orderNo: string;
   openAction: FormAction;
 }
@@ -116,6 +118,7 @@ export function AssistPanel(p: AssistPanelProps) {
             {p.mailbox.note ? <p className="bo-p bo-small bo-muted">{p.mailbox.note}</p> : null}
           </div>
         ) : null}
+        {p.urgentTrack ? <Notice icon="clock" data-testid="assist-urgent-track">{p.urgentTrack}</Notice> : null}
         {p.warnings.length ? <Notice tone="warning" title={t('assist.warnings')}>{p.warnings.join(' ')}</Notice> : null}
         <nav aria-label={t('assist.page.label')}>
           <ul className="bo-assist__pages">

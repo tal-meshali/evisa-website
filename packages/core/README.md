@@ -255,4 +255,8 @@ and pass it to `createDb`.
 - `serviceRuleFromConfig(config)`: the config's `fees.service` as the fallback rule. `offersUrgent(rule)`.
 - `quoteOrder(config, { …, serviceRule?, urgent? })`: service lines carry `components`; the quote carries
   `serviceRule` and `servicePlaceholder`. Government lines never see the rule.
+- Round 2: `resolveTrack(config, productCode, urgent?)` picks the filed product (the government's urgent track
+  where the config links one); the quote prices it (`quote.productCode`, `quote.government`). Government lines
+  apply the fee's age bands (`QuoteLine.ageBand`, age on arrival). `URGENT_TRACK_FILING_PROMISE_HOURS`
+  (placeholder) and `filingPromiseHoursFor(timing, urgent)`.
 See `docs/squads/pricing/DESIGN.md`.

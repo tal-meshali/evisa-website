@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { quoteOrder } from './fees';
-import { FIXTURE_FX, fixtureGroup, fixturePerson } from './fixtures';
+import { FIXTURE_FX, fixtureFamily, fixtureGroup, fixturePerson } from './fixtures';
 import {
   MODIFIER_DEFS, percentOf, priceServiceUnit, PRICE_MODIFIER_KINDS, serviceRuleFromConfig, validateServiceRule,
   type ServiceRule, type ServiceRuleInput,
@@ -83,7 +83,7 @@ describe('priceServiceUnit', () => {
   it('every sub-line is explained', () => {
     const p = priceServiceUnit(r, { ageOnArrival: 8, travelers: 3, urgent: true });
     expect(p.components.map((c) => c.explain)).toEqual([
-      'Service fee per traveler', 'Traveler under 12 on arrival (-50% of ₪100.00)', 'Group of 3 or more travelers', 'Urgent filing (+50% of ₪100.00)',
+      'Service fee per traveler', 'Traveler under 12 on arrival (-50% of ₪100.00)', 'Group of 3 or more travelers', 'Urgent track (+50% of ₪100.00)',
     ]);
   });
 });
@@ -148,7 +148,7 @@ describe('quoteOrder with a service rule', () => {
     { ref: 'twelve', nationality: 'ISR', dateOfBirth: '2015-01-10' }, // 12 on arrival: adult
   ];
   it('minors by age on the arrival date, group discount, urgent; government lines untouched', () => {
-    const base = quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers, arrivalDate: '2027-01-10', fx: FIXTURE_FX });
+    const base = quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers, arrivalDate: '2027-01-10', fx: FIXTURE_FX, urgent: true });
     const q = quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers, arrivalDate: '2027-01-10', fx: FIXTURE_FX, serviceRule: r, urgent: true });
     const svc = (ref: string) => q.lines.find((l) => l.travelerRef === ref && l.kind === 'service_fee')!;
     expect(svc('a').amountMinor).toBe(20000 - 2000 + 7500);
@@ -175,6 +175,16 @@ describe('quoteOrder with a service rule', () => {
     expect(q.totals.serviceFeeMinor).toBe(12900);
     expect(q.serviceRule).toMatchObject({ source: 'config', urgentOffered: false, urgentApplied: false });
     expect(q.servicePlaceholder).toBe(true);
+    // The government track still switches: urgent is the government's urgent product, our modifier is optional.
+    expect(q.productCode).toBe('evisa-90-urgent');
+    expect(q.government).toEqual({ track: 'urgent', standardProductCode: 'evisa-90', urgentProductCode: 'evisa-90-urgent' });
+  });
+  it('a country without an urgent track offers none: urgent changes nothing, not even with a modifier', () => {
+    const plain = quoteOrder(fixtureFamily, { productCode: 'tourist-30', travelers: [travelers[0]!], fx: FIXTURE_FX, serviceRule: r });
+    const asked = quoteOrder(fixtureFamily, { productCode: 'tourist-30', travelers: [travelers[0]!], fx: FIXTURE_FX, serviceRule: r, urgent: true });
+    expect(asked).toEqual(plain);
+    expect(asked.government).toEqual({ track: 'standard', standardProductCode: 'tourist-30', urgentProductCode: null });
+    expect(asked.serviceRule.urgentApplied).toBe(false);
   });
   it('per order: the lead carries the fee and its sub-lines, the others a zero line', () => {
     const q = quoteOrder(fixtureGroup, { productCode: 'eta-30', travelers: [travelers[0]!, travelers[1]!], fx: [], urgent: true,

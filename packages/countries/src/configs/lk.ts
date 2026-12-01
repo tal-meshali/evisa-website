@@ -39,7 +39,8 @@ const governmentDeclarations: DeclarationInput[] = [
 export const lk: OfferedCountryInput = {
   code: 'LK',
   // v2 (2026-11-30): covidVaccinated marked specialCategory (health). v1 is in history/lk.v1.ts.
-  version: 2,
+  /** v3 (2026-12-01): government child band from the local mock (illustrative, see ASSUMPTIONS). */
+  version: 3,
   availability: 'offered',
   content: {
     name: en('Sri Lanka'),
@@ -79,6 +80,12 @@ export const lk: OfferedCountryInput = {
         amount: 0,
         currency: 'USD',
         per: 'traveler',
+        /**
+         * srilanka-eta-mock (server.py CHILD_FREE_AGE = 12): children under 12 pay no ETA fee. The mock marks
+         * this ILLUSTRATIVE; not read on eta.gov.lk. For Israeli passports the adult fee is 0 too, so it changes
+         * no amount today. Verify before relying on it (docs/squads/pricing/ASSUMPTIONS.md).
+         */
+        ageBands: [{ underAge: 12, amount: 0 }],
         sourceUrl: 'https://eta.gov.lk/etaslvisa/',
         checkedAt: '2026-11-27',
       },

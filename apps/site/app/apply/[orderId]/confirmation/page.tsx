@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { POLICY } from '@evisa/core';
+import { filingPromiseHoursFor, POLICY } from '@evisa/core';
 import { Card, Data, Heading, Icon, LinkButton, Main, Narrow, Notice, Text, Timeline } from '@evisa/ui';
 import { NoAccess } from '@/components/ApplyShell';
 import { Fees } from '@/components/Fees';
@@ -19,7 +19,9 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
   const { order, config } = loaded;
   if (!order.paidAt) redirect(`/apply/${order.orderId}/review`);
   const fees = paidFees(order, config);
-  const timing = config.timing;
+  // On the government's urgent track our filing promise is the urgent one (pricing constant, placeholder).
+  const urgentTrack = order.price?.government.track === 'urgent';
+  const timing = { ...config.timing, filingPromiseHours: filingPromiseHoursFor(config.timing, urgentTrack) };
   // Values the config marks illustrative are not stated as facts.
   const unconfirmed = new Set<string>(timing.illustrative ?? []);
   const [before, after] = t('confirm.body', { orderNo: '\u0001', email: order.email }).split('\u0001');
@@ -45,12 +47,14 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
             items={[
               { key: 'paid', state: 'done', title: t('confirm.timeline.paid.title'), meta: formatInstant(order.paidAt, true) },
               { key: 'check', state: 'current', title: t('confirm.timeline.check.title'), meta: unconfirmed.has('filingPromiseHours') ? t('confirm.timeline.check.meta.unconfirmed', { days: workDays(POLICY.workWeek.days) }) : t('confirm.timeline.check.meta', { promise: plural('time.workingHours', timing.filingPromiseHours), days: workDays(POLICY.workWeek.days) }) },
-              { key: 'filed', state: 'upcoming', title: t('confirm.timeline.filed.title'), meta: t('confirm.timeline.filed.meta') },
+              { key: 'filed', state: 'upcoming', title: t('confirm.timeline.filed.title'), meta: urgentTrack ? t('confirm.timeline.filed.meta.urgent') : t('confirm.timeline.filed.meta') },
               {
                 key: 'decision',
                 state: 'upcoming',
                 title: t('confirm.timeline.decision.title'),
-                meta: unconfirmed.has('typicalDecisionDays')
+                meta: urgentTrack
+                  ? t('confirm.timeline.decision.meta.urgent', { adjective: config.content.adjective.en })
+                  : unconfirmed.has('typicalDecisionDays')
                   ? t('confirm.timeline.decision.meta.unconfirmed', { adjective: config.content.adjective.en })
                   : t('confirm.timeline.decision.meta', { adjective: config.content.adjective.en, decision: plural('time.workingDays', timing.typicalDecisionDays) }),
               },

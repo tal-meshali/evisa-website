@@ -21,7 +21,13 @@ import {
   getCountryBySlug,
   getCountryVersion,
   getOffered,
+  governmentAgeBandFor,
+  governmentAgeBands,
   GovernmentFee,
+  isUrgentTrack,
+  selectableProducts,
+  standardProductOf,
+  urgentProductOf,
   HAND_STEP_KINDS,
   listCountries,
   listCountryVersions,
@@ -582,6 +588,7 @@ describe('public projection', () => {
       ['serviceFee', Fees.shape.service],
       ['governmentFee', GovernmentFee],
       ['childFee', inner(GovernmentFee.shape.child)],
+      ['ageBand', inner(GovernmentFee.shape.ageBands)],
       ['timing', Timing],
       ['field', Field],
       ['when', inner(Field.shape.when)],
@@ -680,5 +687,81 @@ describe('config hash', () => {
         `${e.code} v${e.version} was published but its config is gone. Restore it under src/configs/history/`,
       ).toBeDefined();
     }
+  });
+});
+
+describe('government tracks and child bands (pricing, Tal 2026-12-01)', () => {
+  it('Morocco: express is the urgent track of the standard eVisa; LK and VN have no urgent track', () => {
+    const m = getOffered('MA');
+    expect(selectableProducts(m.products).map((p) => p.code)).toEqual(['evisa-standard']);
+    expect(urgentProductOf(m.products, 'evisa-standard')?.code).toBe('evisa-express');
+    expect(urgentProductOf(m.products, 'evisa-express')?.code).toBe('evisa-express');
+    expect(standardProductOf(m.products, 'evisa-express')?.code).toBe('evisa-standard');
+    expect(isUrgentTrack(m.products.find((p) => p.code === 'evisa-express'))).toBe(true);
+    for (const code of ['LK', 'VN']) {
+      const c = getOffered(code);
+      expect(c.products.some((p) => p.urgentProduct || p.track === 'urgent'), code).toBe(false);
+      expect(selectableProducts(c.products)).toEqual(c.products);
+    }
+    // The paid-under MA v1 stays as published: both products, no track.
+    const v1 = getCountryVersion('MA', 1);
+    expect(v1?.availability === 'offered' && v1.products.every((p) => p.track === undefined)).toBe(true);
+  });
+
+  it('refuses a broken urgent link', () => {
+    const base = () => clone(ma) as any;
+    const a = base();
+    a.products[0].urgentProduct = 'nope';
+    expect(() => parseCountry(a)).toThrow(/urgentProduct nope must be another product with track "urgent"/);
+    const b = base();
+    delete b.products[0].urgentProduct;
+    expect(() => parseCountry(b)).toThrow(/must be the urgentProduct of exactly one standard product/);
+    const c = base();
+    c.products[1].nationalities = ['USA'];
+    c.fees.government.push({ ...c.fees.government[1], nationality: 'USA' });
+    expect(() => parseCountry(c)).toThrow(/same nationalities/);
+    const d = base();
+    d.products[0].track = 'urgent';
+    expect(() => parseCountry(d)).toThrow(/At least one standard product|cannot name another urgent product/);
+  });
+
+  it('age bands: youngest band that fits wins, on completed years; old `child` reads as one band', () => {
+    const fee = { ageBands: [{ underAge: 12, amount: 1000 }, { underAge: 2, amount: 0 }] };
+    expect(governmentAgeBands(fee).map((b) => b.underAge)).toEqual([2, 12]);
+    expect(governmentAgeBandFor(fee, 1)?.underAge).toBe(2);
+    expect(governmentAgeBandFor(fee, 2)?.underAge).toBe(12);
+    expect(governmentAgeBandFor(fee, 11)?.underAge).toBe(12);
+    expect(governmentAgeBandFor(fee, 12)).toBeUndefined();
+    expect(governmentAgeBandFor(fee, null)).toBeUndefined();
+    expect(governmentAgeBands({ child: { underAge: 12, amount: 5 } })).toEqual([{ underAge: 12, amount: 5 }]);
+    expect(getOffered('LK').fees.government[0]!.ageBands).toEqual([{ underAge: 12, amount: 0 }]);
+    expect(getOffered('MA').fees.government.every((g) => !g.ageBands)).toBe(true);
+  });
+
+  it('refuses bad bands', () => {
+    const base = () => clone(vn) as any;
+    const a = base();
+    a.fees.government[0].ageBands = [{ underAge: 12, amount: 1000 }, { underAge: 12, amount: 0 }];
+    expect(() => parseCountry(a)).toThrow(/Duplicate underAge/);
+    const b = base();
+    b.fees.government[0].ageBands = [{ underAge: 12, amount: 999999 }];
+    expect(() => parseCountry(b)).toThrow(/costs more than the adult fee/);
+    const c = base();
+    c.fees.government[0].ageBands = [{ underAge: 12, amount: 0 }];
+    c.fees.government[0].child = { underAge: 12, amount: 0 };
+    expect(() => parseCountry(c)).toThrow(/not both/);
+    const d = base();
+    d.fees.government[0].per = 'filing';
+    d.fees.government[0].ageBands = [{ underAge: 12, amount: 0 }];
+    expect(() => parseCountry(d)).toThrow(/per-traveler fee/);
+    const e = base();
+    e.fees.government[0].ageBands = [{ underAge: 30, amount: 0 }];
+    expect(() => parseCountry(e)).toThrow(/ageBands/);
+  });
+
+  it('the public projection carries tracks and bands (the site shows them)', () => {
+    const m = publicProjection(getOffered('MA'));
+    expect(m.products.map((p) => [p.code, p.track, p.urgentProduct])).toEqual([['evisa-standard', 'standard', 'evisa-express'], ['evisa-express', 'urgent', undefined]]);
+    expect(publicProjection(getOffered('LK')).fees.government[0]!.ageBands).toEqual([{ underAge: 12, amount: 0 }]);
   });
 });

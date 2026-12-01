@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { Notice } from '@evisa/ui';
 import type { PublicOfferedCountry } from '@evisa/countries/public';
+import { selectableProducts } from '@evisa/countries/schema';
 import { requirement } from '@/lib/requirements';
 import { formatDate, t } from '@/messages';
 import { Rich } from './Rich';
@@ -64,14 +65,14 @@ export function StartControls({ country, today, code, canStart }: { country: Pic
           <input type="hidden" name="country" value={code} />
           {arrival ? <input type="hidden" name="arrive" value={arrival} /> : null}
           {n ? <input type="hidden" name="n" value={n} /> : null}
-          {country.products.length > 1 ? (
+          {selectableProducts(country.products).length > 1 ? (
             <div className="dv-field">
               <label className="dv-label" htmlFor="start-product">
                 {t('country.start.product')}
               </label>
               <span className="dv-select">
-                <select className="dv-input" id="start-product" name="product" defaultValue={params.get('product') ?? country.products[0]!.code}>
-                  {country.products.map((p) => (
+                <select className="dv-input" id="start-product" name="product" defaultValue={params.get('product') ?? selectableProducts(country.products)[0]!.code}>
+                  {selectableProducts(country.products).map((p) => (
                     <option key={p.code} value={p.code}>
                       {p.name.en}
                     </option>

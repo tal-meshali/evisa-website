@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { POLICY, isFieldActive } from '@evisa/core';
 import { publicProjection } from '@evisa/countries';
-import { getDetailsConfirmation } from '@evisa/db';
+import { attempt, getDetailsConfirmation, getOrderPricingChoices } from '@evisa/db';
 import type { PublicField } from '@evisa/countries/public';
 import { Actions, Card, Data, DefinitionList, Heading, LinkButton, Notice, RowBetween, Stack, Text, type DefinitionItem } from '@evisa/ui';
 import { AccountBlock, ApplyShell, FinishFirstNotice, NoAccess, SummaryCard } from '@/components/ApplyShell';
@@ -47,10 +47,11 @@ export default async function ReviewPage({ params, searchParams }: Props) {
   const official = officialUrl(config);
   const officialTags: Record<string, string> = official ? { official } : {};
   const canPay = !!fees && !!gw && ctx.countryLive && window?.kind === 'needed';
-  // Filing speed (pricing platform): offered only when the country's pricing rule has an urgent modifier.
-  const active = await activeServiceRule(config.code);
-  const urgentModifier = active?.rule.modifiers.find((m) => m.kind === 'urgent');
-  const urgentChosen = !!fees && fees.serviceSubLines.some((l) => l.key.startsWith('urgent:'));
+  // Government urgent track (Tal): offered only where the government has one for this visa.
+  const choices = await attempt(() => getOrderPricingChoices(db(), ctx.actor, { orderId: order.orderId }));
+  const track = choices.ok && choices.value.urgentOffered ? choices.value : null;
+  const surcharge = track?.surcharge?.kind === 'urgent' ? track.surcharge : null;
+  const per = (await activeServiceRule(config.code))?.rule.per ?? 'traveler';
   const details = await getDetailsConfirmation(db(), ctx.actor, { orderId: order.orderId });
 
   const rows = (fields: readonly PublicField[], answers: Record<string, unknown>, tripAnswers: Record<string, unknown>): DefinitionItem[] =>
@@ -151,8 +152,8 @@ export default async function ReviewPage({ params, searchParams }: Props) {
         );
       })}
 
-      {urgentModifier && !late && !notServed ? (
-        <UrgentChoice orderId={order.orderId} urgent={urgentChosen} adjust={urgentModifier.adjust} status={query.urgent === 'saved' || query.urgent === 'failed' ? query.urgent : undefined} />
+      {track && !late && !notServed ? (
+        <UrgentChoice orderId={order.orderId} urgent={track.urgent} adjective={adjective} surcharge={surcharge} per={per} status={query.urgent === 'saved' || query.urgent === 'failed' ? query.urgent : undefined} />
       ) : null}
 
       {late ? (

@@ -14,9 +14,13 @@
  *
  * LK v1 and VN v1: superseded on 2026-11-30 when the COVID-19 and religion questions were marked
  * `specialCategory` (Tal's decision: collect them with explicit, recorded consent).
+ * LK v2 and MA v1: superseded on 2026-12-01 (pricing: government urgent track on MA, government child band
+ * on LK).
  */
 import type { CountryConfigInput } from '../../types';
 import { lkV1 } from './lk.v1';
+import { lkV2 } from './lk.v2';
+import { maV1 } from './ma.v1';
 import { vnV1 } from './vn.v1';
 
-export const HISTORY: readonly CountryConfigInput[] = [lkV1, vnV1];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, maV1, vnV1];

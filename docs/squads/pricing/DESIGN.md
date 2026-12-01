@@ -77,3 +77,81 @@ the back office, with modifiers. The government fee is untouched (ground rule 2)
   server's (the pay step's `shownTotalMinor` check still applies).
 - Receipts: confirmation uses the frozen lines (`paidFees`) with their sub-lines; emails and the payments
   receipt still get one government and one service line per traveler (unchanged).
+
+## 5. Round 2 (2026-12-01): government urgent track, government child bands, public adjustments
+Tal's answers: (1) "urgent" = the visa is submitted on the government's urgent track, so its answer should arrive
+earlier; (2) "some governments change the price according to children (cheaper)"; (3) show the adjustments.
+
+### 5.1 Country config (additive schema change, `packages/countries/src/schema.ts`)
+- `Product.track?: 'standard' | 'urgent'` (absent = standard) and `Product.urgentProduct?: string` on a standard
+  product, naming the same visa on the government's urgent track. Refinements: the link must point to another
+  product with `track: 'urgent'` serving the same nationalities; every urgent product is linked by exactly one
+  standard product; at least one standard product. Pure helpers next to the schema (zod-only module, so client
+  code can use them): `selectableProducts`, `standardProductOf`, `urgentProductOf`, `isUrgentTrack`.
+- `GovernmentFee.ageBands?: [{ underAge 1..21, amount }]` (1..6 bands, distinct ages, each ≤ the adult amount,
+  per-traveler fees only). The old `child` stays readable (deprecated; a fee may not set both);
+  `governmentAgeBands(fee)` reads either, youngest first; `governmentAgeBandFor(fee, age)` = youngest band with
+  `age < underAge`. Both new keys are public in the projection (allow-list updated, closed-list test updated).
+- Configs: **MA v2** — `evisa-standard` links `urgentProduct: 'evisa-express'`, `evisa-express` is `track: 'urgent'`
+  (the portal's Processing = Express); product names no longer carry day counts (no promised date). **LK v3** —
+  `ageBands: [{ underAge: 12, amount: 0 }]` from the local mock (illustrative). VN has no express option
+  (vietnam-evisa-family README) and LK none in the mock: no urgent choice there. Old versions moved to
+  `configs/history/ma.v1.ts`, `lk.v2.ts`; `published.json` updated (MA v2 re-hashed with `--force` after the
+  name change: no order was ever paid under it).
+
+### 5.2 Core (`fees.ts`, `pricing.ts`)
+- `resolveTrack(config, productCode, urgent?)` → the filed product, `track`, `standardProductCode`,
+  `urgentProductCode`. `urgent` is ignored where the government has no urgent track; naming the urgent product
+  is the same as urgent; `urgent: false` on an urgent product goes back to standard.
+- `quoteOrder` prices the **filed** product: its government fee (and its bands) and `quote.productCode` = filed
+  product; `quote.government = { track, standardProductCode, urgentProductCode }`. Our service rule's urgent
+  modifier applies only when the order is on the urgent track (`serviceRule.urgentApplied`); it is optional.
+- Government lines: age on arrival (`ageOnArrival` if given, else date of birth + arrival date; unknown = adult);
+  a band line gets `child: true, ageBand: { underAge }`, amount `min(band, adult)` (never negative: amounts are
+  non-negative integers by schema).
+- `URGENT_TRACK_FILING_PROMISE_HOURS = 4` (PLACEHOLDER, pricing.ts, not policy.ts) and
+  `filingPromiseHoursFor(timing, urgent)` = min(country promise, constant) on the urgent track.
+- The service sub-line explanation reads "Urgent track" (was "Urgent filing").
+
+### 5.3 Database (`migrations/0009_government_track.sql`, services)
+- `orders.product_code` is always the product we file (the urgent product when urgent). The traveler's choice is
+  still stored in `order_price_options.urgent`.
+- `price_snapshots.product_code` (frozen product; NULL before 0009) and, from 0009 on, `urgent` = filed on the
+  government's urgent track. `order_lines.age_band_under` (government lines only, CHECK). Both are covered by the
+  existing immutability triggers.
+- `setOrderUrgent` switches `orders.product_code` between the standard product and its `urgentProduct`
+  (refuses `not_offered` where the government has none), drops any unpaid frozen price, logs
+  `order.urgent_set { urgent, productCode }`. `getOrderPricingChoices` →
+  `{ urgent, urgentOffered, standardProductCode, urgentProductCode, surcharge }`. `updateTrip` keeps the stored
+  urgent choice when the product changes; `createDraftOrder` with an urgent product stores urgent.
+- `freezeIn` syncs `orders.product_code` to the quote, stores product, track and bands. `markPaidFromPaymentEvent`
+  pins the order to the snapshot's product and uses the urgent filing promise for urgent orders.
+- `queryQueue`: `urgentTrack` per row (from the active snapshot) and the fileBy sort puts urgent orders first
+  within the same filing deadline. `OrderOverview.urgentTrack` (from the pinned config's product).
+- `PriceSnapshotView` gains `government { productCode, track }` and `lines[].ageBand`.
+- Seed: one more order at the end (MA, ready, urgent track) so the numbers of the earlier seeded orders stay.
+
+### 5.4 Site
+- Product selects (country page, /apply/new, trip step, start action) list `selectableProducts` only; the trip
+  step shows an urgent order's standard product in the select.
+- Review: "Standard or urgent" card (`UrgentChoice`) only where the government has an urgent track. Copy: we file
+  on the government's urgent track, at its higher urgent fee; the government usually answers sooner, but it
+  decides (no promised date); plus our surcharge when the admin set one.
+- Fees: the government row is labelled "Government fee, urgent track" on the urgent track and, when a child band
+  applied, lists its own lines ("Government fee, child under 12"); the service row keeps its sub-lines.
+- Confirmation: urgent-track copy for "filed" and "decision" (no date) and the urgent filing promise.
+- `/pricing` (per country: a fee card per standard product, then "What can change the price") and
+  `/visa/[slug]` (same section): `lib/adjustments.ts` + `components/PriceAdjustments.tsx`. Two plain tables with
+  captions and row headers (government fee per product and track with bands; our service fee with modifiers in
+  plain words: "Children under 12: 50% less", "Urgent track: +₪50.00", "Groups of 4 or more: ₪10.00 less each").
+  Our urgent amount is listed only where an urgent track exists. The sample-fee note logic is unchanged.
+  Styling: `site-price-table` (site layer; `dv-table` is the unlayered back-office table and scrolls).
+
+### 5.5 Back office
+- `UrgentTrackBadge` ("Urgent track", clock icon) on the queue row (country cell) and the application header.
+- Submission tab: an "Urgent track" notice naming the product to file; the assist sheet title is the urgent
+  product and it carries an "choose the urgent (express) processing" notice; the payment step reads "Urgent
+  track fee: MAD 1,100.00 …" (from the frozen lines).
+- Pricing pages: the preview's visa select lists standard products; urgent switches the government line to the
+  urgent product ("Filed as …"), or says the government has no urgent track; band lines are named. The admin
+  form's urgent section is "our amount on the urgent track".

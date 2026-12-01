@@ -29,6 +29,8 @@ export interface QueueGroupView {
   deadline: DeadlineView;
   agentName: string | null;
   shownOf: string | null;
+  /** Filed on the government's urgent track (badge; sorted first within the same filing deadline). */
+  urgentTrack: boolean;
 }
 export interface QueueView {
   groups: QueueGroupView[];
@@ -95,6 +97,7 @@ export async function buildQueueView(actor: StaffActor, f: QueueFilters, term: s
         filings: unit === 'person' ? { done: filedIds.size, total: filingIds.length } : undefined,
       }, now),
       agentName: first.assignedToName,
+      urgentTrack: first.urgentTrack,
       shownOf: g.rows.length < first.travelers ? t('queue.shownOf', { shown: g.rows.length, total: first.travelers }) : null,
     };
   });

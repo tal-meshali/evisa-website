@@ -15,9 +15,19 @@
     "hash": "398db9ab537e901785f01f36683790e8d8492b58e0d85e50f56756beefe7fb5c"
   },
   {
+    "code": "LK",
+    "version": 3,
+    "hash": "bdaa52f16f97e0fc4b61fad11dc89ced0e51103213bfbc117a2a0a355c8d181f"
+  },
+  {
     "code": "MA",
     "version": 1,
     "hash": "da2497e64ccdf130142fc613619e88ca8ca8fcc29c80e462b0f0c60ed0876db6"
+  },
+  {
+    "code": "MA",
+    "version": 2,
+    "hash": "c846acd2ed4321bf8219b86acb054612d5eb0a5935e00281f29ca456fd88bcc1"
   },
   {
     "code": "TZ",
