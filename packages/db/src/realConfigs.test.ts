@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { canGoLive, getCountry, listCountries, tripDateKeys, type OfferedCountry } from '@evisa/countries';
-import { FileNotFoundError, RULE_NAMES, unknownRules, WELL_KNOWN_KEYS, type Actor } from '@evisa/core';
+import { FileNotFoundError, quoteOrder, RULE_NAMES, unknownRules, WELL_KNOWN_KEYS, type Actor } from '@evisa/core';
 import { devCountries } from './devCountries';
 import * as svc from './index';
 import { LocalDiskFileStore } from './localFileStore';
@@ -23,6 +23,16 @@ describe('real country configs', () => {
       expect(c.fields.some((f) => f.key === key && f.level === 'traveler'), key).toBe(true);
     expect(c.fields.some((f) => f.key === WELL_KNOWN_KEYS.passportMrz)).toBe(false);
     expect(() => tripDateKeys(c)).not.toThrow();
+  });
+  it('researched government child prices price real orders (LK under 12 free, VN multiple-entry under 14 USD 25)', () => {
+    const fx = [{ from: 'USD', to: 'ILS' as const, rate: '3.7', source: 't', asOf: 't' }];
+    const gov = (code: string, productCode: string, ageOnArrival: number) =>
+      quoteOrder(getCountry(code) as OfferedCountry, { productCode, arrivalDate: '2027-01-10', fx, travelers: [{ ref: 'a', nationality: 'ISR', ageOnArrival }] })
+        .lines.find((l) => l.kind === 'government_fee')!;
+    expect([gov('VN', 'evisa-multiple', 13).original.amountMinor, gov('VN', 'evisa-multiple', 13).ageBand]).toEqual([2500, { underAge: 14 }]);
+    expect([gov('VN', 'evisa-multiple', 14).original.amountMinor, gov('VN', 'evisa-multiple', 14).ageBand]).toEqual([5000, undefined]);
+    expect(gov('VN', 'evisa-single', 5).original.amountMinor).toBe(2500);
+    expect(gov('LK', 'tourist-eta-30', 11).ageBand).toEqual({ underAge: 12 });
   });
   it('core implements every rule name the countries package lists', async () => {
     const { KNOWN_RULES } = await import('@evisa/countries');

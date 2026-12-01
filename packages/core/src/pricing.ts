@@ -255,17 +255,9 @@ export function priceServiceUnit(rule: Pick<ServiceRule, 'baseMinor' | 'per' | '
   return { amountMinor: total, components: parts.map((p) => ({ ...p, explain: explain(p) })) };
 }
 
-/**
- * PLACEHOLDER (Tal to decide, docs/squads/pricing/ASSUMPTIONS.md): our filing promise for an order on the
- * government's urgent track, in working hours after payment. The country's own `timing.filingPromiseHours`
- * applies when it is shorter. Not in `policy.ts` (commander-owned); it lives with the pricing rules.
- */
-export const URGENT_TRACK_FILING_PROMISE_HOURS = 4;
-
-/** Our filing promise (working hours after payment) for an order on the standard or the urgent track. */
-export function filingPromiseHoursFor(timing: { filingPromiseHours: number }, urgentTrack: boolean): number {
-  return urgentTrack ? Math.min(timing.filingPromiseHours, URGENT_TRACK_FILING_PROMISE_HOURS) : timing.filingPromiseHours;
-}
+// Filing promise on the urgent track (Tal, 2026-12-01): no separate promise. Our filing deadline
+// (`orders.file_by`) uses the country's `timing.filingPromiseHours` on both tracks; urgent orders sort first in
+// the queue. The urgent track's timing is the government's own stated time (`Product.governmentProcessing`).
 
 /** True when the rule has an urgent modifier (an extra service amount on the urgent track). */
 export const offersUrgent = (rule: Pick<ServiceRule, 'modifiers'>): boolean => rule.modifiers.some((m) => m.kind === 'urgent');

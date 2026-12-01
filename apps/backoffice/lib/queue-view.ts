@@ -29,8 +29,10 @@ export interface QueueGroupView {
   deadline: DeadlineView;
   agentName: string | null;
   shownOf: string | null;
-  /** Filed on the government's urgent track (badge; sorted first within the same filing deadline). */
+  /** Filed on the government's urgent track (badge; open urgent orders sort first). */
   urgentTrack: boolean;
+  /** The government's stated processing time for the filed product (shown next to the badge); null = none stated. */
+  governmentProcessing: QueueRow['governmentProcessing'];
 }
 export interface QueueView {
   groups: QueueGroupView[];
@@ -98,6 +100,7 @@ export async function buildQueueView(actor: StaffActor, f: QueueFilters, term: s
       }, now),
       agentName: first.assignedToName,
       urgentTrack: first.urgentTrack,
+      governmentProcessing: first.governmentProcessing,
       shownOf: g.rows.length < first.travelers ? t('queue.shownOf', { shown: g.rows.length, total: first.travelers }) : null,
     };
   });

@@ -108,7 +108,7 @@ describe('configs parse', () => {
     expect(got).toEqual(src.fees);
     for (const g of c.fees.government) {
       expect(g).toMatchObject({ nationality: 'ISR', per: 'traveler', checkedAt: src.feesCheckedAt });
-      expect(new URL(g.sourceUrl!).hostname).toBe(new URL(c.portal.officialUrl).hostname);
+      expect(new URL(g.sourceUrl!).hostname).toBe(src.feesSourceHost);
     }
   });
 
@@ -589,6 +589,8 @@ describe('public projection', () => {
       ['governmentFee', GovernmentFee],
       ['childFee', inner(GovernmentFee.shape.child)],
       ['ageBand', inner(GovernmentFee.shape.ageBands)],
+      ['childPricing', inner(GovernmentFee.shape.childPricing)],
+      ['governmentProcessing', inner(Product.shape.governmentProcessing)],
       ['timing', Timing],
       ['field', Field],
       ['when', inner(Field.shape.when)],
@@ -763,5 +765,63 @@ describe('government tracks and child bands (pricing, Tal 2026-12-01)', () => {
     const m = publicProjection(getOffered('MA'));
     expect(m.products.map((p) => [p.code, p.track, p.urgentProduct])).toEqual([['evisa-standard', 'standard', 'evisa-express'], ['evisa-express', 'urgent', undefined]]);
     expect(publicProjection(getOffered('LK')).fees.government[0]!.ageBands).toEqual([{ underAge: 12, amount: 0 }]);
+  });
+});
+
+describe('government stated processing time and researched child prices (Tal 2026-12-01, round 3)', () => {
+  const official = /^https:\/\/(www\.)?(acces-maroc\.ma|immigration\.gov\.lk|eta\.gov\.lk|e-services\.mps\.gov\.vn|en\.baochinhphu\.vn|english\.luatvietnam\.vn)\//;
+
+  it('Morocco: the government states 72 working hours standard and 24 express, from its conditions of use', () => {
+    const m = getOffered('MA');
+    const by = (code: string) => m.products.find((p) => p.code === code)!.governmentProcessing;
+    expect([by('evisa-standard')?.amount, by('evisa-standard')?.unit]).toEqual([72, 'workingHours']);
+    expect([by('evisa-express')?.amount, by('evisa-express')?.unit]).toEqual([24, 'workingHours']);
+    expect(by('evisa-express')?.sourceUrl).toMatch(/acces-maroc\.ma\/assets\/docs\/Conditions/);
+    // Our filing promise is separate and unchanged.
+    expect(m.timing.filingPromiseHours).toBe(16);
+    // No day counts in product names.
+    for (const p of m.products) expect(p.name.en).not.toMatch(/\d+\s*(hour|day|business)/i);
+  });
+
+  it('every stated time and every child finding names an official source and the day it was read', () => {
+    for (const code of ['MA', 'LK', 'VN']) {
+      const c = getOffered(code);
+      for (const p of c.products) if (p.governmentProcessing) expect(p.governmentProcessing.sourceUrl, `${code} ${p.code}`).toMatch(official);
+      for (const g of c.fees.government) {
+        expect(g.childPricing, `${code} ${g.product} childPricing`).toBeDefined();
+        expect(g.childPricing!.sourceUrl).toMatch(official);
+        expect(g.childPricing!.checkedAt).toBe('2026-12-01');
+        expect(g.sourceUrl && g.checkedAt, `${code} ${g.product} adult source`).toBeTruthy();
+      }
+      expect(c.verification.fieldsVerified, code).toBe(false);
+    }
+  });
+
+  it('child prices: LK under 12 free; VN multiple-entry under 14 USD 25, single none; MA not stated', () => {
+    const lk = getOffered('LK').fees.government[0]!;
+    expect([lk.amount, lk.ageBands, lk.childPricing?.finding]).toEqual([0, [{ underAge: 12, amount: 0 }], 'bands']);
+    const vn = getOffered('VN').fees.government;
+    const single = vn.find((g) => g.product === 'evisa-single')!;
+    const multiple = vn.find((g) => g.product === 'evisa-multiple')!;
+    expect([single.amount, single.ageBands, single.childPricing?.finding]).toEqual([2500, undefined, 'none']);
+    expect([multiple.amount, multiple.ageBands, multiple.childPricing?.finding]).toEqual([5000, [{ underAge: 14, amount: 2500 }], 'bands']);
+    for (const g of getOffered('MA').fees.government) expect([g.ageBands, g.childPricing?.finding]).toEqual([undefined, 'notStated']);
+    expect(getOffered('VN').products.every((p) => p.governmentProcessing?.amount === 3 && p.governmentProcessing.unit === 'workingDays')).toBe(true);
+    expect(getOffered('LK').products.every((p) => !p.governmentProcessing)).toBe(true);
+  });
+
+  it('refuses a child finding that does not match the bands', () => {
+    const a = clone(vn) as any;
+    a.fees.government[0].childPricing = { finding: 'bands', sourceUrl: 'https://example.org/x', checkedAt: '2026-12-01' };
+    expect(() => parseCountry(a)).toThrow(/does not match the fee's age bands/);
+    const b = clone(vn) as any;
+    b.fees.government[1].childPricing.finding = 'none';
+    expect(() => parseCountry(b)).toThrow(/does not match the fee's age bands/);
+  });
+
+  it('the public projection carries the stated time and the child finding', () => {
+    const m = publicProjection(getOffered('MA'));
+    expect(m.products.map((p) => p.governmentProcessing?.amount)).toEqual([72, 24]);
+    expect(m.fees.government[0]!.childPricing?.finding).toBe('notStated');
   });
 });

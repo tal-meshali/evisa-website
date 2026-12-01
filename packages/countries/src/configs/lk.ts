@@ -6,6 +6,9 @@
  *    (nothing typed). Field ids in square brackets below come from it.
  *  - srilanka-eta-family/targets/mock.js and srilanka-eta-mock: the local mock (simpler than the live form).
  *  - Memory note reference-srilanka-eta-family: free tourist ETA for Israeli passports since 2026-05-25.
+ *  - Read by public browsing on 2026-12-01: immigration.gov.lk "Free Tourist Visas for Nationals of 40 Selected
+ *    Countries" (Israel no. 16, from 25.05.2026) and the "Visa Fees" page (children of any nationality under 12:
+ *    Free). No official page we reached states a processing time, so no `governmentProcessing`.
  *
  * NOT verified: the visible labels and their order, the group form, and every page after "Next".
  */
@@ -39,8 +42,9 @@ const governmentDeclarations: DeclarationInput[] = [
 export const lk: OfferedCountryInput = {
   code: 'LK',
   // v2 (2026-11-30): covidVaccinated marked specialCategory (health). v1 is in history/lk.v1.ts.
-  /** v3 (2026-12-01): government child band from the local mock (illustrative, see ASSUMPTIONS). */
-  version: 3,
+  // v3 (2026-12-01): government child band from the local mock (illustrative); in history/lk.v3.ts.
+  // v4 (2026-12-01): child band and adult fee confirmed on official pages (sources on the fee below).
+  version: 4,
   availability: 'offered',
   content: {
     name: en('Sri Lanka'),
@@ -80,14 +84,17 @@ export const lk: OfferedCountryInput = {
         amount: 0,
         currency: 'USD',
         per: 'traveler',
-        /**
-         * srilanka-eta-mock (server.py CHILD_FREE_AGE = 12): children under 12 pay no ETA fee. The mock marks
-         * this ILLUSTRATIVE; not read on eta.gov.lk. For Israeli passports the adult fee is 0 too, so it changes
-         * no amount today. Verify before relying on it (docs/squads/pricing/ASSUMPTIONS.md).
-         */
+        /** Children of any nationality under 12: Free (immigration.gov.lk "Visa Fees"). Israeli adults pay 0 too. */
         ageBands: [{ underAge: 12, amount: 0 }],
-        sourceUrl: 'https://eta.gov.lk/etaslvisa/',
-        checkedAt: '2026-11-27',
+        /** Israel is no. 16 of the 40 countries with a free 30-day tourist ETA from 25.05.2026 (an ETA is still required). */
+        sourceUrl: 'https://www.immigration.gov.lk/content/files/visa/Free%20Tourist%20Visas%20for%20Nationals%20of%2040%20Selected%20Countries.pdf',
+        checkedAt: '2026-12-01',
+        childPricing: {
+          finding: 'bands',
+          sourceUrl: 'https://www.immigration.gov.lk/pages_e.php?id=45',
+          checkedAt: '2026-12-01',
+          note: 'Department of Immigration and Emigration, "Visa Fees": column "Children of any nationality under the age of 12 years" reads Free. Also on eta.gov.lk Chart 01 (fees from 01.12.2022) and the Sri Lanka High Commission in Pakistan ("Children under 12 years of age are exempted from ETA Processing Fee").',
+        },
       },
     ],
   },

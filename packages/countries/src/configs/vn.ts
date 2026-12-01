@@ -6,6 +6,11 @@
  *    pages on 2026-11-27 (nothing typed). The form itself has never been seen filled.
  *  - vietnam-evisa-family/fill.js: the six-statement declaration as recorded there.
  *  - vietnam-evisa-mock: the local mock (simpler: no emergency contact, employer or expenses).
+ *  - Read by public browsing on 2026-12-01 (evisa.gov.vn itself is script-only, no readable text):
+ *    Circular 28/2026/TT-BTC (in force 2026-04-01; Government news portal en.baochinhphu.vn, tariff rows on
+ *    english.luatvietnam.vn): single-entry visa USD 25; multiple-entry up to 90 days USD 50; "for under-14 persons
+ *    (regardless of validity)" USD 25. Ministry of Public Security public-services portal: e-visa "within 03
+ *    working days from the date of receiving application for electronic visa and visa fee", USD 25 / USD 50.
  *
  * NOT verified: every label, the field order, the option lists (ports, provinces, wards) and the live
  * questions listed in the assumptions file that this config does not ask yet.
@@ -100,7 +105,9 @@ const governmentDeclaration: DeclarationInput[] = [
 export const vn: OfferedCountryInput = {
   code: 'VN',
   // v2 (2026-11-30): religion marked specialCategory. v1 is in history/vn.v1.ts.
-  version: 2,
+  // v3 (2026-12-01): government stated processing time, fees re-checked on official pages, under-14 band on the
+  // multiple-entry e-visa (Circular 28/2026/TT-BTC). v2 is in history/vn.v2.ts.
+  version: 3,
   availability: 'offered',
   content: {
     name: en('Vietnam'),
@@ -120,6 +127,13 @@ export const vn: OfferedCountryInput = {
       validityDays: 90,
       stayDays: 90,
       nationalities: ['ISR'],
+      governmentProcessing: {
+        amount: 3,
+        unit: 'workingDays',
+        sourceUrl: 'https://e-services.mps.gov.vn/bocongan/bothutuc/tthc?matt=26277',
+        checkedAt: '2026-12-01',
+        note: 'Ministry of Public Security, procedure "Issuing electronic visas at the request of foreigners": "Within 03 working days from the date of receiving application for electronic visa and visa fee".',
+      },
     },
     {
       code: 'evisa-multiple',
@@ -128,6 +142,13 @@ export const vn: OfferedCountryInput = {
       validityDays: 90,
       stayDays: 90,
       nationalities: ['ISR'],
+      governmentProcessing: {
+        amount: 3,
+        unit: 'workingDays',
+        sourceUrl: 'https://e-services.mps.gov.vn/bocongan/bothutuc/tthc?matt=26277',
+        checkedAt: '2026-12-01',
+        note: 'Ministry of Public Security, procedure "Issuing electronic visas at the request of foreigners": "Within 03 working days from the date of receiving application for electronic visa and visa fee".',
+      },
     },
   ],
   fees: {
@@ -139,8 +160,15 @@ export const vn: OfferedCountryInput = {
         amount: 2500,
         currency: 'USD',
         per: 'traveler',
-        sourceUrl: 'https://evisa.gov.vn/',
-        checkedAt: '2026-11-27',
+        /** Circular 28/2026/TT-BTC, tariff item 1: single-entry visa USD 25. Same on the MPS e-visa procedure page. */
+        sourceUrl: 'https://en.baochinhphu.vn/renewed-fees-on-entry-exit-transit-residence-in-viet-nam-111260401112530125.htm',
+        checkedAt: '2026-12-01',
+        childPricing: {
+          finding: 'none',
+          sourceUrl: 'https://en.baochinhphu.vn/renewed-fees-on-entry-exit-transit-residence-in-viet-nam-111260401112530125.htm',
+          checkedAt: '2026-12-01',
+          note: 'No child discount on the single-entry visa: the under-14 rate (USD 25, item 2g) equals the single-entry rate (USD 25).',
+        },
       },
       {
         product: 'evisa-multiple',
@@ -148,8 +176,17 @@ export const vn: OfferedCountryInput = {
         amount: 5000,
         currency: 'USD',
         per: 'traveler',
-        sourceUrl: 'https://evisa.gov.vn/',
-        checkedAt: '2026-11-27',
+        /** Circular 28/2026/TT-BTC, tariff item 2a: multiple-entry visa valid up to 90 days USD 50. */
+        sourceUrl: 'https://en.baochinhphu.vn/renewed-fees-on-entry-exit-transit-residence-in-viet-nam-111260401112530125.htm',
+        checkedAt: '2026-12-01',
+        /** Item 2g: "for under-14 persons (regardless of validity)" USD 25. */
+        ageBands: [{ underAge: 14, amount: 2500 }],
+        childPricing: {
+          finding: 'bands',
+          sourceUrl: 'https://english.luatvietnam.vn/circular-no-28-2026-tt-btc-dated-march-27-2026-of-the-ministry-of-finance-providing-the-rates-and-the-collection-and-remittance-of-charges-and-fees-430424-doc1.html',
+          checkedAt: '2026-12-01',
+          note: 'Circular 28/2026/TT-BTC tariff item 2g (multiple-entry visas): "For under-14 persons (regardless of validity)" USD 25/visa; also on the Government news portal (en.baochinhphu.vn, 2026-04-01). The e-visa procedure page of the Ministry of Public Security lists only USD 25 / USD 50 without age rules, and evisa.gov.vn could not be read: confirm the portal charges USD 25 for a child at the first real multiple-entry filing.',
+        },
       },
     ],
   },

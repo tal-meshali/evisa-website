@@ -257,6 +257,8 @@ and pass it to `createDb`.
   `serviceRule` and `servicePlaceholder`. Government lines never see the rule.
 - Round 2: `resolveTrack(config, productCode, urgent?)` picks the filed product (the government's urgent track
   where the config links one); the quote prices it (`quote.productCode`, `quote.government`). Government lines
-  apply the fee's age bands (`QuoteLine.ageBand`, age on arrival). `URGENT_TRACK_FILING_PROMISE_HOURS`
-  (placeholder) and `filingPromiseHoursFor(timing, urgent)`.
+  apply the fee's age bands (`QuoteLine.ageBand`, age on arrival).
+- Round 3 (Tal 2026-12-01): no separate urgent filing promise (`URGENT_TRACK_FILING_PROMISE_HOURS` and
+  `filingPromiseHoursFor` removed). The filing deadline uses `timing.filingPromiseHours` on both tracks; the
+  urgent track's timing is the government's stated time (`Product.governmentProcessing`, display only).
 See `docs/squads/pricing/DESIGN.md`.

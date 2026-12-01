@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { filingPromiseHoursFor, promiseDeadline, quoteOrder as coreQuote, zonedTimeToUtc, type Actor, type PriceModifier } from '@evisa/core';
+import { promiseDeadline, quoteOrder as coreQuote, zonedTimeToUtc, type Actor, type PriceModifier } from '@evisa/core';
 import { FIXTURE_FX, fixtureAnswers, fixturePerson } from '@evisa/core/fixtures';
 import * as svc from './index';
 import { ServiceError, type RefusalCode } from './errors';
@@ -248,7 +248,7 @@ describe('frozen prices never change', () => {
 });
 
 describe('urgent track in the back office: filing promise and queue order', () => {
-  it('an urgent order gets the urgent filing promise, a badge flag, and sorts first within the same filing deadline', async () => {
+  it('an urgent order keeps the country filing promise, gets a badge flag, and sorts first', async () => {
     const std = await draft();
     const urg = await draft();
     await svc.setOrderUrgent(t.db, urg.user, { orderId: urg.orderId, urgent: true });
@@ -258,15 +258,18 @@ describe('urgent track in the back office: filing promise and queue order', () =
     const s1 = await orderOf(std.orderId);
     const u1 = await orderOf(urg.orderId);
     expect(u1.product_code).toBe('evisa-90-urgent');
-    // Paid at the same instant: the urgent promise (URGENT_TRACK_FILING_PROMISE_HOURS) is never later.
-    expect(new Date(u1.promise_deadline_at).getTime()).toBeLessThanOrEqual(new Date(s1.promise_deadline_at).getTime());
-    expect(new Date(u1.promise_deadline_at).getTime()).toBe(promiseDeadline(NOW, filingPromiseHoursFor(fixturePerson.timing, true)).getTime());
-    // Same filing deadline for both (forced here): the urgent one comes first.
-    await oq(`UPDATE orders SET filing_deadline_at = $2 WHERE id = ANY($1)`, [[std.orderId, urg.orderId], new Date(NOW.getTime() + 3_600_000)]);
+    // Paid at the same instant: both tracks get the country's own promise (no separate urgent promise, Tal 2026-12-01).
+    expect(new Date(u1.promise_deadline_at).getTime()).toBe(new Date(s1.promise_deadline_at).getTime());
+    expect(new Date(u1.promise_deadline_at).getTime()).toBe(promiseDeadline(NOW, fixturePerson.timing.filingPromiseHours).getTime());
+    // Urgent sorts first among open orders, even when the standard order's filing deadline is earlier.
+    await oq(`UPDATE orders SET filing_deadline_at = $2 WHERE id = $1`, [std.orderId, new Date(NOW.getTime() + 3_600_000)]);
+    await oq(`UPDATE orders SET filing_deadline_at = $2 WHERE id = $1`, [urg.orderId, new Date(NOW.getTime() + 7_200_000)]);
     const queue = await svc.queryQueue(t.db, agent, { country: 'VN', pageSize: 100 });
     const ours = queue.rows.filter((r) => r.orderId === std.orderId || r.orderId === urg.orderId);
     expect(ours.map((r) => [r.orderId, r.urgentTrack])).toEqual([[urg.orderId, true], [std.orderId, false]]);
+    // The government's stated time of the filed product rides along (null where none is stated).
+    expect(ours.map((r) => r.governmentProcessing?.amount ?? null)).toEqual([24, null]);
     const ov = await svc.getOrderOverview(t.db, agent, { orderNo: urg.publicNo } as Parameters<typeof svc.getOrderOverview>[2]);
-    expect(ov).toMatchObject({ productCode: 'evisa-90-urgent', urgentTrack: true });
+    expect(ov).toMatchObject({ productCode: 'evisa-90-urgent', urgentTrack: true, governmentProcessing: { amount: 24, unit: 'workingHours' } });
   });
 });

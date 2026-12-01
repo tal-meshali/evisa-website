@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { convertToIls, quoteOrder, QuoteError, resolveTrack } from './fees';
-import { filingPromiseHoursFor, URGENT_TRACK_FILING_PROMISE_HOURS } from './pricing';
+import * as pricing from './pricing';
 import { FIXTURE_FX, fixtureFamily, fixtureGroup, fixturePerson } from './fixtures';
 
 const adult = (ref: string) => ({ ref, nationality: 'ISR', dateOfBirth: '1990-01-01' });
@@ -101,10 +101,9 @@ describe('quoteOrder', () => {
     expect(() => resolveTrack(fixtureFamily, 'nope')).toThrow(/unknown_product/);
   });
 
-  it('urgent filing promise: the shorter of the country promise and the urgent-track constant', () => {
-    expect(filingPromiseHoursFor({ filingPromiseHours: 16 }, false)).toBe(16);
-    expect(filingPromiseHoursFor({ filingPromiseHours: 16 }, true)).toBe(Math.min(16, URGENT_TRACK_FILING_PROMISE_HOURS));
-    expect(filingPromiseHoursFor({ filingPromiseHours: 1 }, true)).toBe(1);
+  it('no separate urgent filing promise: the invented placeholder is gone (Tal 2026-12-01)', () => {
+    expect('URGENT_TRACK_FILING_PROMISE_HOURS' in pricing).toBe(false);
+    expect('filingPromiseHoursFor' in pricing).toBe(false);
   });
 
   it('unknown date of birth means adult price', () => {

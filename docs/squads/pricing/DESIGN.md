@@ -109,8 +109,7 @@ earlier; (2) "some governments change the price according to children (cheaper)"
 - Government lines: age on arrival (`ageOnArrival` if given, else date of birth + arrival date; unknown = adult);
   a band line gets `child: true, ageBand: { underAge }`, amount `min(band, adult)` (never negative: amounts are
   non-negative integers by schema).
-- `URGENT_TRACK_FILING_PROMISE_HOURS = 4` (PLACEHOLDER, pricing.ts, not policy.ts) and
-  `filingPromiseHoursFor(timing, urgent)` = min(country promise, constant) on the urgent track.
+- ~~`URGENT_TRACK_FILING_PROMISE_HOURS = 4` and `filingPromiseHoursFor`~~ removed in round 3 (5.6).
 - The service sub-line explanation reads "Urgent track" (was "Urgent filing").
 
 ### 5.3 Database (`migrations/0009_government_track.sql`, services)
@@ -125,9 +124,9 @@ earlier; (2) "some governments change the price according to children (cheaper)"
   `{ urgent, urgentOffered, standardProductCode, urgentProductCode, surcharge }`. `updateTrip` keeps the stored
   urgent choice when the product changes; `createDraftOrder` with an urgent product stores urgent.
 - `freezeIn` syncs `orders.product_code` to the quote, stores product, track and bands. `markPaidFromPaymentEvent`
-  pins the order to the snapshot's product and uses the urgent filing promise for urgent orders.
+  pins the order to the snapshot's product and used the urgent filing promise for urgent orders (round 3: the country promise on both tracks, 5.6).
 - `queryQueue`: `urgentTrack` per row (from the active snapshot) and the fileBy sort puts urgent orders first
-  within the same filing deadline. `OrderOverview.urgentTrack` (from the pinned config's product).
+  within the same filing deadline (round 3: urgent first, 5.6). `OrderOverview.urgentTrack` (from the pinned config's product).
 - `PriceSnapshotView` gains `government { productCode, track }` and `lines[].ageBand`.
 - Seed: one more order at the end (MA, ready, urgent track) so the numbers of the earlier seeded orders stay.
 
@@ -139,7 +138,7 @@ earlier; (2) "some governments change the price according to children (cheaper)"
   decides (no promised date); plus our surcharge when the admin set one.
 - Fees: the government row is labelled "Government fee, urgent track" on the urgent track and, when a child band
   applied, lists its own lines ("Government fee, child under 12"); the service row keeps its sub-lines.
-- Confirmation: urgent-track copy for "filed" and "decision" (no date) and the urgent filing promise.
+- Confirmation: urgent-track copy for "filed" and "decision" (no date) and the urgent filing promise (round 3: the country promise; the decision line quotes the government's stated urgent time, 5.6).
 - `/pricing` (per country: a fee card per standard product, then "What can change the price") and
   `/visa/[slug]` (same section): `lib/adjustments.ts` + `components/PriceAdjustments.tsx`. Two plain tables with
   captions and row headers (government fee per product and track with bands; our service fee with modifiers in
@@ -155,3 +154,34 @@ earlier; (2) "some governments change the price according to children (cheaper)"
 - Pricing pages: the preview's visa select lists standard products; urgent switches the government line to the
   urgent product ("Filed as …"), or says the government has no urgent track; band lines are named. The admin
   form's urgent section is "our amount on the urgent track".
+
+### 5.6 Round 3 (2026-12-01): the government's stated time, researched child prices, no refund for slowness
+Tal: the urgent-track timing is "the time that the government states, for example in Morocco regular is 72 hours
+and urgent is 24"; Sri Lanka and Vietnam have no urgent track; "you need to find it yourself" (child fees); no
+refund if the government is slower than its urgent track.
+- **Schema (additive):** `Product.governmentProcessing?: { amount, unit: hours|workingHours|days|workingDays,
+  sourceUrl, checkedAt, note? }` and `GovernmentFee.childPricing?: { finding: bands|none|notStated, sourceUrl,
+  checkedAt, note? }` (a refinement keeps `finding` and `ageBands` in agreement). Both public (allow-list +
+  closed-list test). Adult `sourceUrl`/`checkedAt` stay on the fee; the child finding has its own source.
+- **Configs:** MA v3 (72 / 24 working hours from the official conditions of use; child `notStated`), LK v4 (adult
+  0 from the immigration.gov.lk 40-country notice; under 12 free from its Visa Fees page), VN v3 (3 working days
+  from the Ministry of Public Security procedure page; single USD 25 `none`; multiple USD 50 with under-14 band USD
+  25 from Circular 28/2026/TT-BTC). History ma.v2, lk.v3, vn.v2; published.json by `publish-hashes` (no --force).
+  Product names keep no day counts.
+- **Core:** the placeholder constant and `filingPromiseHoursFor` are gone. `orders.file_by` (promise and hard
+  deadline) uses the country's `timing.filingPromiseHours` on both tracks.
+- **DB:** `markPaidFromPaymentEvent` uses `config.timing` as is. Queue deadline sort: done last, then **urgent
+  first**, then filing deadline (Tal: "urgent orders still sort first"; before, urgent only won ties).
+  `QueueRow.governmentProcessing` and `OrderOverview.governmentProcessing` (pinned version, else latest config).
+- **Site:** `lib/governmentTime.ts` words every mention as the government's statement ("The Moroccan government
+  states about 24 working hours for urgent processing. The government decides."). Country page (below the facts,
+  both tracks in one sentence), adjustments table (a "Government states about …" sub-line on each government row
+  plus a note "Processing times are what the … government states, not our promise"), Review's urgent choice
+  (each option's hint), confirmation (urgent decision line). No statement where no official source states one
+  (Sri Lanka).
+- **Back office:** `UrgentTrackBadge({ stated })` shows "Government states about 24 working hours" next to the
+  badge (queue row, application header).
+- **Refund line:** one sentence in the refund policy template (`packages/legal`, section "If the government
+  refuses the application", which holds the refund-rule placeholders): "Urgent track: the government also decides
+  how long it takes. If it takes longer than the time it states for its urgent track, no fee is refunded for
+  that." Existing markers untouched; `policy.ts` untouched.

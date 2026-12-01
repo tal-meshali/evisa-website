@@ -11,6 +11,7 @@ import { Fees } from '@/components/Fees';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
 import { SubmitButton } from '@/components/SubmitButton';
 import { UrgentChoice } from '@/components/UrgentChoice';
+import { governmentTimeStatement } from '@/lib/governmentTime';
 import { displayValue } from '@/lib/display';
 import { gateway } from '@/lib/gateway';
 import { activeServiceRule } from '@/lib/quotes';
@@ -153,7 +154,12 @@ export default async function ReviewPage({ params, searchParams }: Props) {
       })}
 
       {track && !late && !notServed ? (
-        <UrgentChoice orderId={order.orderId} urgent={track.urgent} adjective={adjective} surcharge={surcharge} per={per} status={query.urgent === 'saved' || query.urgent === 'failed' ? query.urgent : undefined} />
+        <UrgentChoice
+          orderId={order.orderId} urgent={track.urgent} adjective={adjective} surcharge={surcharge} per={per}
+          status={query.urgent === 'saved' || query.urgent === 'failed' ? query.urgent : undefined}
+          standardStated={governmentTimeStatement(adjective, config.products.find((p) => p.code === track.standardProductCode)?.governmentProcessing, 'standard')}
+          urgentStated={track.urgentProductCode ? governmentTimeStatement(adjective, config.products.find((p) => p.code === track.urgentProductCode)?.governmentProcessing, 'urgent') : null}
+        />
       ) : null}
 
       {late ? (

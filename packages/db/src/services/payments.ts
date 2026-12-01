@@ -2,7 +2,7 @@
  * Money: payment event, refunds (manual record), order money summary.
  */
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
-import { computeFilingDeadline, filingPromiseHoursFor, isIsoDate, planFilings, type Actor, type FeeKind } from '@evisa/core';
+import { computeFilingDeadline, isIsoDate, planFilings, type Actor, type FeeKind } from '@evisa/core';
 import { isUrgentTrack } from '@evisa/countries';
 import type { Db } from '../client';
 import { isServiceError, refuse, ServiceError, type RefusalCode } from '../errors';
@@ -152,12 +152,11 @@ function markPaidOnce(db: Db, actor: Actor, input: PaymentSucceededInput): Promi
       for (const ref of f.travelerRefs) await ctx.tx.update(applications).set({ filingId: row!.id }).where(eq(applications.id, ref));
     }
 
-    // The product filed is the one the price was frozen for (the urgent-track product when urgent). An order on
-    // the government's urgent track gets the urgent filing promise (URGENT_TRACK_FILING_PROMISE_HOURS, placeholder).
+    // The product filed is the one the price was frozen for (the urgent-track product when urgent). Our filing
+    // promise is the country's own on both tracks (Tal 2026-12-01); urgent orders sort first in the queue.
     const productCode = snap.productCode ?? order.productCode;
     const urgentTrack = isUrgentTrack(config.products.find((p) => p.code === productCode));
-    const timing = { ...config.timing, filingPromiseHours: filingPromiseHoursFor(config.timing, urgentTrack) };
-    const deadline = computeFilingDeadline({ paidAt: ctx.now, timing, arrivalDate: order.arrivalDate! });
+    const deadline = computeFilingDeadline({ paidAt: ctx.now, timing: config.timing, arrivalDate: order.arrivalDate! });
     const [updated] = await ctx.tx.update(orders).set({
       productCode,
       paidAt: ctx.now, configVersion: config.version, promiseDeadlineAt: deadline.promiseDeadlineAt, hardDeadlineAt: deadline.hardDeadlineAt, filingDeadlineAt: deadline.filingDeadlineAt,

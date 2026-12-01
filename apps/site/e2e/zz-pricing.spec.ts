@@ -1,8 +1,9 @@
 /**
  * Pricing (pricing squad). Admin-saved rules for Sri Lanka (under 12 on arrival −50%) and Morocco (urgent
  * track +₪50). Tal's decisions: urgent = the government's urgent track (Morocco's Express: its own product and
- * government fee); government child prices are age bands (Sri Lanka's under-12 band, from the local mock);
- * the public pricing page lists the adjustments. Named zz- so it runs after the other specs (it changes
+ * government fee); government child prices are age bands (Sri Lanka's under-12 band, official Visa Fees page);
+ * the public pricing page lists the adjustments. Round 3: the government's stated processing time (Morocco 72 /
+ * 24 working hours) appears as the government's statement, never as our promise. Named zz- so it runs after the other specs (it changes
  * prices for the rest of the run).
  */
 import pg from 'pg';
@@ -105,7 +106,9 @@ test('urgent Morocco: the government urgent track (Express) and its fee, our urg
   const standardGov = (await govAmount.textContent())!;
   await expect(page.getByTestId('urgent-form')).toBeVisible();
   await expect(page.getByTestId('urgent-hint')).toContainText("We file on the government's urgent track");
-  await expect(page.getByTestId('urgent-hint')).toContainText('the government decides');
+  await expect(page.getByTestId('urgent-stated')).toHaveText('The Moroccan government states about 24 working hours for urgent processing. The government decides.');
+  await expect(page.getByTestId('standard-stated')).toContainText('about 72 working hours for standard processing');
+  await expect(page.getByTestId('urgent-hint')).toContainText("We can't promise a date.");
   await expect(page.getByTestId('urgent-hint')).toContainText('50.00');
   await page.getByTestId('urgent-form').getByLabel('Urgent track').check();
   await page.getByTestId('urgent-form').getByRole('button', { name: 'Update price' }).click();
@@ -127,6 +130,7 @@ test('urgent Morocco: the government urgent track (Express) and its fee, our urg
   const [order] = await sql<{ product_code: string }>(`SELECT product_code FROM orders WHERE id = $1`, [orderId]);
   expect(order!.product_code).toBe('evisa-express');
   await expect(page.getByText("We file it on the government's urgent track")).toBeVisible();
+  await expect(page.getByText('The Moroccan government states about 24 working hours for urgent processing. The government decides. No date is promised.')).toBeVisible();
 });
 
 test('the pricing and country pages list the adjustments in plain words', async ({ page }) => {
@@ -137,7 +141,13 @@ test('the pricing and country pages list the adjustments in plain words', async 
   await expect(ma.locator('[data-fee-table="government_fee"] [data-adjust="evisa-express:adult"]')).toContainText(/Government fee, urgent track.*1,100\.00/);
   await expect(ma.locator('[data-fee-table="service_fee"] [data-adjust="urgent"]')).toContainText(/Urgent track.*\+.*50\.00/);
   await expect(ma).toContainText('the government decides');
+  await expect(ma.locator('[data-adjust="evisa-standard:adult"] [data-testid="gov-stated"]')).toHaveText('Government states about 72 working hours');
+  await expect(ma.locator('[data-adjust="evisa-express:adult"] [data-testid="gov-stated"]')).toHaveText('Government states about 24 working hours');
+  await expect(ma).toContainText('Processing times are what the Moroccan government states, not our promise.');
+  // Vietnam: the multiple-entry e-visa's under-14 band (Circular 28/2026/TT-BTC); Sri Lanka states no time.
+  await expect(page.getByTestId('adjustments-VN').locator('[data-adjust="evisa-multiple:under14"]')).toContainText(/child under 14.*25\.00/);
   const lk = page.getByTestId('adjustments-LK');
+  await expect(lk.locator('[data-testid="gov-stated"]')).toHaveCount(0);
   await expect(lk.locator('[data-adjust="tourist-eta-30:under12"]')).toContainText(/child under 12.*Free/);
   await expect(lk.locator('[data-adjust="minor:12"]')).toContainText(/Children under 12.*50% less/);
   await expect(lk.locator('[data-adjust="urgent"]')).toHaveCount(0);
@@ -150,5 +160,11 @@ test('the pricing and country pages list the adjustments in plain words', async 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/visa/morocco');
   await expect(page.getByTestId('adjustments-MA').locator('[data-adjust="urgent"]')).toContainText('Urgent track');
+  await expect(page.getByTestId('gov-time')).toHaveText(
+    'The Moroccan government states about 72 working hours for standard processing and about 24 working hours for urgent processing. The government decides.',
+  );
+  // The refund policy carries Tal's rule for a government slower than its urgent track.
+  await page.goto('/legal/refunds');
+  await expect(page.getByText('If it takes longer than the time it states for its urgent track, no fee is refunded for that.')).toBeVisible();
   await expectAccessible(page, 'country page with adjustments');
 });

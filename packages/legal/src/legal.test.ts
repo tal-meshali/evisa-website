@@ -247,6 +247,8 @@ describe('refund and cancellation policy', () => {
     expect(md).not.toContain('10%');
     expect(md).toContain('Test wording for cancelling before filing.');
     expect(md).toContain('per traveler and per fee');
+    // Tal 2026-12-01: no refund when the government is slower than its urgent track.
+    expect(md).toContain('If it takes longer than the time it states for its urgent track, no fee is refunded for that.');
   });
 
   it('leaves the lawyer and owner questions visibly open with the policy defaults', () => {

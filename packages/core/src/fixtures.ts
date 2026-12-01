@@ -79,13 +79,15 @@ export const fixtureGroup: OfferedCountry = OfferedCountry.parse({
 
 /**
  * Person unit: one filing per traveler, USD fee per traveler with a child price (the old single `child` field),
- * passport rule counted from exit. Its urgent track (`evisa-90-urgent`) has two government age bands.
+ * passport rule counted from exit. Its urgent track (`evisa-90-urgent`) has two government age bands and a
+ * stated government processing time (24 working hours, fake).
  */
 export const fixturePerson: OfferedCountry = OfferedCountry.parse({
   ...base('VN', 'Fixture Person'),
   products: [
     { code: 'evisa-90', name: t('eVisa 90 days'), entries: 'single', validityDays: 90, stayDays: 90, nationalities: ['ISR'], urgentProduct: 'evisa-90-urgent' },
-    { code: 'evisa-90-urgent', name: t('eVisa 90 days, urgent'), entries: 'single', validityDays: 90, stayDays: 90, nationalities: ['ISR'], track: 'urgent' },
+    { code: 'evisa-90-urgent', name: t('eVisa 90 days, urgent'), entries: 'single', validityDays: 90, stayDays: 90, nationalities: ['ISR'], track: 'urgent',
+      governmentProcessing: { amount: 24, unit: 'workingHours', sourceUrl: 'https://portal.example.test/vn/conditions', checkedAt: '2026-12-01' } },
   ],
   fees: {
     service: { amount: 12900, currency: 'ILS', per: 'traveler', placeholder: true },

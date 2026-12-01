@@ -122,6 +122,23 @@ export const Field = z.object({
 });
 export type Field = z.infer<typeof Field>;
 
+/**
+ * The processing time the destination government itself states for a product (its own words, e.g. Morocco:
+ * "24 hours (working days in Morocco) for the express visa"). Shown to travelers only as the government's
+ * statement, never as our promise: the government decides. Our own filing promise is `timing.filingPromiseHours`.
+ */
+export const GovernmentProcessing = z.object({
+  amount: z.number().int().positive(),
+  /** working* = counted on the destination's working days, as the government words it. */
+  unit: z.enum(['hours', 'workingHours', 'days', 'workingDays']),
+  /** The official page (or document) that states it. */
+  sourceUrl: z.string().url(),
+  checkedAt: IsoDate,
+  /** Where the statement sits and any caveat (e.g. the source is an embassy page, not the portal). */
+  note: z.string().optional(),
+});
+export type GovernmentProcessing = z.infer<typeof GovernmentProcessing>;
+
 export const Product = z.object({
   code: z.string().regex(/^[a-z0-9-]+$/),
   name: LocalizedText,
@@ -142,6 +159,11 @@ export const Product = z.object({
    * government has no urgent track for it, so no urgent choice is offered. Optional, additive.
    */
   urgentProduct: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  /**
+   * The government's stated processing time for this product, with its source. Absent = no official source
+   * states one (we never fill it from a guide or a guess). Optional, additive.
+   */
+  governmentProcessing: GovernmentProcessing.optional(),
 });
 export type Product = z.infer<typeof Product>;
 
@@ -170,8 +192,23 @@ export const GovernmentFee = z.object({
    * every traveler pays `amount`. Fill only from an official source. Optional, additive.
    */
   ageBands: z.array(GovernmentAgeBand).min(1).max(6).optional(),
+  /** Where the adult `amount` was read, and when. */
   sourceUrl: z.string().url().optional(),
   checkedAt: IsoDate.optional(),
+  /**
+   * What an official source says about child prices for this fee, recorded separately from the adult amount's
+   * source. `bands` = `ageBands` come from this source; `none` = the source shows no child discount;
+   * `notStated` = no official source we could read states a child price (so no band; needs confirming).
+   * Optional, additive.
+   */
+  childPricing: z
+    .object({
+      finding: z.enum(['bands', 'none', 'notStated']),
+      sourceUrl: z.string().url(),
+      checkedAt: IsoDate,
+      note: z.string().optional(),
+    })
+    .optional(),
 });
 export type GovernmentFee = z.infer<typeof GovernmentFee>;
 
@@ -352,6 +389,12 @@ export const OfferedCountry = Base.extend({
       ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'ageBands'], message: 'Age bands need a per-traveler fee' });
     if (new Set(bands.map((b) => b.underAge)).size !== bands.length)
       ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'ageBands'], message: 'Duplicate underAge in ageBands' });
+    if (g.childPricing && (g.childPricing.finding === 'bands') !== bands.length > 0)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fees', 'government', i, 'childPricing', 'finding'],
+        message: `childPricing.finding "${g.childPricing.finding}" does not match the fee's age bands`,
+      });
     for (const b of bands)
       if (b.amount > g.amount)
         ctx.addIssue({ code: 'custom', path: ['fees', 'government', i, 'ageBands'], message: `Child band under ${b.underAge} costs more than the adult fee` });

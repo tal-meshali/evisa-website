@@ -8,9 +8,10 @@ import { SubmitButton } from './SubmitButton';
  * only where the government has an urgent track for the visa (`Product.urgentProduct` in the country config).
  * Urgent switches the government fee to the urgent product's and adds our urgent surcharge when an admin set
  * one. A plain form (no script needed); the server saves the choice and Review quotes again, so the fee block
- * always shows the server's own numbers. No date is promised: the government decides.
+ * always shows the server's own numbers. No date is promised: the government decides. Where the government
+ * states a processing time for a track, it is shown as the government's statement (`lib/governmentTime.ts`).
  */
-export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, status }: {
+export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, status, standardStated = null, urgentStated = null }: {
   orderId: string;
   urgent: boolean;
   adjective: string;
@@ -18,6 +19,10 @@ export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, statu
   surcharge: Extract<PriceModifier, { kind: 'urgent' }> | null;
   per: 'traveler' | 'order';
   status?: 'saved' | 'failed';
+  /** "The Moroccan government states about 72 working hours for standard processing. The government decides." */
+  standardStated?: string | null;
+  /** "The Moroccan government states about 24 working hours for urgent processing. The government decides." */
+  urgentStated?: string | null;
 }) {
   const adjust = surcharge?.adjust;
   const extra = !adjust
@@ -46,6 +51,7 @@ export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, statu
                 </label>
                 <Text size="sm" muted id="speed-standard-hint" className="site-option-hint">
                   {t('urgent.standard.hint')}
+                  {standardStated ? <> <span data-testid="standard-stated">{standardStated}</span></> : null}
                 </Text>
               </div>
               <div>
@@ -54,7 +60,13 @@ export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, statu
                   <span>{t('urgent.urgent')}</span>
                 </label>
                 <Text size="sm" muted id="speed-urgent-hint" className="site-option-hint" data-testid="urgent-hint">
-                  {t('urgent.urgent.hint')}
+                  {urgentStated ? (
+                    <>
+                      {t('urgent.urgent.hint.stated')} <span data-testid="urgent-stated">{urgentStated}</span>
+                    </>
+                  ) : (
+                    t('urgent.urgent.hint')
+                  )}
                   {extra ? <> {extra}</> : null}
                 </Text>
               </div>

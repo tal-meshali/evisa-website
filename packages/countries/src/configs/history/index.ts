@@ -16,11 +16,16 @@
  * `specialCategory` (Tal's decision: collect them with explicit, recorded consent).
  * LK v2 and MA v1: superseded on 2026-12-01 (pricing: government urgent track on MA, government child band
  * on LK).
+ * LK v3, MA v2 and VN v2: superseded on 2026-12-01 (pricing round 3: the government's stated processing time on
+ * each product, child prices researched on official pages, `childPricing` recorded per government fee).
  */
 import type { CountryConfigInput } from '../../types';
 import { lkV1 } from './lk.v1';
 import { lkV2 } from './lk.v2';
 import { maV1 } from './ma.v1';
+import { lkV3 } from './lk.v3';
+import { maV2 } from './ma.v2';
 import { vnV1 } from './vn.v1';
+import { vnV2 } from './vn.v2';
 
-export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, maV1, vnV1];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2];

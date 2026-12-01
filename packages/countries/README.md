@@ -6,7 +6,9 @@ traveler, what it costs, when to apply, what the agent types on the government f
 comes from here.
 
 No I/O, no network. Nothing in this package contacts a website, government or otherwise. Every value was
-taken from local project files; see `docs/squads/backend/COUNTRIES-ASSUMPTIONS.md` for where each one came from.
+taken from local project files (see `docs/squads/backend/COUNTRIES-ASSUMPTIONS.md`), except the government fees,
+child prices and stated processing times of LK v4, MA v3 and VN v3, which were read by hand on public official pages
+on 2026-12-01 (each value carries its `sourceUrl` and `checkedAt`; see `docs/squads/pricing/ASSUMPTIONS.md`).
 
 ## Run
 
@@ -91,9 +93,9 @@ What the site must do with two public flags:
 |---|---|
 | `code`, `version` | ISO alpha-2 destination. `version` is stored on every paid order |
 | `content` | Name, URL slug, page summary, questions, request-info templates for agents. No retention promises here: page text points to the privacy page |
-| `products` | What can be bought: entries, validity, longest stay, nationalities served (launch: `ISR`). Where the government sells two speeds or entry types (Morocco standard and express, Vietnam single and multiple), each is its own product with its own government fee. A government urgent/express track is `track: 'urgent'` on its product and `urgentProduct` on the standard one (Morocco's Express); travelers pick only standard products (`selectableProducts`) and choose urgent on Review |
+| `products` | What can be bought: entries, validity, longest stay, nationalities served (launch: `ISR`). Where the government sells two speeds or entry types (Morocco standard and express, Vietnam single and multiple), each is its own product with its own government fee. A government urgent/express track is `track: 'urgent'` on its product and `urgentProduct` on the standard one (Morocco's Express); travelers pick only standard products (`selectableProducts`) and choose urgent on Review. `governmentProcessing` (optional): the processing time the government itself states for the product (`amount`, `unit` hours/workingHours/days/workingDays, `sourceUrl`, `checkedAt`, `note`); shown only as the government's statement, never as our promise. Absent = no official source states one |
 | `fees.service` | Our fee, in ILS minor units. `placeholder: true` until Tal sets prices (plan decision 4) |
-| `fees.government` | The government's fee in its own currency, per product and nationality. Can be zero. Never merged with the service fee. `sourceUrl` and `checkedAt` are set only when the project notes record where and when the fee was read. `ageBands` (optional): government child prices by age on arrival, youngest fitting band wins (`governmentAgeBands`, `governmentAgeBandFor`); the old single `child` is still read |
+| `fees.government` | The government's fee in its own currency, per product and nationality. Can be zero. Never merged with the service fee. `sourceUrl` and `checkedAt` are set only when the project notes record where and when the fee was read. `ageBands` (optional): government child prices by age on arrival, youngest fitting band wins (`governmentAgeBands`, `governmentAgeBandFor`); the old single `child` is still read. `childPricing` (optional): what an official source says about child prices, with its own `sourceUrl`/`checkedAt`: `bands` (the `ageBands` come from it), `none` (no child discount), `notStated` (no official source states one; needs confirming). The schema refuses a `finding` that disagrees with the bands |
 | `timing` | Apply window, passport validity rule, typical decision time, our filing promise. `illustrative` names the values that are not confirmed |
 | `fields` | What we ask. `scope: 'shared'` fields come first and are the same in every country; `scope: 'country'` fields are "only for this country". `level` says once per traveler or once per order. `sensitive: true` keeps an answer out of logs, emails and activity diffs: passport-grade data, health, immigration status, religion, and details of people who are not customers |
 | `fields[].official` | Where the value goes on the government form. Absent = we collect it but the portal does not ask. Never sent to a browser |

@@ -8,6 +8,9 @@
  *  - morocco-evisa-family/fill.js: the seven travel conditions as recorded there.
  *  - morocco-evisa-mock: the local mock (sex, issuing authority and address in Morocco come from it).
  *  - Memory note reference-morocco-evisa-portal: fees seen on the portal on 2026-11-27.
+ *  - acces-maroc.ma "Conditions utilisation eVisa - An.pdf" (official conditions of use, read 2026-12-01 by
+ *    public browsing): the government's stated processing time, 72 hours standard / 24 hours express
+ *    "(working days in Morocco)"; no age-based fee or fee exemption is stated.
  *
  * NOT verified: visible labels, field order, where sex and the address in Morocco sit on the live form,
  * how family members are added, the attachments page, review and payment.
@@ -55,8 +58,12 @@ const travelConditions: DeclarationInput[] = [
 
 export const ma: OfferedCountryInput = {
   code: 'MA',
-  /** v2 (2026-12-01): express is the urgent track of the standard eVisa (Tal: urgent = the government's urgent track). */
-  version: 2,
+  /**
+   * v2 (2026-12-01): express is the urgent track of the standard eVisa (Tal: urgent = the government's urgent track).
+   * v3 (2026-12-01): the government's stated processing time on each product; child pricing recorded as not
+   * stated by any official source. v2 is in history/ma.v2.ts.
+   */
+  version: 3,
   availability: 'offered',
   content: {
     name: en('Morocco'),
@@ -80,6 +87,14 @@ export const ma: OfferedCountryInput = {
       track: 'standard',
       /** The portal's "Processing" choice: Standard (72 working hours) or Express (24 working hours). */
       urgentProduct: 'evisa-express',
+      /** The government's own statement, not our promise (Tal 2026-12-01: "in Morocco regular is 72 hours and urgent is 24"). */
+      governmentProcessing: {
+        amount: 72,
+        unit: 'workingHours',
+        sourceUrl: 'https://www.acces-maroc.ma/assets/docs/Conditions%20utilisation%20eVisa%20-%20An.pdf',
+        checkedAt: '2026-12-01',
+        note: 'Conditions of use: "72 hours (working days in Morocco) for the standard visa".',
+      },
     },
     {
       code: 'evisa-express',
@@ -91,6 +106,14 @@ export const ma: OfferedCountryInput = {
       nationalities: ['ISR'],
       /** Filed with Processing = Express. Reached only by choosing "urgent" on evisa-standard. */
       track: 'urgent',
+      /** The government's own statement, not our promise (Tal 2026-12-01: "in Morocco regular is 72 hours and urgent is 24"). */
+      governmentProcessing: {
+        amount: 24,
+        unit: 'workingHours',
+        sourceUrl: 'https://www.acces-maroc.ma/assets/docs/Conditions%20utilisation%20eVisa%20-%20An.pdf',
+        checkedAt: '2026-12-01',
+        note: 'Conditions of use: "24 hours (working days in Morocco) for the express visa".',
+      },
     },
   ],
   fees: {
@@ -102,8 +125,15 @@ export const ma: OfferedCountryInput = {
         amount: 77000,
         currency: 'MAD',
         per: 'traveler',
+        /** Seen on the portal's price choice on 2026-11-27 (Tal's own application); not readable from our environment on 2026-12-01. */
         sourceUrl: 'https://www.acces-maroc.ma',
         checkedAt: '2026-11-27',
+        childPricing: {
+          finding: 'notStated',
+          sourceUrl: 'https://www.acces-maroc.ma/assets/docs/Conditions%20utilisation%20eVisa%20-%20An.pdf',
+          checkedAt: '2026-12-01',
+          note: 'The official conditions of use state no age-based fee or exemption (minors under 18 only need a parent or legal representative to enter). The portal home page is script-only and its price table could not be read from our environment. No official child price found, so no band. Confirm on the portal payment page at the first real filing with a child.',
+        },
       },
       {
         product: 'evisa-express',
@@ -111,8 +141,15 @@ export const ma: OfferedCountryInput = {
         amount: 110000,
         currency: 'MAD',
         per: 'traveler',
+        /** Seen on the portal's price choice on 2026-11-27 (Tal's own application); not readable from our environment on 2026-12-01. */
         sourceUrl: 'https://www.acces-maroc.ma',
         checkedAt: '2026-11-27',
+        childPricing: {
+          finding: 'notStated',
+          sourceUrl: 'https://www.acces-maroc.ma/assets/docs/Conditions%20utilisation%20eVisa%20-%20An.pdf',
+          checkedAt: '2026-12-01',
+          note: 'The official conditions of use state no age-based fee or exemption (minors under 18 only need a parent or legal representative to enter). The portal home page is script-only and its price table could not be read from our environment. No official child price found, so no band. Confirm on the portal payment page at the first real filing with a child.',
+        },
       },
     ],
   },
@@ -126,7 +163,7 @@ export const ma: OfferedCountryInput = {
      */
     passportValidDays: 0,
     passportValidFrom: 'exit',
-    /** Standard processing. Express is about 1 business day; the schema has one number per country. */
+    /** Standard processing (72 working hours). Each product's `governmentProcessing` holds the government's stated time. */
     typicalDecisionDays: 3,
     filingPromiseHours: 16,
     illustrative: ['earliestDaysBeforeArrival', 'latestDaysBeforeArrival', 'passportValidDays', 'typicalDecisionDays', 'filingPromiseHours'],

@@ -51,3 +51,46 @@ standard product; "urgent" switches to `urgentProduct`. Details in DESIGN.md sec
 - [x] full runs: site test:e2e 24/24, back office test:e2e 19/19
 
 ## Status round 2: DONE. Next: Tal's answers (ASSUMPTIONS Q1a-c, Q7, Q2).
+
+---
+## Round 3 (2026-12-01): government stated processing time, researched child fees, no-refund line
+Brief (Tal): drop URGENT_TRACK_FILING_PROMISE_HOURS; products carry the government's stated processing time
+(MA standard 72 / express 24, with sourceUrl+checkedAt); show it as the government's statement, never our promise;
+file_by keeps the country promise on both tracks (urgent still sorts first); back office shows it by the badge.
+LK/VN: no urgent track (Tal-confirmed). Research real child fees (public pages only). No refund if the government
+is slower than its urgent track (ASSUMPTIONS + one line where a refund placeholder exists).
+
+Research results (2026-12-01, WebFetch/WebSearch; curl to portals is 403 from this container):
+- MA: acces-maroc.ma home page is JS-only (no text). Official "Conditions utilisation eVisa - An.pdf" on
+  acces-maroc.ma/assets/docs: express 24 h / standard 72 h "(working days in Morocco)"; minors under 18 enter only
+  with a parent; no age-based fee or exemption stated. Fees 770/1100 MAD: seen on the portal 2026-11-27 (memory
+  note), not readable from here; Fragomen (not official) agrees. Child: not stated anywhere official -> no band.
+- LK: immigration.gov.lk/pages_e.php?id=45 "Visa Fees": "Children of any nationality under the age of 12 years":
+  Free. ISR adult free since 25.05.2026 (immigration.gov.lk PDF "Free Tourist Visas ... 40 Selected Countries",
+  Israel no. 16; eta.gov.lk Alert 01). Processing time: not stated on any official page reached.
+- VN: Circular 28/2026/TT-BTC (effective 2026-04-01; en.baochinhphu.vn + luatvietnam): single 25 USD; multiple
+  <=90 days 50 USD; item 2g "under-14 persons (regardless of validity)" 25 USD. MPS e-services (matt=26277):
+  e-visa "within 03 working days", 25/50. evisa.gov.vn: JS-only, no text.
+
+Steps:
+- [x] countries: schema Product.governmentProcessing + GovernmentFee.childPricing; projection; MA v3, LK v4, VN v3;
+      history (ma.v2, lk.v3, vn.v2); published.json (publish-hashes, no --force, hashes recorded: do NOT edit
+      these configs again without a new version); sources.fixture feesSourceHost; tests 95 pass
+- [x] core: removed URGENT_TRACK_FILING_PROMISE_HOURS / filingPromiseHoursFor; fixture urgent product got a fake
+      governmentProcessing (24 working hours); 159 pass
+- [x] db: payments.ts uses country promise on both tracks; queue sort = done, urgent DESC, deadline; QueueRow and
+      OrderOverview .governmentProcessing (pinned version, else latest config); pricing + realConfigs tests
+- [x] site: lib/governmentTime.ts (+test), country page (gov-time), adjustments table (gov-stated per row + note),
+      UrgentChoice (standard-stated/urgent-stated), confirmation (no urgent promise; stated urgent time);
+      zz-pricing e2e 3/3 pass alone
+- [x] legal: one line in REFUNDS template ("If the government refuses" section, which holds the refund-rule
+      placeholders) + legal test (88 pass). packages/legal is Payments' package: reported as a cross-squad edit
+- [x] back office: UrgentTrackBadge({stated}) on queue + header; QueueGroupView.governmentProcessing; 02c e2e
+      updated (01+02b+02c 8/8 pass)
+- [x] docs: DESIGN 5.6, ASSUMPTIONS round 3 (22-30, Q7a, Q7b, Q1d), READMEs (countries, core, db)
+- [x] full checks: pnpm -r typecheck ok; pnpm -r test ok (legal 88, emails 56, payments 56, countries 95, ui 234,
+      core 159, filler 269, db 142, back office 38, site 54; one earlier run reported a back office failure that
+      did not reproduce in two reruns); check-boundaries ok; site test:e2e 24/24; back office test:e2e 19/19
+
+## Status round 3: DONE. Next: Tal's answers (ASSUMPTIONS Q7a Morocco child fee, Q7b Vietnam portal under-14 charge,
+Q1d queue order).

@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { filingPromiseHoursFor, POLICY } from '@evisa/core';
+import { POLICY } from '@evisa/core';
+import { getCountry } from '@evisa/countries';
 import { Card, Data, Heading, Icon, LinkButton, Main, Narrow, Notice, Text, Timeline } from '@evisa/ui';
 import { NoAccess } from '@/components/ApplyShell';
 import { Fees } from '@/components/Fees';
+import { governmentTimeStatement } from '@/lib/governmentTime';
 import { loadOwnedOrder, paidFees } from '@/lib/order';
 import { requireSession } from '@/lib/session';
 import { formatInstant, plural, t, workDays } from '@/messages';
@@ -19,9 +21,17 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
   const { order, config } = loaded;
   if (!order.paidAt) redirect(`/apply/${order.orderId}/review`);
   const fees = paidFees(order, config);
-  // On the government's urgent track our filing promise is the urgent one (pricing constant, placeholder).
+  // Our filing promise is the country's own on both tracks (Tal 2026-12-01). On the urgent track the decision
+  // line quotes the government's stated urgent time as its statement, never as our promise.
   const urgentTrack = order.price?.government.track === 'urgent';
-  const timing = { ...config.timing, filingPromiseHours: filingPromiseHoursFor(config.timing, urgentTrack) };
+  const timing = config.timing;
+  const filedCode = order.price?.government.productCode ?? order.productCode;
+  // From the version the order is pinned to, else the latest config (a government statement, not an order term).
+  const latest = getCountry(config.code);
+  const stated =
+    config.products.find((p) => p.code === filedCode)?.governmentProcessing ??
+    (latest?.availability === 'offered' ? latest.products.find((p) => p.code === filedCode)?.governmentProcessing : undefined);
+  const urgentStated = urgentTrack ? governmentTimeStatement(config.content.adjective.en, stated, 'urgent') : null;
   // Values the config marks illustrative are not stated as facts.
   const unconfirmed = new Set<string>(timing.illustrative ?? []);
   const [before, after] = t('confirm.body', { orderNo: '\u0001', email: order.email }).split('\u0001');
@@ -52,7 +62,9 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
                 key: 'decision',
                 state: 'upcoming',
                 title: t('confirm.timeline.decision.title'),
-                meta: urgentTrack
+                meta: urgentStated
+                  ? t('confirm.timeline.decision.meta.urgent.stated', { stated: urgentStated })
+                  : urgentTrack
                   ? t('confirm.timeline.decision.meta.urgent', { adjective: config.content.adjective.en })
                   : unconfirmed.has('typicalDecisionDays')
                   ? t('confirm.timeline.decision.meta.unconfirmed', { adjective: config.content.adjective.en })

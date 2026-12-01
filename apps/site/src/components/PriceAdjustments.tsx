@@ -15,7 +15,10 @@ function FeeTable({ id, caption, rows, kind }: { id: string; caption: string; ro
       <tbody>
         {rows.map((r) => (
           <tr key={r.key} data-adjust={r.key}>
-            <th scope="row">{r.label}</th>
+            <th scope="row">
+              {r.label}
+              {r.stated ? <span className="dv-fees__sub" data-testid="gov-stated">{r.stated}</span> : null}
+            </th>
             <td>
               <span className="dv-fees__amount">{r.value}</span>
               {r.ils ? <span className="dv-fees__sub">{t('adjust.about', { amount: r.ils })}</span> : null}
@@ -48,6 +51,11 @@ export function PriceAdjustments({ code, adjective, view, headingLevel = 3, plac
       {view.urgentTrack ? (
         <Text size="sm" muted>
           {t('adjust.urgent.note')}
+        </Text>
+      ) : null}
+      {view.stated ? (
+        <Text size="sm" muted>
+          {t('adjust.stated.note', { adjective })}
         </Text>
       ) : null}
       {view.government.some((r) => r.key.includes(':under')) ? (

@@ -69,7 +69,7 @@ export function QueueTable({ groups, empty, sortHref, sort, renderAssign }: Queu
                   <Td rowSpan={g.rows.length} className="bo-queue__shared">
                     {g.country}
                     {g.unit ? <span className="bo-due-sub">{g.unit}</span> : null}
-                    {g.urgentTrack ? <span className="bo-due-sub"><UrgentTrackBadge /></span> : null}
+                    {g.urgentTrack ? <span className="bo-due-sub"><UrgentTrackBadge stated={g.governmentProcessing} /></span> : null}
                   </Td>
                   <Td rowSpan={g.rows.length} className="bo-queue__shared">{g.arrival}</Td>
                   <Td rowSpan={g.rows.length} className="bo-queue__shared"><DeadlineCell view={g.deadline} /></Td>

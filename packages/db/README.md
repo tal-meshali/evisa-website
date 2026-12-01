@@ -704,8 +704,11 @@ All names, passports (`ZZ…`) and emails are fake. Running it again adds nothin
 - Government urgent track and child bands (migration 0009, round 2): `orders.product_code` is the product filed
   (the urgent-track product when urgent); `setOrderUrgent` switches it; `price_snapshots.product_code` and
   `urgent` (= urgent track) are frozen; `order_lines.age_band_under` names a government child band.
-  `markPaidFromPaymentEvent` uses `filingPromiseHoursFor` (urgent promise); `queryQueue` rows have `urgentTrack`
-  and urgent orders sort first within the same filing deadline; `OrderOverview.urgentTrack`.
+  `markPaidFromPaymentEvent` uses the country's `timing.filingPromiseHours` on both tracks (round 3, Tal);
+  `queryQueue` rows have `urgentTrack` and open urgent orders sort first (deadline sort: done last, then urgent,
+  then filing deadline); `OrderOverview.urgentTrack`. `QueueRow.governmentProcessing` and
+  `OrderOverview.governmentProcessing`: the government's stated processing time of the filed product (from the
+  pinned config version, else the latest config; null when none is stated), shown next to the urgent badge.
 - Tests: `src/pricing.test.ts`.
 
 ## Details confirmation (migration 0008, `src/services/details.ts`, auth follow-ups)

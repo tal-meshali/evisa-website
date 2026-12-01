@@ -7,7 +7,7 @@ import {
   type Actor, type Answers, type ApplicationStatus, type DecisionOutcome, APPLICATION_STATUSES,
 } from '@evisa/core';
 import { blindIndex, normalizePassportNumber } from '@evisa/core/server';
-import { isUrgentTrack } from '@evisa/countries';
+import { isUrgentTrack, type GovernmentProcessing } from '@evisa/countries';
 import type { Db } from '../client';
 import { refuse } from '../errors';
 import {
@@ -59,8 +59,10 @@ export interface QueueRow {
   applicationId: string; orderId: string; orderNo: string; position: number; isLead: boolean;
   surname: string | null; givenNames: string | null; status: ApplicationStatus; statusChangedAt: Date;
   failedChecks: number; countryCode: string; productCode: string; arrivalDate: string | null; travelers: number;
-  /** Filed on the government's urgent track (the paid price's product). Sorted first within the same filing deadline. */
+  /** Filed on the government's urgent track (the paid price's product). Open urgent rows sort first (deadline sort). */
   urgentTrack: boolean;
+  /** The government's stated processing time for the filed product (its statement, not our promise); null = none stated. */
+  governmentProcessing: GovernmentProcessing | null;
   /** Filing deadline: the earlier of our promise and the country's last safe date (only the latter while paused). */
   fileByAt: Date | null; lastSafeFilingAt: Date | null; lastSafeFilingDate: string | null; promisePaused: boolean; paidAt: Date;
   assignedTo: string | null; assignedToName: string | null; filingId: string | null; governmentReference: string | null;
@@ -147,11 +149,11 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
     const urgentTrack = sql`coalesce((SELECT ps.urgent AND ps.product_code IS NOT NULL FROM price_snapshots ps WHERE ps.order_id = o.id AND ps.superseded_at IS NULL LIMIT 1), false)`;
     const order = input.sort === 'arrival'
       ? sql`o.arrival_date ${dir} NULLS LAST, o.public_no, a.position`
-      : sql`${done} ASC, o.filing_deadline_at ${dir} NULLS LAST, ${urgentTrack} DESC, o.public_no, a.position`;
+      : sql`${done} ASC, ${urgentTrack} DESC, o.filing_deadline_at ${dir} NULLS LAST, o.public_no, a.position`;
 
     const rows = await ctx.tx.execute(sql`
       SELECT a.id AS application_id, o.id AS order_id, o.public_no, a.position, a.surname, a.given_names, a.status, a.status_changed_at,
-             o.country_code, o.product_code, o.arrival_date::text AS arrival_date, o.filing_deadline_at, o.hard_deadline_at, o.promise_paused_at, o.paid_at,
+             o.country_code, o.product_code, o.config_version, o.arrival_date::text AS arrival_date, o.filing_deadline_at, o.hard_deadline_at, o.promise_paused_at, o.paid_at,
              o.assigned_to, s.display_name AS assigned_to_name, a.filing_id, coalesce(a.gov_reference, f.gov_reference) AS gov_reference,
              f.submitted_at, d.decision_date::text AS decision_date,
              (SELECT count(*) FROM applications x WHERE x.order_id = o.id)::int AS travelers,
@@ -183,6 +185,7 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
         applicationId: r.application_id, orderId: r.order_id, orderNo: r.public_no, position: r.position, isLead: r.position === 0,
         surname: r.surname, givenNames: r.given_names, status: r.status, statusChangedAt: d(r.status_changed_at)!, failedChecks: r.failed_checks,
         countryCode: r.country_code, productCode: r.product_code, arrivalDate: r.arrival_date, travelers: r.travelers, urgentTrack: r.urgent_track === true,
+        governmentProcessing: governmentProcessingOf(ctx, r.country_code, r.config_version, r.product_code),
         fileByAt: d(r.filing_deadline_at), lastSafeFilingAt: d(r.hard_deadline_at), lastSafeFilingDate: r.hard_deadline_at ? zonedDate(d(r.hard_deadline_at)!, tz) : null,
         promisePaused: r.promise_paused_at != null, paidAt: d(r.paid_at)!, assignedTo: r.assigned_to, assignedToName: r.assigned_to_name,
         filingId: r.filing_id, governmentReference: r.gov_reference, filedAt: d(r.submitted_at), decidedOn: r.decision_date, matchedBy: r.matched_by,
@@ -250,11 +253,25 @@ export interface OrderOverview {
   orderId: string; orderNo: string; countryCode: string; productCode: string; configVersion: number; filingUnit: 'family' | 'group' | 'person' | null;
   /** The product is the government's urgent-track product (file it on the urgent / express track). */
   urgentTrack: boolean;
+  /** The government's stated processing time for the product (its statement, not our promise); null = none stated. */
+  governmentProcessing: GovernmentProcessing | null;
   arrivalDate: string | null; exitDate: string | null; paidAt: Date | null; purged: boolean;
   assignedTo: string | null; assignedToName: string | null;
   fileByAt: Date | null; lastSafeFilingAt: Date | null; promiseDeadlineAt: Date | null; promisePaused: boolean;
   travelers: Array<{ applicationId: string; position: number; isLead: boolean; surname: string | null; givenNames: string | null; status: ApplicationStatus; filingId: string | null; hasDecision: boolean }>;
   filings: FilingSummary[];
+}
+
+/**
+ * The government's stated processing time for a product: from the config version the order is pinned to, else
+ * from the latest config (a statement of the government, not a term of the order, so an older pinned version
+ * without it still shows the current statement). Null when no official source states one.
+ */
+function governmentProcessingOf(ctx: Ctx, countryCode: string, configVersion: number | null | undefined, productCode: string): GovernmentProcessing | null {
+  const find = (c: ReturnType<Ctx['deps']['countries']>) =>
+    c?.availability === 'offered' ? c.products.find((p) => p.code === productCode)?.governmentProcessing : undefined;
+  const pinned = configVersion != null ? find(ctx.deps.countries(countryCode, configVersion)) : undefined;
+  return pinned ?? find(ctx.deps.countries(countryCode)) ?? null;
 }
 
 async function overview(ctx: Ctx, order: OrderRow): Promise<OrderOverview> {
@@ -266,6 +283,7 @@ async function overview(ctx: Ctx, order: OrderRow): Promise<OrderOverview> {
     orderId: order.id, orderNo: order.publicNo, countryCode: order.countryCode, productCode: order.productCode, configVersion: order.configVersion,
     filingUnit: config?.availability === 'offered' ? config.portal.filingUnit : null,
     urgentTrack: config?.availability === 'offered' && isUrgentTrack(config.products.find((p) => p.code === order.productCode)),
+    governmentProcessing: governmentProcessingOf(ctx, order.countryCode, order.paidAt ? order.configVersion : null, order.productCode),
     arrivalDate: order.arrivalDate, exitDate: order.exitDate, paidAt: order.paidAt, purged: order.purgedAt !== null,
     assignedTo: order.assignedTo, assignedToName: agent?.displayName ?? null,
     fileByAt: order.filingDeadlineAt, lastSafeFilingAt: order.hardDeadlineAt, promiseDeadlineAt: order.promiseDeadlineAt, promisePaused: order.promisePausedAt !== null,

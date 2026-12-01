@@ -14,6 +14,7 @@ import { priceAdjustments } from '@/lib/adjustments';
 import { fxRates } from '@/lib/fx';
 import { activeServiceRule, marketingFees } from '@/lib/quotes';
 import { PriceAdjustments } from '@/components/PriceAdjustments';
+import { productTimeStatement } from '@/lib/governmentTime';
 import { plain, plural, t, todayInIsrael } from '@/messages';
 
 const brand = POLICY.brand.name;
@@ -145,6 +146,8 @@ export default async function CountryPage({ params, searchParams }: Props) {
     // An unconfirmed (illustrative) decision time is not stated as a fact.
     ...(illustrative.has('typicalDecisionDays') ? [] : [{ label: t('country.facts.decision'), value: t('country.facts.decision.value', { workingDays: plural('time.workingDays', timing.typicalDecisionDays) }) }]),
   ];
+  // The government's stated processing time (its statement, never our promise; Tal 2026-12-01).
+  const stated = productTimeStatement(adjective, config.products, product.code);
   const needs: string[] = [];
   if (timing.passportValidDays > 0 && !illustrative.has('passportValidDays')) {
     needs.push(t(timing.passportValidFrom === 'arrival' ? 'country.need.passport.arrival' : 'country.need.passport.exit', { period: days(timing.passportValidDays), country }));
@@ -174,6 +177,11 @@ export default async function CountryPage({ params, searchParams }: Props) {
             <Text measure>{t('country.private', { brand, adjective })}</Text>
           </Stack>
           <DefinitionList variant="facts" items={facts} />
+          {stated ? (
+            <Text size="sm" muted measure data-testid="gov-time">
+              {stated}
+            </Text>
+          ) : null}
         </Stack>
 
         <Stack as="aside" gap={4} className="dv-sticky" aria-label={t('fees.title.one')}>

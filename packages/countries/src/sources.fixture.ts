@@ -33,6 +33,8 @@ export interface CountrySource {
   /** Government fees as the notes record them: [entries, amount in minor units, currency]. */
   fees: Array<[entries: string, amountMinor: number, currency: string]>;
   feesCheckedAt: string;
+  /** Host of the official page the adult fees were read on (the portal itself, or another government site). */
+  feesSourceHost: string;
   filingUnit: 'group' | 'family' | 'person';
 }
 
@@ -117,7 +119,9 @@ export const SOURCES: Record<'LK' | 'MA' | 'VN', CountrySource> = {
     unrecordedStatements: ['lkConfirm'],
     stepChain: ['terms', 'fill', 'declaration', 'finalSubmit', 'payment'],
     fees: [['double', 0, 'USD']],
-    feesCheckedAt: '2026-11-27',
+    /** immigration.gov.lk "Free Tourist Visas for Nationals of 40 Selected Countries" (Israel no. 16), read 2026-12-01. */
+    feesCheckedAt: '2026-12-01',
+    feesSourceHost: 'www.immigration.gov.lk',
   },
   MA: {
     filingUnit: 'family',
@@ -200,7 +204,9 @@ export const SOURCES: Record<'LK' | 'MA' | 'VN', CountrySource> = {
       ['single', 77000, 'MAD'],
       ['single', 110000, 'MAD'],
     ],
+    /** Seen on the portal on 2026-11-27; the portal is script-only and could not be re-read on 2026-12-01. */
     feesCheckedAt: '2026-11-27',
+    feesSourceHost: 'www.acces-maroc.ma',
   },
   VN: {
     filingUnit: 'person',
@@ -310,6 +316,8 @@ export const SOURCES: Record<'LK' | 'MA' | 'VN', CountrySource> = {
       ['single', 2500, 'USD'],
       ['multiple', 5000, 'USD'],
     ],
-    feesCheckedAt: '2026-11-27',
+    /** Circular 28/2026/TT-BTC on the Government news portal, read 2026-12-01 (evisa.gov.vn is script-only). */
+    feesCheckedAt: '2026-12-01',
+    feesSourceHost: 'en.baochinhphu.vn',
   },
 };

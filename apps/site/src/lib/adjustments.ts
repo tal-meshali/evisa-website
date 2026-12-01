@@ -8,6 +8,7 @@
 import 'server-only';
 import { convertToIls, POLICY, type FxRate, type PriceAdjust, type ServiceRule } from '@evisa/core';
 import { governmentAgeBands, selectableProducts, urgentProductOf, type OfferedCountry } from '@evisa/countries';
+import { governmentTime } from '@/lib/governmentTime';
 import { formatMoney, t } from '@/messages';
 
 export interface AdjustmentRow {
@@ -16,12 +17,16 @@ export interface AdjustmentRow {
   value: string;
   /** The same amount in shekels, when the government charges in another currency and a rate is known. */
   ils?: string;
+  /** Government rows: the government's stated processing time for that product and track ("Government states about 24 working hours"). */
+  stated?: string;
 }
 export interface PriceAdjustmentsView {
   government: AdjustmentRow[];
   service: AdjustmentRow[];
   /** The government has an urgent track for at least one visa of this country. */
   urgentTrack: boolean;
+  /** At least one government row carries the government's stated processing time. */
+  stated: boolean;
   /** The service fee is still a sample (rule never saved by an admin) or the brand is a placeholder. */
   placeholder: boolean;
 }
@@ -60,10 +65,12 @@ export function priceAdjustments(config: OfferedCountry, rule: ServiceRule | nul
       const what = track === 'urgent' ? t('adjust.gov.urgent') : urgent ? t('adjust.gov.standard') : t('adjust.gov');
       const label = many ? t('adjust.gov.product', { product: p.name.en, what }) : what;
       const per = fee.per === 'filing' ? t('adjust.per.filing') : t('adjust.per.traveler');
+      const stated = product.governmentProcessing;
       government.push({
         key: `${product.code}:adult`, label,
         value: fee.amount === 0 ? t('adjust.free') : `${money(fee.amount, fee.currency)} ${per}`,
         ...(ils(fee.amount, fee.currency, fx) ? { ils: ils(fee.amount, fee.currency, fx) } : {}),
+        ...(stated ? { stated: t('adjust.gov.time', { time: governmentTime(stated) }) } : {}),
       });
       for (const b of governmentAgeBands(fee)) {
         government.push({
@@ -94,5 +101,5 @@ export function priceAdjustments(config: OfferedCountry, rule: ServiceRule | nul
       }
     }
   }
-  return { government, service, urgentTrack, placeholder: !rule || rule.placeholder || POLICY.brand.placeholder };
+  return { government, service, urgentTrack, stated: government.some((r) => r.stated), placeholder: !rule || rule.placeholder || POLICY.brand.placeholder };
 }

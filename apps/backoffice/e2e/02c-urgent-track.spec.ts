@@ -2,7 +2,9 @@
  * The government's urgent track in the back office (pricing squad, Tal: urgent = filed on the government's
  * urgent/express track). The seed's last order is a Morocco order on the urgent track (Express): the queue
  * shows an "Urgent track" badge, the application and the filing say so, and the assist sheet and the payment
- * step use the Express product and its government fee. The price preview switches to the Express fee.
+ * step use the Express product and its government fee. The price preview switches to the Express fee. Next to
+ * the badge: the government's stated time for Express (24 working hours, Morocco's conditions of use), worded
+ * as the government's statement (Tal 2026-12-01).
  */
 import { expect, test } from '@playwright/test';
 import { axe, signIn, sql } from './helpers';
@@ -21,6 +23,10 @@ test('queue: the urgent order carries an "Urgent track" badge; standard orders d
   await page.goto('/applications?country=MA');
   const group = page.locator(`tbody[data-order="${o.public_no}"]`);
   await expect(group.getByTestId('urgent-track-badge')).toHaveText('Urgent track');
+  await expect(group.getByTestId('urgent-track-stated')).toHaveText('Government states about 24 working hours');
+  // Our own deadline is the country's filing promise on both tracks; urgent orders sort first among open orders.
+  const firstOpen = page.locator('tbody[data-order]').first();
+  await expect(firstOpen).toHaveAttribute('data-order', o.public_no);
   const others = page.locator(`tbody[data-order]:not([data-order="${o.public_no}"])`);
   await expect(others.getByTestId('urgent-track-badge')).toHaveCount(0);
   await axe(page, 'queue with an urgent-track order');
@@ -32,6 +38,7 @@ test('application and filing: badge, urgent notice, the assist sheet and the pay
   await page.goto(`/orders/${o.public_no}`);
   await page.waitForURL(new RegExp(`/orders/${o.public_no}/[0-9a-f-]{36}`));
   await expect(page.locator('.dv-app__header').getByTestId('urgent-track-badge')).toBeVisible();
+  await expect(page.locator('.dv-app__header').getByTestId('urgent-track-stated')).toHaveText('Government states about 24 working hours');
   await expect(page.locator('.dv-app__header')).toContainText('urgent track (Express)');
   await page.goto(`${new URL(page.url()).pathname}?tab=submission`);
   await expect(page.getByTestId('urgent-track-notice')).toContainText("File this on the government's urgent track: eVisa · single entry, urgent track (Express)");

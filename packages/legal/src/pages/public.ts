@@ -213,6 +213,8 @@ Every order has two separate fees: the **government fee**, which we pass on to t
 
 The government decides every application and we cannot influence the decision.
 
+Urgent track: the government also decides how long it takes. If it takes longer than the time it states for its urgent track, no fee is refunded for that.
+
 Government fee: [APPROVED_GOVERNMENT_FEE_AFTER_REFUSAL]
 
 Service fee: [REFUND_GOV_REFUSAL]
