@@ -22,6 +22,7 @@ import {
   submitFiling, switchCountry, tickStep, type ScopeRef,
 } from '@/lib/services';
 import { requireStaff, type StaffSession } from '@/lib/session';
+import { cancelBrowserFiling, startBrowserFiling } from '@/lib/browser-filing';
 import { displayName } from '@/lib/format';
 import { t } from '@/messages/en';
 import type { FormState } from '@/components/forms';
@@ -240,6 +241,33 @@ export async function tickStepAction(_p: FormState, d: FormData): Promise<FormSt
     return fail(stepRefusal(r, nameOf), stepUpIfAsked(r.code));
   }
   return goFiling(p, d, filingId, undo ? 'unticked' : 'ticked');
+}
+
+// ---------------------------------------------------------------- browser filing
+
+/** Opens the filing browser for a ready filing (lib/browser-filing). The run goes on in the background. */
+export async function startBrowserFilingAction(_p: FormState, d: FormData): Promise<FormState> {
+  const s = await requireStaff();
+  const p = place(d);
+  const filingId = str(d, 'filingId');
+  if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
+  if (!s.mfaFresh) return fail(t('error.stepUp.required'), { stepUp: true });
+  const r = await startBrowserFiling(s.actor, filingId);
+  if (!r.ok) return fail(r.problems?.length ? t('browser.refused.problems', { problems: r.problems.join('; ') }) : t(`browser.refused.${r.code}`));
+  return goFiling(p, d, filingId, 'browser');
+}
+
+export async function cancelBrowserFilingAction(_p: FormState, d: FormData): Promise<FormState> {
+  await requireStaff();
+  const p = place(d);
+  const filingId = str(d, 'filingId');
+  if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
+  cancelBrowserFiling(filingId);
+  return goFiling(p, d, filingId, 'browser');
 }
 
 export async function saveReferenceAction(_p: FormState, d: FormData): Promise<FormState> {

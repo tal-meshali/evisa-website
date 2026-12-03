@@ -23,6 +23,7 @@
     "@evisa/filler": "workspace:*",
     "@evisa/legal": "workspace:*",
     "@evisa/payments": "workspace:*",
+    "@evisa/portal-runner": "workspace:*",
     "@evisa/ui": "workspace:*",
     "@fontsource-variable/frank-ruhl-libre": "^5.3.0",
     "@fontsource-variable/rubik": "^5.3.0",

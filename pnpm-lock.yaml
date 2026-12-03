@@ -47,6 +47,9 @@ importers:
       '@evisa/payments':
         specifier: workspace:*
         version: link:../../packages/payments
+      '@evisa/portal-runner':
+        specifier: workspace:*
+        version: link:../../packages/portal-runner
       '@evisa/ui':
         specifier: workspace:*
         version: link:../../packages/ui

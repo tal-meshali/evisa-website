@@ -16,6 +16,7 @@ import { t, type MessageKey } from '@/messages/en';
 import { ActionForm, FieldError, SubmitButton, TextInput } from '../forms';
 import { BoStatusBadge } from '../queue/QueueTable';
 import { Hidden } from '../detail/Hidden';
+import { BrowserFilingCard } from './BrowserFilingCard';
 import { AssistPanel, type AssistFileView, type AssistPageView } from './AssistPanel';
 import { MarkSubmittedForm } from './MarkSubmittedForm';
 import { PaymentForm } from './PaymentForm';
@@ -324,6 +325,7 @@ export async function SubmissionTab(p: SubmissionProps) {
         </Notice>
       ) : null}
       {others ? <Notice tone="warning">{t('sub.othersNotReady')}</Notice> : null}
+      <BrowserFilingCard countryCode={order.countryCode} filingId={f.filingId} ready={!mailboxBlocked && !sheetError} submitted={submitted} hidden={place} refreshHref={p.selfHref({})} />
       {submitted ? <Notice tone="success" data-testid="filed-notice">{t('sub.filedBy', { instant: formatInstant(f.submittedAt!), name: p.staffName([...steps].reverse().find((x) => x.doneByStaffId)?.doneByStaffId) })}</Notice> : null}
       <Checklist>{items}</Checklist>
       {submitted ? (

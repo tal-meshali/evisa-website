@@ -2,8 +2,9 @@
 
 The library behind the back office's assist panel, and the safety schema for any future automation.
 
-Release 1 has **no automation on a government portal**: an agent files by hand, and this package tells the
-panel what to show. There is no browser driver, no runner, no saved browser profile and no live target here.
+Release 1 has **no automation on a government portal in this package**: an agent files by hand, and this package
+tells the panel what to show. Automatic filing (Morocco) lives in `@evisa/portal-runner`, started from the back
+office's submission panel. There is no browser driver, no runner, no saved browser profile and no live target here.
 `src` does no I/O at all (a test checks its imports). The only code that opens a connection is under
 `test/`, and it can only reach the local mocks on 127.0.0.1.
 
