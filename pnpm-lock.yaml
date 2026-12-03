@@ -245,6 +245,12 @@ importers:
         specifier: ^4.1.0
         version: 4.6.7
 
+  packages/portal-runner:
+    dependencies:
+      playwright-core:
+        specifier: 1.65.1
+        version: 1.65.1
+
   packages/ui:
     devDependencies:
       '@axe-core/playwright':
