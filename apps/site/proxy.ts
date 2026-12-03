@@ -17,6 +17,8 @@ export function proxy(request: NextRequest) {
     `img-src 'self' blob: data:`,
     `font-src 'self'`,
     `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
+    // The passport reader (src/client/passportOcr.ts) runs in a worker served from /ocr on this origin.
+    `worker-src 'self'`,
     // A form post may be redirected to the payment provider's page, or to a sign-in provider's page ("Continue with
     // Google / Apple", only those switched on); their origins are listed here, nothing else.
     `form-action ${formAction.join(' ')}`,
@@ -34,5 +36,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [{ source: '/((?!_next/static|_next/image|favicon.ico).*)', missing: [{ type: 'header', key: 'next-router-prefetch' }] }],
+  matcher: [{ source: '/((?!_next/static|_next/image|favicon.ico|ocr/).*)', missing: [{ type: 'header', key: 'next-router-prefetch' }] }],
 };

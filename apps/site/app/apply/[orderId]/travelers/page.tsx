@@ -3,7 +3,7 @@ import { POLICY, ageOn, zonedDate, type Answers } from '@evisa/core';
 import { publicProjection } from '@evisa/countries';
 import { attempt, getSpecialCategoryConsents, recordCollectionNoticeShown } from '@evisa/db';
 import { Actions, Card, Heading, InlineStatus, LinkButton, Notice, PersonPick, Stack, Text } from '@evisa/ui';
-import { loadAnswersAction, saveAnswersAction } from '@/actions/apply';
+import { loadAnswersAction, saveAnswersAction, scanPassportAction } from '@/actions/apply';
 import { AccountBlock, ApplyShell, FinishFirstNotice, NoAccess, NoticeList } from '@/components/ApplyShell';
 import { ErrorSummary } from '@/components/ErrorSummary';
 import { FlushForm, FlushSubmit } from '@/components/FlushForm';
@@ -67,6 +67,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
   const gate = !scNotice || scKeys.length === 0 ? undefined : scConsent
     ? { keys: scKeys, before: <SpecialCategoryRecorded applicationId={scope} date={formatDate(zonedDate(scConsent.acceptedAt, POLICY.workWeek.timeZone))} /> }
     : { keys: scKeys, node: <SpecialCategoryGate notice={scNotice} orderId={order.orderId} applicationId={scope} state={query.consent === 'required' || query.consent === 'failed' ? query.consent : null} /> };
+  const passportPage = config.documents.find((d) => d.kind === 'passportPage');
   const isDate = (key: string) => travelerFields.find((f) => f.key === key)?.type === 'date';
   const isBool = (key: string) => travelerFields.find((f) => f.key === key)?.type === 'boolean';
 
@@ -206,6 +207,8 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           save={saveAnswersAction.bind(null, order.orderId, scope)}
           reload={loadAnswersAction.bind(null, order.orderId, scope)}
           passport={{ timing: config.timing, country }}
+          scanPassport={scanPassportAction.bind(null, order.orderId, scope)}
+          scanPassportPage={passportPage ? { action: `${base}/documents/upload`, applicationId: scope, accept: passportPage.accept, maxBytes: passportPage.maxBytes } : undefined}
           firstTraveler={selected.app.isLead}
           supportEmail={POLICY.brand.supportEmail}
           gate={gate}

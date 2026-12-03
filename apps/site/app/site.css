@@ -116,6 +116,35 @@
     flex-wrap: wrap;
     gap: var(--space-4);
   }
+  /* "Fill in from a passport photo" (PassportScan) and the fields it filled, until the traveler changes them. */
+  .site-scan {
+    padding: var(--space-4);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+  }
+  .site-scan-mark {
+    display: block;
+    color: var(--info);
+    font-weight: 500;
+  }
+  .site-field--scanned :is(input, select) {
+    background: var(--info-bg);
+  }
+  .site-scan-read {
+    margin: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  .site-scan-read dt {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink-muted);
+  }
+  .site-scan-read dd {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .site-conflict {
     display: flex;
     flex-wrap: wrap;

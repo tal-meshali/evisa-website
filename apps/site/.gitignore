@@ -5,3 +5,5 @@ test-results
 playwright-report
 tsconfig.tsbuildinfo
 .next-dev
+public/ocr/worker.min.js
+public/ocr/core/
