@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { NextConfig } from 'next';
+import { copyOcrAssets } from './ocr-assets';
 
 // The monorepo keeps one .env at the repo root (dev keys, DATABASE_URL). Values already set win.
 const rootEnv = resolve(process.cwd(), '../../.env');
@@ -14,6 +15,9 @@ for (const key of ['FILE_STORE_DIR', 'PAYMENT_STUB_STORE_DIR', 'MAIL_OUTBOX_DIR'
   const value = process.env[key];
   if (value && !value.startsWith('/')) process.env[key] = resolve(process.cwd(), '../..', value);
 }
+
+// The passport reader's engine is served from /ocr (see ocr-assets.ts).
+copyOcrAssets(process.cwd());
 
 const config: NextConfig = {
   transpilePackages: ['@evisa/core', '@evisa/countries', '@evisa/db', '@evisa/ui', '@evisa/payments', '@evisa/emails', '@evisa/legal'],
@@ -47,6 +51,15 @@ const config: NextConfig = {
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' },
           { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
           ...(plainHttp ? [] : [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }]),
+        ],
+      },
+      // The passport reader's worker runs the WebAssembly core: its own policy allows exactly that and nothing else.
+      // (The page's nonce policy does not fit a worker: 'strict-dynamic' would refuse its importScripts.)
+      {
+        source: '/ocr/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'" },
+          { key: 'Cache-Control', value: 'public, max-age=604800' },
         ],
       },
       { source: '/((?!files(?:/|$)).*)', headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },

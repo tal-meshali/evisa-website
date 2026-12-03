@@ -1066,8 +1066,12 @@ button (`signout`).
 
 ### 4.9 Passport scan prefill
 
-Feature flag `PASSPORT_SCAN` (default on). When off, or when the scan-read service is missing, the scan notice is
-not rendered and nothing else changes: this is the plan's first cut.
+Built (2026-12-03). The photo is read **in the browser** (`src/client/passportOcr.ts`: tesseract.js with an OCR-B
+MRZ model, served from `/ocr` on this site), so the photo is not uploaded to be read; only the two MRZ lines go to
+`recordPassportScan`. A reading is accepted only when every MRZ check digit matches. States 2 and 7 (uploading the
+photo to be read) therefore do not exist; the photo is uploaded as the passport page only after the traveler
+chooses "Use these details" or "Do not use them". Tal (2026-12-03): nobody on staff checks passport details
+against the passport; the traveler is responsible, and the confirm step says so.
 
 The interaction is per traveler, in place, with no modal. `ScanPrefill` occupies the slot of the designed
 "Scan the passport to fill this in" notice and moves through these states:

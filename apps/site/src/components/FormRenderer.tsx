@@ -10,7 +10,7 @@
  * - A version conflict reloads the server's answers and never overwrites in either direction silently.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
-import { checkApplyWindow, checkPassportValidity, daysBetween, isFieldActive, isIsoDate, type Answers, type AnswerValue, type RuleContext, type ValidationIssue } from '@evisa/core';
+import { checkApplyWindow, checkPassportValidity, daysBetween, isFieldActive, isIsoDate, mrzNamesMayBeTruncated, type Answers, type AnswerValue, type RuleContext, type Td3Reading, type ValidationIssue } from '@evisa/core';
 import type { PublicField, Timing } from '@evisa/countries/public';
 import { Button, FieldMessage, Heading, Input, Select, Textarea } from '@evisa/ui';
 import { hasUnsaved, registerScope, reportScope, type SavePhase } from '@/client/saveStore';
@@ -19,11 +19,39 @@ import { fieldId, fieldLabel, issueMessage, validateFields } from '@/lib/issues'
 import { isWide } from '@/lib/sections';
 import { formatDate, loc, plural, t } from '@/messages';
 import { DatePartsFields, joinDateParts, splitIsoDate, type DatePartsValue } from './DatePartsFields';
+import { PassportScan, type PassportScanProps, type ScanApplyResult, type ScanRow } from './PassportScan';
 
 export type SaveOutcome =
   | { ok: true; version: number; issues: ValidationIssue[]; savedAt: number }
   | { ok: false; code: 'version_conflict'; currentVersion: number }
   | { ok: false; code: 'signed_out' | 'not_editable' | 'not_found' | 'failed' };
+
+export type ScanOutcome = { ok: true; version: number } | { ok: false; code: 'version_conflict' | 'unreadable' | 'signed_out' | 'not_editable' | 'failed' };
+
+/** MRZ country codes that are not ISO 3166-1 alpha-3 (ICAO 9303 part 3). */
+const MRZ_COUNTRY: Record<string, string> = { D: 'DEU' };
+
+/**
+ * Answers a passport's MRZ gives, by field key. Only keys the form has and only values its controls accept are
+ * used by the caller. Issue date, place of birth and issuing authority are not in the MRZ.
+ */
+export function answersFromMrz(reading: Td3Reading): Record<string, string> {
+  const m = reading.mrz;
+  const country = (code: string) => MRZ_COUNTRY[code] ?? code;
+  const out: Record<string, string> = {
+    surname: m.surname,
+    givenNames: m.givenNames,
+    'passport.number': m.passportNumber,
+    nationality: country(m.nationality),
+    'passport.issuingCountry': country(m.issuingState),
+  };
+  if (m.dateOfBirth) out.dateOfBirth = m.dateOfBirth;
+  if (m.expiryDate) out['passport.expiryDate'] = m.expiryDate;
+  if (m.sex === 'M' || m.sex === 'F') out.sex = m.sex;
+  // "P" alone (or "P<") is an ordinary passport; PD, PS, PO are diplomatic, service, official.
+  if (m.documentType === 'P' || m.documentType === 'PP') out['passport.type'] = 'ordinary';
+  return out;
+}
 
 export interface RendererSection {
   id: string;
@@ -71,7 +99,14 @@ export interface FormRendererProps {
    * not rendered is never sent. `before`: shown above the first of `keys` when they are rendered.
    */
   gate?: { keys: readonly string[]; node?: ReactNode; before?: ReactNode };
+  /** Traveler form: "Fill in from a passport photo". Saves the MRZ lines read in the browser. */
+  scanPassport?: (lines: string[], expectedVersion: number) => Promise<ScanOutcome>;
+  /** Where a scanned photo is kept as the passport page (the country's passportPage document). */
+  scanPassportPage?: PassportScanProps['passportPage'];
 }
+
+/** Passport fields the MRZ does not hold: named on the scan's confirm step so the traveler types them. */
+const NOT_IN_MRZ = ['passport.issueDate', 'passport.issuingAuthority', 'placeOfBirth', 'countryOfBirth'];
 
 const EMAIL_FIXES: Record<string, string> = { 'gmial.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmai.com': 'gmail.com', 'hotmial.com': 'hotmail.com', 'yaho.com': 'yahoo.com', 'walla.co': 'walla.co.il' };
 const RETRY_MS = [2000, 5000, 15000];
@@ -104,6 +139,8 @@ export function FormRenderer(props: FormRendererProps) {
   const [notes, setNotes] = useState<Record<string, Note | null>>({});
   const [conflicts, setConflicts] = useState<Record<string, AnswerValue>>({});
   const [suggestion, setSuggestion] = useState<string | null>(null);
+  /** Fields filled from a passport scan, with the value filled in: the mark stays while the value is unchanged. */
+  const [scanned, setScanned] = useState<Record<string, { value: string; name: boolean }>>({});
 
   // Mutable save machinery (not render state).
   const valuesRef = useRef(values);
@@ -335,6 +372,63 @@ export function FormRenderer(props: FormRendererProps) {
     void send();
   };
 
+  /** The [key, value] pairs a reading would fill: fields this form shows, values their controls accept. */
+  const scanCandidates = (reading: Td3Reading): [string, string][] => {
+    const ctx = contextOf(valuesRef.current);
+    const accepts = (field: PublicField, value: string) =>
+      field.type === 'country' ? props.countryOptions.some((c) => c.code === value) : field.type === 'select' ? !!field.options?.some((o) => o.value === value) : value !== '';
+    return Object.entries(answersFromMrz(reading)).filter(([key, value]) => {
+      const field = byKey.get(key);
+      return !!field && !(key in conflictsRef.current) && isFieldActive(field as never, ctx) && accepts(field, value);
+    });
+  };
+
+  const describeScan = (reading: Td3Reading): { rows: ScanRow[]; missing: string[] } => {
+    const ctx = contextOf(valuesRef.current);
+    const rows = scanCandidates(reading).map(([key, value]): ScanRow => {
+      const field = byKey.get(key)!;
+      const typed = toAnswer(field, valuesRef.current[key] ?? '');
+      return { key, label: fieldLabel(field), value: display(field, value), replaces: typed !== null && !same(typed, toAnswer(field, value)) ? display(field, typed) : undefined };
+    });
+    const missing = NOT_IN_MRZ.map((k) => byKey.get(k)).filter((f): f is PublicField => !!f && isFieldActive(f as never, ctx)).map((f) => fieldLabel(f));
+    return { rows, missing };
+  };
+
+  /**
+   * A passport was read: save the MRZ lines (after any pending answers, so the version is current), then fill the
+   * fields it gives and save them like typed answers. Fields the traveler typed differently are replaced: the scan
+   * passed every check digit, and each filled field is marked for the traveler to check.
+   */
+  const applyScan = async (reading: Td3Reading): Promise<ScanApplyResult> => {
+    const scanPassport = props.scanPassport;
+    if (!scanPassport) return { ok: false, error: 'failed' };
+    await send();
+    let outcome = await scanPassport(reading.lines, version.current).catch((): ScanOutcome => ({ ok: false, code: 'failed' }));
+    if (!outcome.ok && outcome.code === 'version_conflict' && reload) {
+      const fresh = await reload().catch(() => null);
+      if (fresh) {
+        version.current = fresh.version;
+        outcome = await scanPassport(reading.lines, version.current).catch((): ScanOutcome => ({ ok: false, code: 'failed' }));
+      }
+    }
+    if (!outcome.ok) return { ok: false, error: outcome.code === 'not_editable' ? 'notEditable' : outcome.code === 'signed_out' ? 'signedOut' : 'failed' };
+    version.current = outcome.version;
+
+    const found = scanCandidates(reading);
+    if (found.length === 0) return { ok: true, filled: 0 };
+    const next = { ...valuesRef.current, ...Object.fromEntries(found) };
+    valuesRef.current = next;
+    setValues(next);
+    setDateParts((prev) => ({ ...prev, ...Object.fromEntries(found.filter(([k]) => byKey.get(k)?.type === 'date').map(([k, v]) => [k, splitIsoDate(v)])) }));
+    const cut = mrzNamesMayBeTruncated(reading.lines[0]);
+    setScanned(Object.fromEntries(found.map(([k, v]) => [k, { value: v, name: cut && (k === 'surname' || k === 'givenNames') }])));
+    setNotes((prev) => ({ ...prev, ...Object.fromEntries(found.map(([k]) => [k, null])) }));
+    setErrors((prev) => ({ ...prev, ...Object.fromEntries(found.map(([k]) => [k, messageFor(k, next)])) }));
+    report();
+    await send();
+    return { ok: true, filled: found.length };
+  };
+
   const resolveConflict = (key: string, choice: 'mine' | 'theirs') => {
     const theirs = conflictsRef.current[key] ?? null;
     const rest = { ...conflictsRef.current };
@@ -404,12 +498,13 @@ export function FormRenderer(props: FormRendererProps) {
     const value = values[field.key] ?? '';
     const error = errors[field.key] ?? null;
     const conflict = field.key in conflicts ? conflicts[field.key]! : undefined;
+    const scan = scanned[field.key]?.value === value ? scanned[field.key] : undefined;
     const note = error ? null : (notes[field.key] ?? extra(field));
     const extraError = !error && note?.tone === 'error';
     const richHint = props.richHints?.[field.key];
     const hint: ReactNode = richHint ?? loc(field.hint);
     const label = field.required ? fieldLabel(field) : t('form.optional', { label: fieldLabel(field) });
-    const describedBy = [hint ? `${id}-hint` : null, error || note || conflict !== undefined ? `${id}-msg` : null].filter(Boolean).join(' ') || undefined;
+    const describedBy = [hint ? `${id}-hint` : null, scan ? `${id}-scan` : null, error || note || conflict !== undefined ? `${id}-msg` : null].filter(Boolean).join(' ') || undefined;
     const invalid = !!error || extraError;
     const common = { id, name: field.key, 'aria-describedby': describedBy, 'aria-required': field.required || undefined, invalid };
     const wide = isWide(field);
@@ -536,7 +631,7 @@ export function FormRenderer(props: FormRendererProps) {
     return (
       <div
         key={field.key}
-        className={wide ? 'dv-field site-field-wide' : 'dv-field'}
+        className={[wide ? 'dv-field site-field-wide' : 'dv-field', scan ? 'site-field--scanned' : null].filter(Boolean).join(' ')}
         role={grouped ? (field.type === 'boolean' ? 'radiogroup' : 'group') : undefined}
         aria-labelledby={grouped ? `${id}-label` : undefined}
         aria-describedby={grouped ? describedBy : undefined}
@@ -552,9 +647,15 @@ export function FormRenderer(props: FormRendererProps) {
             {label}
           </label>
         )}
-        {hint ? (
-          <span className="dv-hint" id={`${id}-hint`}>
-            {hint}
+        {/* The scan mark shares the hint's row: the field grid has one row each for label, hint, control, message. */}
+        {hint || scan ? (
+          <span className="dv-hint">
+            {hint ? <span id={`${id}-hint`}>{hint}</span> : null}
+            {scan ? (
+              <span className="site-scan-mark" id={`${id}-scan`}>
+                {t(scan.name ? 'scan.field.name' : 'scan.field.read')}
+              </span>
+            ) : null}
           </span>
         ) : null}
         {control}
@@ -590,6 +691,7 @@ export function FormRenderer(props: FormRendererProps) {
           ) : null}
           {section.intro ? <p className="dv-text-sm dv-muted">{section.intro}</p> : null}
           <div className="dv-fields dv-fields--flush">
+            {index === 0 && props.scanPassport && sections.some((sec) => sec.fields.some((f) => f.key === 'passport.number')) ? <PassportScan id={`scan-${scope}`} describe={describeScan} apply={applyScan} passportPage={props.scanPassportPage} /> : null}
             {index === 0 ? props.lead : null}
             {section.fields.map(renderField)}
           </div>
