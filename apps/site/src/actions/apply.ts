@@ -7,8 +7,8 @@
  */
 import { headers } from 'next/headers';
 import type { Answers } from '@evisa/core';
-import { attempt, listMyInfoRequests, resumeOrder, saveAnswers, saveTripAnswers, updateTrip } from '@evisa/db';
-import type { SaveOutcome } from '@/components/FormRenderer';
+import { attempt, listMyInfoRequests, recordPassportScan, resumeOrder, saveAnswers, saveTripAnswers, updateTrip } from '@evisa/db';
+import type { SaveOutcome, ScanOutcome } from '@/components/FormRenderer';
 import { db } from '@/lib/data';
 import { absoluteUrl } from '@/lib/env';
 import { sendEmail } from '@/lib/mail';
@@ -48,6 +48,24 @@ export async function saveAnswersAction(orderId: string, applicationId: string |
   if (result.code === 'version_conflict') return { ok: false, code: 'version_conflict', currentVersion: Number(result.details.currentVersion ?? 0) };
   if (result.code === 'not_found') return { ok: false, code: 'not_found' };
   if (result.code === 'not_editable' || result.code === 'order_paid' || result.code === 'order_purged' || result.code === 'special_category_consent_missing') return { ok: false, code: 'not_editable' };
+  return { ok: false, code: 'failed' };
+}
+
+/**
+ * Records the two MRZ lines the browser read from this traveler's passport photo (the photo itself never leaves the
+ * device). The server checks the lines again (format and every check digit) and keeps them with the answers, where
+ * the checks compare them with the typed fields. The form fills its fields from the same lines.
+ */
+export async function scanPassportAction(orderId: string, applicationId: string, lines: string[], expectedVersion: number): Promise<ScanOutcome> {
+  const session = await sessionFromHeaders(await headers());
+  if (!session) return { ok: false, code: 'signed_out' };
+  if (!isUuid(orderId) || !isUuid(applicationId) || !Number.isInteger(expectedVersion)) return { ok: false, code: 'failed' };
+  if (!Array.isArray(lines) || lines.length !== 2 || !lines.every((l) => typeof l === 'string' && /^[A-Z0-9<]{44}$/.test(l))) return { ok: false, code: 'unreadable' };
+  const result = await attempt(() => recordPassportScan(db(), session.actor, { applicationId, mrz: lines, expectedVersion })).catch(() => null);
+  if (!result) return { ok: false, code: 'failed' };
+  if (result.ok) return result.value.outcome === 'read' ? { ok: true, version: result.value.version } : { ok: false, code: 'unreadable' };
+  if (result.code === 'version_conflict') return { ok: false, code: 'version_conflict' };
+  if (result.code === 'not_editable' || result.code === 'order_purged') return { ok: false, code: 'not_editable' };
   return { ok: false, code: 'failed' };
 }
 

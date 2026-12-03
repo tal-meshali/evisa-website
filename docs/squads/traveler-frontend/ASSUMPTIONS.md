@@ -25,7 +25,7 @@ Status at the end of the build (2026-11-29):
 
 | # | Status |
 |---|---|
-| 1 | Delivered by `@evisa/db`: `getCountryState(s)`, `registerDocument`/`listOrderDocuments`, `recordCollectionNoticeShown`, `markPaidFromPaymentEvent`, `getMyOrder`, `listMyInfoRequests`, `resolveInfo`, `issueDecisionLink`, `getOrderCompleteness`. Still missing: reading a passport **image** (OCR). `recordPassportScan` takes MRZ text only, so the scan prefill (4.9) is not built: `PASSPORT_SCAN` behaves as off |
+| 1 | Delivered by `@evisa/db`: `getCountryState(s)`, `registerDocument`/`listOrderDocuments`, `recordCollectionNoticeShown`, `markPaidFromPaymentEvent`, `getMyOrder`, `listMyInfoRequests`, `resolveInfo`, `issueDecisionLink`, `getOrderCompleteness`. Reading the passport image (OCR) is done in the browser since 2026-12-03 (DESIGN 4.9); `recordPassportScan` gets the MRZ text |
 | 2 | `saveTripAnswers` copies the date keys into the order columns (db README); the site writes trip answers and, for the product, `updateTrip` |
 | 3 | Open. `not_needed` is never produced; sections come from `src/lib/sections.ts` |
 | 4 | Open; config text shown as written |
@@ -106,7 +106,7 @@ Status at the end of the build (2026-11-29):
   `original { amountMinor, currency, fxRate, fxSource, fxDate }` only when its currency is not ILS and it is not zero.
 
 ### Not built in release 1 (from DESIGN)
-- Passport scan prefill (4.9): needs OCR (gap in `@evisa/db`).
+- Passport scan prefill (4.9): built 2026-12-03 with in-browser OCR.
 - City combobox (4.3): needs a city search.
 - `beforeunload` prompt during uploads and the three-step retry schedule are built; the "notice shown" record is
   written on every render of the Travelers step (the service call is idempotent per hash).
