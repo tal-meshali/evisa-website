@@ -22,7 +22,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('heading', { level: 1, name: 'My trips' })).toBeVisible();
     await expectAccessible(page, `trips approved ${width}`);
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: /Download the government's document/ }).first().click();
+    await page.getByRole('button', { name: /Download the document/ }).first().click();
     const file = await download;
     const path = await file.path();
     const { readFileSync } = await import('node:fs');

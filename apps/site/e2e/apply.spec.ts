@@ -51,7 +51,7 @@ async function fullOrder(page: Page, code: 'LK' | 'MA', width: number) {
   await page.locator('#check-arrival-day').fill(String(Number(d)));
   await page.locator('#check-arrival-month').selectOption(String(Number(m)));
   await page.locator('#check-arrival-year').fill(y!);
-  await page.getByRole('button', { name: 'Check requirements' }).click();
+  await page.getByRole('button', { name: 'Check my trip' }).click();
 
   // Country page.
   await page.waitForURL(new RegExp(`/visa/${country.slug}`));

@@ -1,7 +1,7 @@
 /**
  * The government's stated processing time (Tal 2026-12-01), always worded as the government's statement and
- * never as our promise: "The Moroccan government states about 24 working hours for urgent processing. The
- * government decides." Read from `Product.governmentProcessing` in the country config (official source and
+ * never as our promise, and without naming the government (2026-12-03): "Published processing time: about 24
+ * working hours on the urgent track. Actual times can be longer." Read from `Product.governmentProcessing` in the country config (official source and
  * date recorded there). Absent = no official source states one, and nothing is said.
  */
 import type { GovernmentProcessing } from '@evisa/countries/schema';

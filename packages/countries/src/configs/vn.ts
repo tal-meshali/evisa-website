@@ -15,7 +15,7 @@
  * NOT verified: every label, the field order, the option lists (ports, provinces, wards) and the live
  * questions listed in the assumptions file that this config does not ask yet.
  */
-import { commonFaqs, commonInfoRequestTemplates, photoRetakeTemplate } from '../common-content';
+import { commonInfoRequestTemplates, independentFaqs, photoRetakeTemplateIndependent } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
 import { occupation, placeOfBirth, sharedFields } from '../shared-fields';
 import type { DeclarationInput, FieldInput, OfferedCountryInput } from '../types';
@@ -107,17 +107,18 @@ export const vn: OfferedCountryInput = {
   // v2 (2026-11-30): religion marked specialCategory. v1 is in history/vn.v1.ts.
   // v3 (2026-12-01): government stated processing time, fees re-checked on official pages, under-14 band on the
   // multiple-entry e-visa (Circular 28/2026/TT-BTC). v2 is in history/vn.v2.ts.
-  version: 3,
+  // v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/vn.v3.ts.
+  version: 4,
   availability: 'offered',
   content: {
     name: en('Vietnam'),
     slug: 'vietnam',
     adjective: en('Vietnamese'),
     summary: en(
-      'An electronic visa issued by the Vietnamese government for stays of up to 90 days. Each traveler gets their own application. We check it and file it for you.',
+      'An electronic visa for stays of up to 90 days in Vietnam. Each traveler gets their own application. We check it and file it for you.',
     ),
-    faqs: commonFaqs('the Vietnamese government', 'the e-visa'),
-    infoRequestTemplates: [...commonInfoRequestTemplates(), photoRetakeTemplate],
+    faqs: independentFaqs('the e-visa'),
+    infoRequestTemplates: [...commonInfoRequestTemplates(), photoRetakeTemplateIndependent],
   },
   products: [
     {
@@ -225,7 +226,7 @@ export const vn: OfferedCountryInput = {
     }),
     placeOfBirth({ page: PERSONAL, name: 'Place of birth', order: 8, transform: 'none' }),
     text('religion', 'Religion', true, { page: PERSONAL, name: 'Religion', order: 9, transform: 'none' }, {
-      hint: en('Write "None" if you have none. The government form asks this of every applicant.'),
+      hint: en('Write "None" if you have none.'),
       sensitive: true,
       // The portal's religion box is required (the existing filler and the mock always send a value; "None"
       // is accepted as an answer). No "prefer not to say" is known, so the only alternative is not to apply.
@@ -353,7 +354,7 @@ export const vn: OfferedCountryInput = {
     {
       key: 'trip.intendedExpensesUsd',
       label: en('Money you plan to spend on the trip, in US dollars'),
-      hint: en('A rough whole number for one person. We put the same figure on each traveler\u2019s form. The government form asks for it.'),
+      hint: en('A rough whole number for one person. We put the same figure on each traveler\u2019s form.'),
       scope: 'country',
       level: 'trip',
       type: 'number',
@@ -380,7 +381,7 @@ export const vn: OfferedCountryInput = {
     {
       kind: 'passportPage',
       label: en('Passport photo page'),
-      hint: en('A photo of the whole photo page. The government site reads it, so it must be sharp and flat.'),
+      hint: en('A photo of the whole photo page, sharp and flat.'),
       required: true,
       accept: ['image/jpeg', 'image/png', 'image/heic'],
       maxBytes: 10 * MB,

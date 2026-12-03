@@ -7,7 +7,11 @@ import type { OfferedCountryInput } from './types';
 
 type Content = OfferedCountryInput['content'];
 
-/** @param government e.g. "the Sri Lankan government"; @param document e.g. "the ETA". */
+/**
+ * Frozen: the FAQs as published up to LK v4, MA v3 and VN v3 (configs/history uses them). Live configs use
+ * `independentFaqs`.
+ * @param government e.g. "the Sri Lankan government"; @param document e.g. "the ETA".
+ */
 export function commonFaqs(government: string, document: string): NonNullable<Content['faqs']> {
   return [
     {
@@ -19,6 +23,32 @@ export function commonFaqs(government: string, document: string): NonNullable<Co
     {
       q: { en: 'What happens if the government refuses?' },
       a: { en: 'We tell you what the government said and what you can do next. The refund policy explains which fees are returned.' },
+    },
+    {
+      q: { en: 'What do you do with my passport details?' },
+      a: {
+        en: 'We use them only to check and file your application. The privacy page explains how long we keep them and how to ask for a copy or for deletion.',
+      },
+    },
+  ];
+}
+
+/**
+ * The FAQs every offered country shows, worded as an independent service (2026-12-03): the not-a-government
+ * disclaimer stays, but the answers no longer describe what the government does.
+ * @param document e.g. "the ETA".
+ */
+export function independentFaqs(document: string): NonNullable<Content['faqs']> {
+  return [
+    {
+      q: { en: 'Is this the official government site?' },
+      a: {
+        en: `No. We are a private company, not connected to any government. We check your details and file the application for you. We do not issue ${document} ourselves.`,
+      },
+    },
+    {
+      q: { en: 'What happens if the application is refused?' },
+      a: { en: 'We tell you the reason we were given and what you can do next. The refund policy explains which fees are returned.' },
     },
     {
       q: { en: 'What do you do with my passport details?' },
@@ -61,10 +91,19 @@ export function commonInfoRequestTemplates(): NonNullable<Content['infoRequestTe
   ];
 }
 
+/** Frozen: as published up to MA v3 and VN v3. Live configs use `photoRetakeTemplateIndependent`. */
 export const photoRetakeTemplate = {
   key: 'photoRetake',
   label: { en: 'Photo not acceptable' },
   body: {
     en: 'The face photo does not meet the government’s rules. Please upload a recent colour photo: facing the camera, plain white background, no hat or glasses, nobody else in the picture.',
+  },
+} as const;
+
+export const photoRetakeTemplateIndependent = {
+  key: 'photoRetake',
+  label: { en: 'Photo not acceptable' },
+  body: {
+    en: 'The face photo cannot be used for the application. Upload a recent colour photo: facing the camera, plain white background, no hat or glasses, nobody else in the picture.',
   },
 } as const;
