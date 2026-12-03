@@ -44,7 +44,7 @@ If you are not sure, treat it as an incident.
 
 ## Step 3: notify
 
-- **Privacy Protection Authority.** Our working rule from the plan: a severe security incident is reported to the Authority immediately. [PENDING LAWYER: exact threshold, form, channel and deadline for reporting to the Privacy Protection Authority]
+- **Privacy Protection Authority.** [PENDING LAWYER: whether, when and how an incident must be reported to the Privacy Protection Authority: threshold, form, channel and deadline] Until the lawyer answers, call the lawyer the same day for any incident marked severe.
 - **People affected.** [PENDING LAWYER: when affected people must be told, and the required content of the notice] Until the lawyer answers, the default is to tell every affected lead traveler promptly, in plain words: what happened, which data, what we did, what they can do, how to reach us. The message itself contains no passport data.
 - **Destination government**, if a filed application or a government reference was exposed: ask the lawyer.
 - **Payment gateway**, if the payment flow or webhook secret was involved.
@@ -91,7 +91,7 @@ For: the admin at [LEGAL_NAME]. Covers requests from customers to see, correct, 
 
 ## Principles
 
-- The plan treats seeing and correcting one's data as legal rights under the Israeli Privacy Protection Law (lawyer to confirm the details). Deletion ahead of schedule and export are things we offer by policy.
+- We handle four kinds of request: see, correct, delete early, export. [PENDING LAWYER: which of these requests are legal rights, and which we offer by policy]
 - Answer within [RESPONSE_DAYS] of receiving the request.
 - Only the admin handles requests. Every request and every action is written to the activity log.
 - Never ask for, or accept, a passport scan by email as proof of identity. Never put passport data in a reply.
@@ -117,7 +117,7 @@ Record: date received, channel, the email address it came from, the order number
 
 **Delete early.**
 - Run the deletion for the order: documents, photos and answers are removed.
-- Not deleted before [RETENTION_RECORD] have passed: the lead traveler's name, payer name and email, invoice and payment records, the declarations record and the activity log. Explain this in the reply.
+- Kept for [RETENTION_RECORD] under our retention schedule: the lead traveler's name, payer name and email, invoice and payment records, the declarations record and the activity log. If the person asks for this record to be deleted too, ask the lawyer before answering (it is an open lawyer question whether we may refuse).
 - An application that is paid but not yet filed must be cancelled first (see the refund policy). An application that is filed and waiting for a decision: explain that deleting now means we cannot deliver the decision, and ask the person to confirm.
 - Data already submitted to a government cannot be withdrawn by us.
 

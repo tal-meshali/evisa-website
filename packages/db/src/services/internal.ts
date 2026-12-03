@@ -4,13 +4,13 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { OfferedCountry } from '@evisa/countries';
 import {
-  addDays, findSensitiveInText, isEmpty, POLICY, WELL_KNOWN_KEYS, zonedDate,
+  addDays, findSensitiveInText, isEmpty, POLICY, redactSensitive, WELL_KNOWN_KEYS, zonedDate,
   type Actor, type Answers, type ApplicationStatus,
 } from '@evisa/core';
-import { decryptJson, encryptJson } from '@evisa/core/server';
+import { decryptJson, encryptJson, hmacSha256 } from '@evisa/core/server';
 import type { Db, DbDeps, Tx } from '../client';
-import { refuse } from '../errors';
-import { accessLog, activityLog, applications, checkResults, checkRuns, orders, outbox, staff, type AccessPurpose } from '../schema';
+import { guarded, refuse } from '../errors';
+import { accessLog, activityLog, applications, checkResults, checkRuns, decisions, orders, outbox, staff, type AccessPurpose } from '../schema';
 
 export interface Ctx {
   tx: Tx;
@@ -22,7 +22,8 @@ export type OrderRow = typeof orders.$inferSelect;
 export type ApplicationRow = typeof applications.$inferSelect;
 
 export function inTx<T>(db: Db, fn: (ctx: Ctx) => Promise<T>): Promise<T> {
-  return db.orm.transaction((tx) => fn({ tx, deps: db.deps, now: db.deps.now() }));
+  // Every database failure is converted here, so no SQL text or bound value leaves the service layer.
+  return guarded(() => db.orm.transaction((tx) => fn({ tx, deps: db.deps, now: db.deps.now() })));
 }
 
 export const today = (ctx: Ctx): string => zonedDate(ctx.now, POLICY.workWeek.timeZone);
@@ -36,7 +37,12 @@ export const needUuid = (s: unknown, what: string): string => (isUuid(s) ? s : r
 /** Staff with a role and a second factor in this session, whose staff row is active. */
 export async function requireStaff(ctx: Ctx, actor: Actor, role?: 'admin'): Promise<{ id: string; role: 'agent' | 'admin'; displayName: string }> {
   if (actor.kind !== 'staff' || !actor.role || !isUuid(actor.id)) refuse('staff_required');
-  if (!(actor.mfaVerifiedAt instanceof Date)) refuse('mfa_required');
+  // A real time, not in the future (five minutes of clock skew allowed), and not older than the maximum age.
+  const at = actor.mfaVerifiedAt;
+  if (!(at instanceof Date) || Number.isNaN(at.getTime())) return refuse('mfa_required');
+  const age = ctx.now.getTime() - at.getTime();
+  if (age < -5 * 60_000) refuse('mfa_required', { reason: 'in_future' });
+  if (age > ctx.deps.mfaMaxAgeMs) refuse('mfa_required', { reason: 'expired', maxAgeMs: ctx.deps.mfaMaxAgeMs });
   const [row] = await ctx.tx.select().from(staff).where(eq(staff.id, actor.id));
   if (!row) return refuse('staff_required');
   if (!row.active) refuse('staff_inactive');
@@ -53,6 +59,18 @@ export function requireSystem(actor: Actor): void {
 export function requireOwner(actor: Actor, order: OrderRow): void {
   if (actor.kind !== 'traveler') refuse('traveler_required');
   if (!order.userId || order.userId !== actor.id) refuse('not_found');
+}
+
+/**
+ * Staff may read only paid orders when asked to (`paidOnly`, else the Db default `staffReadsPaidOnly`):
+ * an unpaid order then answers `not_found`, before anything is decrypted or logged (back office review S3).
+ * Travelers and system actors are not affected.
+ */
+/** Optional input of the staff reads: `true` refuses unpaid orders with `not_found`, `false` allows them even when the Db default is on. */
+export interface PaidOnlyOption { paidOnly?: boolean }
+
+export function staffPaidGate(ctx: Ctx, actor: Actor, order: Pick<OrderRow, 'paidAt'>, paidOnly: boolean | undefined): void {
+  if (actor.kind === 'staff' && (paidOnly ?? ctx.deps.staffReadsPaidOnly ?? false) && !order.paidAt) refuse('not_found', { what: 'order' });
 }
 
 // ---- loading ----
@@ -76,10 +94,29 @@ export async function loadApplication(ctx: Ctx, applicationId: string): Promise<
 export const orderApplications = (ctx: Ctx, orderId: string): Promise<ApplicationRow[]> =>
   ctx.tx.select().from(applications).where(eq(applications.orderId, orderId)).orderBy(applications.position);
 
-export function configFor(ctx: Ctx, countryCode: string): OfferedCountry {
-  const c = ctx.deps.countries(countryCode);
-  if (!c || c.availability !== 'offered') return refuse('country_not_offered', { countryCode });
+/**
+ * The country config to use. Given a code: the current config. Given an order: the current config while it is
+ * unpaid, and exactly the version it was paid under (`orders.config_version`) afterwards, so a later change
+ * to the config file never alters an order in flight.
+ */
+export function configFor(ctx: Ctx, target: string | Pick<OrderRow, 'countryCode' | 'paidAt' | 'configVersion'>): OfferedCountry {
+  if (typeof target === 'string') {
+    const c = ctx.deps.countries(target);
+    if (!c || c.availability !== 'offered') return refuse('country_not_offered', { countryCode: target });
+    return c;
+  }
+  if (!target.paidAt) return configFor(ctx, target.countryCode);
+  const c = ctx.deps.countries(target.countryCode, target.configVersion);
+  // A resolver that ignores the version returns the newest file: never use it for an order paid under another.
+  if (!c || c.availability !== 'offered' || c.version !== target.configVersion)
+    return refuse('config_version_unavailable', { countryCode: target.countryCode, configVersion: target.configVersion });
   return c;
+}
+
+/** As `configFor(order)`, but undefined instead of a refusal (read models that can do without labels). */
+export function configOrNone(ctx: Ctx, order: Pick<OrderRow, 'countryCode' | 'paidAt' | 'configVersion'>): OfferedCountry | undefined {
+  const c = order.paidAt ? ctx.deps.countries(order.countryCode, order.configVersion) : ctx.deps.countries(order.countryCode);
+  return c && c.availability === 'offered' && (!order.paidAt || c.version === order.configVersion) ? c : undefined;
 }
 
 // ---- encrypted answers ----
@@ -104,6 +141,10 @@ export const sealTripAnswers = (key: Uint8Array, orderId: string, answers: Answe
 
 export const strOrNull = (v: unknown): string | null => (typeof v === 'string' && !isEmpty(v) ? v : null);
 
+/** Keyed hash of a government reference (case and spacing ignored), for exact search without sending the typed term to the database. */
+export const referenceIndex = (ctx: Ctx, reference: string): string =>
+  hmacSha256(ctx.deps.passportHmacKey, `govref:v1:${reference.normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '')}`).toString('hex');
+
 /** Passport numbers and dates of birth of every traveler in the order (for the free-text refusal). */
 export async function knownSensitive(ctx: Ctx, order: OrderRow): Promise<{ passportNumbers: string[]; datesOfBirth: string[] }> {
   const out = { passportNumbers: [] as string[], datesOfBirth: [] as string[] };
@@ -119,10 +160,21 @@ export async function knownSensitive(ctx: Ctx, order: OrderRow): Promise<{ passp
   return out;
 }
 
+export const NOTHING_KNOWN = { passportNumbers: [] as string[], datesOfBirth: [] as string[] };
+
+/** Text written by code (an error name, a provider id): cut short and blanked where it looks like passport data. */
+export function cleanSystemText(ctx: Ctx, text: string | null | undefined, max = 300): string | null {
+  if (!text) return null;
+  return redactSensitive(text.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max), {}, { referenceYear: ctx.now.getUTCFullYear() });
+}
+
 /** Refuse free text that holds a passport number or a date of birth. The refusal names kinds and positions only. */
-export function refuseSensitiveText(ctx: Ctx, text: string | null | undefined, known: { passportNumbers: string[]; datesOfBirth: string[] }, field: string): void {
+export function refuseSensitiveText(ctx: Ctx, text: string | null | undefined, known: { passportNumbers: string[]; datesOfBirth: string[] }, field: string, opts: { shapes?: boolean } = {}): void {
   if (!text) return;
-  const found = findSensitiveInText(text, known, { referenceYear: ctx.now.getUTCFullYear() });
+  if (typeof text !== 'string' || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) return refuse('invalid_input', { field });
+  // `shapes: false` is for reference-like fields (a gateway or portal reference is often a long number):
+  // there only the travelers' own passport numbers and dates of birth are refused.
+  const found = findSensitiveInText(text, known, { referenceYear: ctx.now.getUTCFullYear(), shapes: opts.shapes ?? true });
   if (found.length) refuse('sensitive_data_in_text', { field, matches: found });
 }
 
@@ -156,7 +208,7 @@ export async function logAccess(ctx: Ctx, actor: Actor, purpose: AccessPurpose, 
   });
 }
 
-export type OutboxTopic = 'order.paid' | 'info.requested' | 'filing.submitted' | 'decision.recorded' | 'application.status_changed';
+export type OutboxTopic = 'order.paid' | 'info.requested' | 'filing.submitted' | 'decision.recorded' | 'application.status_changed' | 'payment.unmatched' | 'admin.alert';
 
 export async function enqueue(ctx: Ctx, topic: OutboxTopic, orderId: string, payload: Record<string, unknown>): Promise<void> {
   await ctx.tx.insert(outbox).values({ topic, orderId, payload, createdAt: ctx.now });
@@ -165,7 +217,7 @@ export async function enqueue(ctx: Ctx, topic: OutboxTopic, orderId: string, pay
 // ---- checks ----
 
 export async function latestRun(ctx: Ctx, applicationId: string) {
-  const [run] = await ctx.tx.select().from(checkRuns).where(eq(checkRuns.applicationId, applicationId)).orderBy(desc(checkRuns.createdAt), desc(checkRuns.id)).limit(1);
+  const [run] = await ctx.tx.select().from(checkRuns).where(eq(checkRuns.applicationId, applicationId)).orderBy(desc(checkRuns.seq)).limit(1);
   if (!run) return null;
   const results = await ctx.tx.select().from(checkResults).where(eq(checkResults.runId, run.id));
   return { run, results, failuresWithoutOverride: results.filter((r) => r.result === 'fail' && !r.overrideAt).length };
@@ -173,11 +225,16 @@ export async function latestRun(ctx: Ctx, applicationId: string) {
 
 // ---- retention ----
 
+/** Every decision file is kept at least this long after it was recorded. */
+export const DECISION_KEEP_DAYS = 30;
+
 /** When the order's personal data is due for deletion (decision 5 defaults in POLICY.retention). */
-export function purgeAfter(input: { paidAt: Date | null; createdAt: Date; tripEnd: string | null; rejectedAt: Date[] }): Date {
+export function purgeAfter(input: { paidAt: Date | null; createdAt: Date; tripEnd: string | null; rejectedAt: Date[]; decidedAt?: Date[] }): Date {
   const day = 86_400_000;
   if (!input.paidAt) return new Date(input.createdAt.getTime() + POLICY.retention.unpaidDraftDays * day);
   const times = input.rejectedAt.map((d) => d.getTime() + POLICY.retention.afterRefusalDays * day);
+  // A decision recorded late (after the trip-end date passed) is still kept long enough to be downloaded.
+  for (const d of input.decidedAt ?? []) times.push(d.getTime() + DECISION_KEEP_DAYS * day);
   if (input.tripEnd) times.push(Date.parse(`${addDays(input.tripEnd, POLICY.retention.afterTripEndDays + 1)}T00:00:00Z`));
   else times.push(input.paidAt.getTime() + (POLICY.retention.afterTripEndDays + 365) * day);
   return new Date(Math.max(...times));
@@ -188,6 +245,19 @@ export function tripEnd(order: OrderRow, config: OfferedCountry | undefined): st
   if (!order.arrivalDate) return null;
   const stay = config?.products.find((p) => p.code === order.productCode)?.stayDays ?? 90;
   return addDays(order.arrivalDate, stay);
+}
+
+/** Recompute and store `orders.purge_after` from the order as it is now (trip dates, decisions). */
+export async function refreshPurgeAfter(ctx: Ctx, order: OrderRow): Promise<Date> {
+  const rows = await ctx.tx.select({ at: decisions.createdAt, outcome: decisions.outcome }).from(decisions)
+    .innerJoin(applications, eq(applications.id, decisions.applicationId)).where(eq(applications.orderId, order.id));
+  const at = purgeAfter({
+    paidAt: order.paidAt, createdAt: order.createdAt, tripEnd: tripEnd(order, configOrNone(ctx, order)),
+    rejectedAt: rows.filter((r) => r.outcome === 'rejected').map((r) => r.at), decidedAt: rows.map((r) => r.at),
+  });
+  await ctx.tx.update(orders).set({ purgeAfter: at }).where(eq(orders.id, order.id));
+  order.purgeAfter = at;
+  return at;
 }
 
 export { and, eq, isNull, sql };

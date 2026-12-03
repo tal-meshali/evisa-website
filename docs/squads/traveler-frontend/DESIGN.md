@@ -51,7 +51,8 @@ apps/site/
     pricing/page.tsx
     help/page.tsx
     legal/[doc]/page.tsx           terms | privacy | refunds | sub-processors | accessibility
-    apply/start/route.ts           POST: create the draft order, 303 to trip
+    apply/new/page.tsx             step 1 before an order exists (email, dates, trip fields)
+    apply/start/route.ts           POST: create the user and draft order, send the code, 303 to the code page
     apply/[orderId]/layout.tsx     apply shell: band image, stepper, save status
     apply/[orderId]/trip/page.tsx            + trip/continue/route.ts (POST)
     apply/[orderId]/travelers/page.tsx       + travelers/continue/route.ts, travelers/add/route.ts, travelers/remove/route.ts (POST)
@@ -60,9 +61,9 @@ apps/site/
     apply/[orderId]/pay/route.ts             POST: consents, quote, create charge, 303 to the gateway
     apply/[orderId]/pay/return/page.tsx      the gateway sends the browser back here
     apply/[orderId]/confirmation/page.tsx
-    apply/[orderId]/exit/route.ts            POST: "Save and exit", clears the device cookie
     api/payments/webhook/route.ts            POST from the gateway (no UI)
-    dev/stub-pay/[chargeId]/page.tsx         dev only, exists only when PAYMENT_GATEWAY=stub
+    stub-gateway/checkout/route.ts           GET: the payments package's fake page; only when PAYMENT_GATEWAY=stub
+    stub-gateway/complete/route.ts           POST: finish the fake charge, deliver the signed webhook, redirect
     sign-in/page.tsx                         + sign-in/code/page.tsx
     sign-out/route.ts                        POST
     trips/page.tsx                           My trips
@@ -73,7 +74,8 @@ apps/site/
     messages/en.ts                 every traveler-facing string (section 6); t(key, params)
     messages/index.ts              t(), plural(), formatMoney(), formatDate(); locale fixed to 'en' for now
     lib/actor.ts                   resolve the actor for a request (section 1.4)
-    lib/requirements.ts            thin wrapper over the @evisa/core apply-window check
+    lib/requirements.ts            requirement result from core's checkApplyWindow and the product's nationalities
+    lib/fx.ts                      the exchange-rate snapshot handed to quotes (section 9, request 5)
     lib/sections.ts                field key -> form section (section 4.1)
     components/                    site-only components: FormRenderer, FieldControl, DateParts, TravelerList,
                                    SaveStatus, ScanPrefill, RequirementNotice, CheckForm, Gallery, ErrorSummary,
@@ -90,7 +92,7 @@ component. At the time of writing it lists, among others: `PageShell`, `Main`, `
 `Avatar`, `PersonPick`, `Faq`, `SiteHeader`, `SiteFooter`, `ModalDialog`, `EmptyState`, `Data`. If the UI
 package exports an equivalent of a site component in the list above, use theirs and delete the site one
 (the header's phone menu is already covered: `SiteHeader` ships a no-JavaScript `details` menu). If a `dv-` class has no
-React wrapper, use the class directly in JSX; do not restyle. The few classes the site still needs
+React wrapper, use the class directly in JSX; do not restyle. Naming used in this document: a `Notice` called "action" is tone `warning`, "error" is tone `danger`; a `FieldMessage` is the `dv-msg` line under a control; traveler badges are `StatusBadge` with the labels in 6.14 passed in (its built-in labels are the internal status names). The few classes the site still needs
 (section 7.1) are requested from the UI squad; until they land, put them in `apps/site/app/site.css` under
 `@layer dv-site` with the names given there.
 
@@ -114,73 +116,106 @@ Buttons that submit show a pending state: the label stays, a `dv-spinner` is add
 is set, and a second activation is ignored. This is the only "loading" state for navigations; there are no
 skeleton screens, because every page is rendered on the server with its data.
 
-### 1.4 Access: guest device cookie and email-code session
+### 1.4 Access: one rule, an email-code session
 
-There are two ways to be allowed to open an order. `src/lib/actor.ts` resolves them in this order and returns
-the `Actor` the service layer expects (`{ kind: 'traveler', id }`), or nothing.
+The service layer lets a traveler touch an order only when `order.userId === actor.id` (`requireOwner`), and
+`createDraftOrder` needs a traveler actor and an email. The site therefore has one way in, and no anonymous
+"device" access to an order:
 
-1. **Session** (better-auth, email one-time code). Allowed when the session's verified email equals
-   `orders.email` (case-insensitive, trimmed). Works for every state of the order.
-2. **Device cookie** `dv_draft`: a signed, HttpOnly cookie holding up to 5 order UUIDs created on this device,
-   30 days. Allowed only while the order is unpaid, plus the confirmation and pay-return pages of an order paid
-   from this device. It never opens My trips, the fix flow or a download.
+- A **session** (better-auth, email one-time code). `src/lib/actor.ts` turns the session into
+  `{ kind: 'traveler', id: <users.id> }`, where the user row comes from `ensureUser({ email })`.
+- The session is created **during step one**: the traveler types the email on the Trip step, and on
+  Continue we send a 6-digit code and ask for it before the Travelers step opens (3.1). Passport details are
+  never typed before the address is proven to work.
 
 Consequences the coder must keep:
 
-- After `paid_at` is set, `/apply/[orderId]/trip|travelers|documents|review` redirect to
+- `/apply/new` (step one before an order exists) needs no session. Every `/apply/[orderId]/…`, `/trips…`
+  route needs one whose user owns the order.
+- Not signed in: 303 to `/sign-in?next=<requested path>`. Signed in as someone else, or the order does not
+  exist: the "cannot open" state (`apply.noAccess.*`). The two cases look the same; never say whether an
+  order exists.
+- After `paidAt` is set, `/apply/[orderId]/trip|travelers|documents|review` redirect to
   `/apply/[orderId]/confirmation`. A paid order is edited only through the fix flow.
-- No access at all: render the "cannot open" state (`apply.noAccess.*`) with a sign-in button whose `next` is
-  the requested path. Do not say whether the order exists.
 - `next` on sign-in is accepted only when it is a relative path starting with `/trips` or `/apply/`.
 - Links in emails never authenticate. They open `/sign-in?next=...`. A forwarded email gives nobody access.
-- "Save and exit" (`/apply/[orderId]/exit`) removes the order from `dv_draft` and shows where to come back.
-  This is the shared-computer control.
+- Sessions last 30 days on a device; "Sign out" is in the apply aside and on My trips. That is the
+  shared-computer control.
+- Rate limits: code emails 5 per address per hour and 10 per IP per hour; `/apply/start` shares them.
+  Changed after review (section 11): the IP is read only behind trusted proxies, a per-process ceiling
+  bounds a spray, and 10 failed codes per address in 24 hours stop codes for that address.
 
-### 1.5 Service-layer calls
+### 1.5 Service-layer and package calls
 
-`@evisa/db` is being built in parallel and its index was empty when this was written. The names below are
-**requests**. Read `packages/db/src/index.ts` first and map each to the real function. If one is missing, write
-it up in the final report and stub it behind `src/lib/services.ts`; do not put domain logic (fees, statuses,
-completeness, checks) in the app. All calls are `(db, actor, input)` from server code only.
+All service calls are `(db, actor, input)` from server code only. The first table lists functions that
+existed in `packages/db/src/services/` when this was finished; check `packages/db/src/index.ts` for the
+final export list. The second lists what the site needs and was not there yet: these are **requests**. Wrap
+every call in `src/lib/services.ts`; when a requested one is missing, render the generic error state for
+that feature and write it up. Never put domain logic (fees, statuses, checks) in the app. Services refuse
+with a typed code (`not_found`, `order_paid`, `version_conflict`, …); map codes to messages, never show the
+code.
 
-| Requested name | Input | Result the UI needs |
+| Exists | Input | What the site uses |
 |---|---|---|
-| `getCountryState` | `{ code }` | `'live' \| 'draft'` |
-| `createDraftOrder` | `{ countryCode, productCode, arrivalDate?, travelerCount }` | `{ orderId, publicNo }`; creates `travelerCount` empty applications, pins the config version |
-| `getOrderForTraveler` | `{ orderId }` | order (email, country, product, config version, trip dates, `paidAt`, `publicNo`), trip answers, applications (id, answers, per-key versions, display name, status), documents (id, kind, applicationId, state, latest check messages), `completeness` per step and per traveler (`missingKeys`), `repinned?: { addedKeys, invalidatedKeys }` |
-| `saveAnswer` | `{ orderId, applicationId \| null, key, value, expectedVersion }` | `{ ok: true, version, savedAt, check?: { result: 'pass' \| 'fail' \| 'unverified', messageKey?, params? } }` or `{ ok: false, reason: 'version_conflict', current: { value, version } }` or `{ ok: false, reason: 'invalid', messageKey, params? }` |
-| `setOrderEmail` | `{ orderId, email }` | ok, or `invalid` |
-| `setTripDates` | `{ orderId, arrivalDate, departureDate, productCode }` | ok plus the apply-window result |
-| `addTraveler` / `removeTraveler` | `{ orderId }` / `{ orderId, applicationId }` | new list; refuses below 1, above the country's maximum, and after payment |
-| `quoteOrder` | `{ orderId }` or `{ countryCode, productCode, travelers: 1 }` for marketing pages | lines `[{ kind: 'government_fee' \| 'service_fee', travelerRef, amountMinor, currency: 'ILS', original?: { amountMinor, currency, rate, rateDate } }]`, `totalMinor`, `quoteId` |
-| `registerDocument` | `{ orderId, applicationId, kind, file }` | `{ documentId, state: 'processing' \| 'accepted' \| 'rejected', checks: [{ rule, result, messageKey }] }` |
-| `readPassportScan` | `{ orderId, applicationId, file }` | `{ outcome: 'read' \| 'partial' \| 'unreadable', fields: [{ key, value, checkDigitOk }], documentId? }` |
-| `recordNoticeShown` | `{ orderId, noticeKey, version }` | ok (consent-table record that the collection notice was displayed) |
-| `recordConsents` | `{ orderId, accepted: [{ key, version }], quoteId }` | ok; the server takes the text and its hash from the pinned config, not from the browser |
-| `markPaidFromPaymentEvent` | the verified `payment.succeeded` event | idempotent by `providerRef` |
-| `listOrdersForUser` | `{}` (email from the actor) | drafts and paid orders with applications, statuses, filings (reference, filed at), open info requests, decisions (id, outcome, date), purge state |
-| `getInfoRequest` / `resolveInfoRequest` | `{ requestId }` | items `[{ kind: 'field', applicationId, key } \| { kind: 'document', applicationId, documentKind }]`, message, per-item done flag; resolve runs `travelerResolved` |
-| `issueDecisionLink` | `{ decisionId }` | `{ url }` valid 60 seconds; re-checks the file hash; refuses for another user's order |
-| `sendResumeEmail` | `{ orderId }` | ok, or `rate_limited` |
+| `ensureUser` | `{ email }` | `{ userId }` for the session and for creating an order |
+| `createDraftOrder` | `{ countryCode, productCode, email, travelerCount, arrivalDate?, exitDate?, nationality? }` | `OrderView`. Refusals to handle: `country_not_live`, `country_not_offered`, `unknown_product`, `nationality_not_served`, `too_many_travelers` (max 10), `invalid_input` |
+| `resumeOrder` | `{ orderId }` or `{ publicNo }` | `OrderView`: `email`, `countryCode`, `productCode`, `configVersion`, `arrivalDate`, `exitDate`, `paidAt`, `purged`, `tripAnswers`, `tripAnswersVersion`, `applications[]` (`applicationId`, `position`, `isLead`, `status`, `answersVersion`, `answers`, `infoRequest { id, message, items[{ type, key, replaced }] }`, `hasDecision`), `missingConsents`, `price`. An unpaid draft is re-pinned to the newest config version here |
+| `listMyOrders` | `{}` | `OrderSummary[]` (ids, country, product, arrival, `paidAt`, per-application status and `hasDecision`). My trips calls `resumeOrder` per order for names and info requests |
+| `updateTrip` | `{ orderId, arrivalDate?, exitDate?, productCode? }` | Order dates and product; drops any frozen price |
+| `saveTripAnswers` | `{ orderId, answers, expectedVersion }` | `SaveResult { version, issues }` |
+| `saveAnswer` / `saveAnswers` | `{ applicationId, key, value, expectedVersion }` / `{ applicationId, answers, expectedVersion }` | `SaveResult { version, issues: ValidationIssue[] }`. Values are stored even when they have issues. The version is **per application** (and one for the trip answers), not per field. Refusals: `version_conflict { currentVersion }`, `not_editable`, `unknown_field`, `order_purged`. Saving a key that an open info request lists marks that item replaced; on a paid order the checks re-run |
+| `addTraveler` / `removeTraveler` | `{ orderId }` / `{ applicationId }` | New application id and position; refusals as above |
+| `quoteOrder` | `{ orderId, fx }` | `Quote` with one line per traveler per fee kind; nothing stored |
+| `freezePriceSnapshot` | `{ orderId, fx }` | `PriceSnapshotView` (lines with `original`, totals, `fx`, `frozenAt`): the price the charge is created from |
+| `recordConsents` | `{ orderId, consents: [{ key, version, locale }] }` | `{ recorded, missing }`; the text hash is taken server-side from the pinned config |
+| `runChecks` | `{ applicationId }` | Latest check results per field (pass, fail, unverified) |
 
-The apply-window check and the fee maths are pure functions in `@evisa/core`. Requested signature:
-`checkRequirement(config, { nationality, arrivalDate, today })` returning
-`{ result: 'needed' | 'not_needed' | 'too_late' | 'too_early' | 'not_served', applyBy?, opensOn? }`.
-If core does not export it, implement exactly this in `src/lib/requirements.ts` from `timing`:
-`applyBy = arrival − latestDaysBeforeArrival days`, `opensOn = arrival − earliestDaysBeforeArrival days`,
-`today` is the calendar date in `Asia/Jerusalem`; `too_late` when `today > applyBy`; `too_early` when
-`today < opensOn`; `not_served` when the nationality is not in the product's `nationalities`; otherwise
-`needed`. `not_needed` is returned only when the config says a nationality is exempt (section 9, request 3).
+| Requested | Input | Result the UI needs | Until it exists |
+|---|---|---|---|
+| Country state read | `{ code }` | `'live' \| 'draft'` | Treat every offered country as Draft |
+| Step completeness | `{ orderId }` | per step and per traveler: complete or the missing keys and documents | The site derives it with `compileValidator` from `@evisa/core` over the `OrderView` answers and the document list; this is validation, not new logic |
+| Document register | `{ applicationId, kind, file }` | `{ documentId, state: 'processing' \| 'accepted' \| 'rejected', checks: [{ rule, result }] }` and a list of an order's documents | Documents step shows `fees.unavailable`-style error `docs.unavailable` |
+| Passport scan read | `{ applicationId, file }` | `{ outcome: 'read' \| 'unreadable', mrz?, documentId? }` (core already has `parseMrzTd3`; the image-to-text part is the missing piece) | `PASSPORT_SCAN` off |
+| Collection notice shown | `{ orderId, contentHash }` | ok | Skip silently; note it in ASSUMPTIONS |
+| Mark paid from a payment event | the verified `PaymentEvent` | idempotent on `providerRef` + event `id` | Webhook answers 503 so the gateway retries |
+| Order detail for My trips | `{ orderId }` | filings (government reference, filed at), decisions (id, outcome, date, application ids), paid lines | Timeline shows status only; no reference, no download |
+| Resolve info request | `{ infoRequestId }` | runs `travelerResolved`; refuses while an item is not replaced | "Send to our team" disabled with `fix.unavailable` |
+| Decision link | `{ decisionId }` | `{ url }` valid 60 seconds; hash re-checked; owner only | No download button |
+| Exchange rates | none | `FxRate[]` (`from`, `to: 'ILS'`, `rate`, `source`, `asOf`) | `lib/fx.ts` reads `FX_RATES_JSON` from the environment (fake rates in development). A real source is a launch blocker, not a build blocker |
 
-Only `publicProjection(config)` may be passed to a client component. Server components may read the full
-config (for `portal.filingUnit` and `portal.officialUrl`) but must not serialise it into props.
+From the packages:
+
+- `@evisa/countries`: `listCountries()`, `getCountry(code)`, `getCountryBySlug(slug)`,
+  `publicProjection(config)`, `tripDateKeys(config)` (the arrival and exit field keys differ per country:
+  `trip.arrivalDate` / `trip.departureDate` for Sri Lanka and Morocco, `trip.validFrom` / `trip.validTo` for
+  Vietnam). Only the public projection may be passed to a client component. Server components may read the
+  full config (for `portal.filingUnit` and `portal.officialUrl`) but must not serialise it into props.
+- `@evisa/core`: `checkApplyWindow(timing, arrival, today)` returning
+  `{ state: 'too_early' | 'open' | 'too_late', earliestApplyDate, lastSafeApplyDate }`;
+  `checkPassportValidity(timing, { passportExpiry, arrivalDate, exitDate })`; `compileValidator(fields)`,
+  `validateField`, `isFieldActive` (the same validation in the browser and on the server);
+  the pure `quoteOrder(config, { productCode, travelers, arrivalDate, fx })` for marketing pages; `POLICY`.
+- `@evisa/payments`: `createGateway(env)`, `gateway.describe()` (`displayName`, `live`),
+  `createCharge(ChargeRequest)` (`successUrl`, `cancelUrl`, `webhookUrl`, `payerEmail`, lines with
+  `description` and `original { amountMinor, currency, fxRate, fxSource, fxDate }`), `verifyWebhook`.
+- `@evisa/emails`: `renderEmail(kind, payload, POLICY.brand)`, `createMailer(env)`; kinds used by the site
+  directly: `sign_in_code`, `resume_link`.
+- `@evisa/legal`: `listLegalPages('public')`, `getLegalPage(slug, params)`, `COLLECTION_NOTICE(params)`,
+  `notGovernmentLine(brand)`, `DRAFT_BANNER`.
+- `@evisa/ui`: components (1.2) and `formatMoney(amountMinor, currency, { locale })`.
+
+`src/lib/requirements.ts` combines two facts into the result the country page and the Trip step show:
+`not_served` when the chosen passport is not in the product's `nationalities`; otherwise the window state
+(`open` is shown as "needed", plus `too_early`, `too_late`). `today` is the calendar date in
+`Asia/Jerusalem`. `not_needed` is returned only when a config says a nationality is exempt, which the schema
+cannot express yet (section 9, request 3).
 
 ### 1.6 Formats
 
 | Thing | Format | Example |
 |---|---|---|
-| Money charged | `Intl.NumberFormat('en-IL', { style: 'currency', currency: 'ILS' })` on `amountMinor / 100`, tabular numerals | ₪284.00 |
-| Government fee in its own currency | `Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'code' })` | USD 77.00 |
+| Money charged | `formatMoney(amountMinor, 'ILS')` from `@evisa/ui` (integer minor units, never a float), tabular numerals | ₪284.00 |
+| Government fee in its own currency | Rendered by `FeeSummary` from `original: { amountMinor, currency }`; elsewhere `formatMoney(amountMinor, currency)` | $154.00 |
 | Calendar date | day, short month, year; never numeric-only | 12 May 2027 |
 | Date range | `format.dateRange` message | 12 May to 24 May 2027 |
 | Instant | date + 24-hour time in `Asia/Jerusalem`, followed by "Israel time" the first time it appears on a page | 3 May 2027, 14:02 Israel time |
@@ -207,8 +242,9 @@ client component on that page. **Calls**: service-layer functions (section 1.5).
 | `/visa/[slug]` | Country page, offered or coming soon; requirements notice | Static per slug, revalidate 5 minutes | `Country.dc.html` |
 | `/pricing` | Both fees for every offered country | Static, revalidate 1 hour | New; `dv-fees` from `Country.dc.html` aside |
 | `/help` | Help and contact | Static | New; prose layout of `Country.dc.html` main column |
-| `/legal/[doc]` | Terms, privacy, refunds, sub-processors, accessibility | Static | New; same prose layout |
-| `/apply/start` (POST) | Create the draft order | Handler | `Country.dc.html` "Start application" |
+| `/legal/[doc]` | Every public page of `@evisa/legal` | Static | New; same prose layout |
+| `/apply/new` | Step 1 before an order exists | Dynamic, no session needed | `ApplyTrip.dc.html` |
+| `/apply/start` (POST) | Create user and draft order, send the code | Handler | `ApplyTrip.dc.html` Continue |
 | `/apply/[orderId]/trip` | Step 1: email, dates, trip fields | Dynamic | `ApplyTrip.dc.html` |
 | `/apply/[orderId]/travelers` | Step 2: one traveler at a time | Dynamic | `ApplyTravelers.dc.html` |
 | `/apply/[orderId]/documents` | Step 3: uploads per traveler | Dynamic | `ApplyDocuments.dc.html` |
@@ -216,14 +252,13 @@ client component on that page. **Calls**: service-layer functions (section 1.5).
 | `/apply/[orderId]/pay` (POST) | Record consents, create the charge, redirect to the gateway | Handler | Replaces the card fields in `ApplyReview.dc.html` |
 | `/apply/[orderId]/pay/return` | Landing after the gateway | Dynamic | New; centred `dv-screen` like `Confirmation.dc.html` |
 | `/apply/[orderId]/confirmation` | Payment received, what happens next, receipt | Dynamic | `Confirmation.dc.html` |
-| `/apply/[orderId]/exit` (POST) | Save and exit on this device | Handler | New |
 | `/api/payments/webhook` (POST) | Gateway event to service layer | Handler | None |
 | `/sign-in`, `/sign-in/code` | Email, then 6-digit code | Dynamic | New; `dv-field` and `dv-btn` in a 640 column |
 | `/sign-out` (POST) | End the session | Handler | None |
 | `/trips` | My trips: drafts, orders, actions, downloads | Dynamic, session required | `MyTrips.dc.html` |
 | `/trips/[orderNo]/fix/[requestId]` | Fix what the agent asked for | Dynamic, session required | New; form parts from `ApplyTravelers.dc.html`, tiles from `ApplyDocuments.dc.html` |
 | `/trips/[orderNo]/decisions/[decisionId]/download` (POST) | Issue the 60-second link | Handler, session required | `MyTrips.dc.html` download button |
-| `/dev/stub-pay/[chargeId]` | Stand-in gateway page for development | Dynamic, dev only | None |
+| `/stub-gateway/checkout`, `/stub-gateway/complete` | The payments package's fake payment page and its completion | Handlers, only with the stub gateway | None (HTML comes from `@evisa/payments`) |
 
 Shared chrome: `SiteHeader.dc.html` and `SiteFooter.dc.html` on every page. Header links: Destinations (`/#destinations`),
 Pricing, Help, and the My trips button. Footer links: Pricing, Refund policy, Privacy and your data, Terms,
@@ -239,7 +274,7 @@ and absent from the sitemap.
 - **Purpose**: say what the service is and is not; let a traveler check a destination and date; show
   destinations with both fees.
 - **Server**: everything except the gallery behaviour and the menu. Reads `listCountries()`,
-  `getCountryState` per offered country, `quoteOrder({ countryCode, productCode, travelers: 1 })` per Live
+  the country state per offered country, the pure core `quoteOrder(config, …)` for one traveler per Live
   country for the cards and for the "Two fees" example (the first Live country, 2 travelers).
 - **Client**: `Gallery` only (search filter, scroll-snap dots; behaviour as the script in `Main.dc.html`:
   dots count pages from the track width, dot click scrolls by one card, `behavior: 'auto'` under reduced
@@ -264,13 +299,13 @@ and absent from the sitemap.
 
 - **Purpose**: one indexable page per country: what the visa is, what is needed, both fees, the official
   link, and the start button.
-- **Server**: `getCountry(slug)`; unknown slug is `notFound()`. For offered countries also `getCountryState`
+- **Server**: `getCountryBySlug(slug)`; unknown slug is `notFound()`. For offered countries also the country state
   and a one-traveler quote. `generateStaticParams` from `listCountries()`. `generateMetadata` uses
   `meta.country`, `meta.country.description` and `meta.country.soon`; canonical is the clean URL without query. JSON-LD: `FAQPage` from the fixed question plus
   `content.faqs`, and `BreadcrumbList`. JSON-LD is emitted as a `<script type="application/ld+json">` with the
   CSP nonce.
 - **Client**: `RequirementNotice` only. It reads `arrive`, `n`, `passport` with `useSearchParams` inside a
-  `Suspense` boundary and calls `checkRequirement` with the public projection passed as props. This keeps the
+  `Suspense` boundary and calls `lib/requirements.ts` (core's `checkApplyWindow`) with the public projection passed as props. This keeps the
   page static. It renders nothing when `arrive` is absent.
 - **Variant A, offered and Live** (`Country.dc.html` as designed): breadcrumb; H1 `{country} {product}`;
   summary from `content.summary`; the private-service line `country.private` directly under the summary;
@@ -278,12 +313,13 @@ and absent from the sitemap.
   "What you need" built from `timing.passportValid*`, `documents` and a fixed last item; "Questions" with the
   fixed first question open, then `content.faqs`. Aside: `FeeSummary` for one traveler, the rate footnote
   (3.3), the start form, the apply-by line when a date is known, and below it the official-site notice.
-  The start control is a `<form method="post" action="/apply/start">` with hidden `country`, `product`,
-  `arrive`, `n` and one primary button. With more than one product, a Visa select sits above the button.
+  The start control is a `<form method="get" action="/apply/new">` with hidden `country`, `arrive`, `n` and
+  one primary button. With more than one product, a Visa select (`product`) sits above the button. Nothing
+  is created by pressing it, so crawlers and link previews cannot create orders.
 - **Variant B, offered but Draft**: same page, `noindex`. The aside shows `FeeSummary` only if a quote is
-  available, no start button, and the notice `country.draft.*`. On non-production environments with
-  `ALLOW_DRAFT_ORDERS=1` the start button is shown under a visible `country.draft.testMode` line so staging
-  can run the full flow. `/apply/start` enforces the same rule.
+  available, no start button, and the notice `country.draft.*`. `createDraftOrder` refuses a Draft country
+  on its own (`country_not_live`). Staging runs the full flow by switching the country Live in its own
+  database, not by a bypass in the site.
 - **Variant C, coming soon** (`ComingSoonCountry`): breadcrumb; H1 `country.soon.title`; `content.summary`;
   a `Notice` (info) `country.soon.notice.*`; one secondary button linking to `officialUrl`
   (`rel="noopener noreferrer external"`, opens in the same tab); the fixed "Is this the official government
@@ -322,22 +358,41 @@ and absent from the sitemap.
   `POLICY.workWeek`), "We are a private company" (`help.private.*`), common questions (`help.q.*`), and how to
   ask for a copy, correction or deletion of data (`help.data.*`). No contact form in release 1; the address is
   a `mailto:` link.
-- **Legal**: `doc` is one of `terms`, `privacy`, `refunds`, `sub-processors`, `accessibility`; anything else
-  is `notFound()`. Body comes from `@evisa/legal`. The site adds the H1, a "Last updated" line if the package
-  gives a date, and, while any `[PLACEHOLDER]` remains in the text, a `Notice` (action) `legal.draft` at the
-  top. `refunds` reads `POLICY.refunds`; `privacy` reads `POLICY.retention`.
+- **Legal**: `doc` must be a slug from `listLegalPages('public')` (today: `terms`, `privacy`, `refunds`,
+  `pricing`, `sub-processors`, `accessibility`, `not-government`, `collection-notice`); anything else,
+  including the internal slugs, is `notFound()`. `getLegalPage(slug, params)` is called with `POLICY.brand`,
+  `retention`, `refunds`, `vat`, `chargeCurrency` and the list of Live countries with their official links.
+  It returns Markdown: render it to React with a Markdown renderer that does not pass raw HTML through
+  (add `react-markdown` to `apps/site`), headings starting at H2 under the page's H1 (`title`). While the
+  page is a draft (`draft: true`, always today) show its `banner` in a `Notice` (warning) above the text.
+  `/legal/pricing` is linked from `/pricing`, not from the footer.
 - **Layout**: one column, `--container-form` wide, serif H1, sans body, the "prose" class (7.1).
 - **States**: package export missing at build time: the page renders the H1 and `legal.missing`, so links
   never 404.
 
-### 2.6 Start `/apply/start` (POST)
+### 2.6 Step one before an order exists: `/apply/new` and `/apply/start`
 
-Input: `country` (alpha-2), `product`, optional `arrive`, optional `n` (1 to 10, default 1).
-Steps: Origin check; country offered; state Live (or draft orders allowed); product exists; when `arrive` is
-present, `checkRequirement` is not `too_late`/`not_served`; `createDraftOrder` with a guest actor; add the
-order id to `dv_draft`; 303 to `/apply/[orderId]/trip`.
-Failures answer 303 back to `/visa/[slug]?start=unavailable` (the page shows `country.start.unavailable`), or
-`?start=limit` when the request is rate-limited (10 starts per hour per IP; `country.start.limit`).
+`/apply/new?country=MA&product=…&arrive=YYYY-MM-DD&n=2` renders the Trip step (2.8) with no order behind it.
+Unknown or Draft country, or a coming-soon one: redirect to the country page with `?start=unavailable`.
+Nothing is saved while the traveler types here, and the save line says so (`save.notYet`). The page needs
+no JavaScript; with it, fields validate on blur as in 4.5.
+
+> **Changed after review (B1, section 11.1).** No `ensureUser`, no `createDraftOrder` and no answers in the
+> database before the code is verified. The steps below are kept for history; what the site does now is in 11.1.
+
+Continue posts the whole form to `/apply/start`. Steps: Origin check; rate limit; validate email, dates and
+required trip fields with the country's validator (failure: re-render `/apply/new` with the values, the
+error summary and field messages; values travel in the POST response, never in the URL); requirement is not
+`too_late` or `not_served`; `ensureUser({ email })`; `createDraftOrder` as that user with country, product,
+email, dates and traveler count; `saveTripAnswers` for the trip-level answers; then:
+
+- if a session for the same email already exists: 303 to `/apply/[orderId]/travelers`;
+- otherwise send the sign-in code (`sign_in_code` email), remember the email being verified in a short-lived
+  HttpOnly cookie, and 303 to `/sign-in/code?next=/apply/[orderId]/travelers` (2.14, with the apply wording).
+
+Failures of the service answer back on `/apply/new` with `country.start.unavailable` (country not live or
+not offered) or `country.start.limit` (rate limit). An order whose code is never entered holds trip details
+only and is deleted with the other unpaid drafts.
 
 ### 2.7 Apply shell (layout for the four steps)
 
@@ -347,49 +402,59 @@ then `main.dv-wrap` containing the stepper and the two-column area.
 - **Stepper** (`Stepper` from `@evisa/ui`): Trip, Travelers, Documents, Review and pay. A step is `done` when
   the server's `completeness` says so; done steps are links; the current step has `aria-current="step"`;
   upcoming steps are text. The compact line `apply.stepper.compact` shows under 480 px of stepper width.
-- **Aside** on Trip, Documents, Review: order summary panel (H2 `{country} {product}`, line
-  `apply.summary.line`, `FeeSummary` from `quoteOrder`), then `SaveStatus`, then the "Email me a link"
-  control, then "Save and exit". On Travelers the aside is the traveler list instead (2.8); `SaveStatus` and
-  the two controls follow it.
-- **Guard** (in the layout, every request): resolve the actor; no access gives the no-access state; paid order
-  redirects to confirmation; a step whose predecessors are incomplete redirects to the first incomplete step
+- **Aside** on Trip, Documents, Review: order summary card (H2 `{country} {product}`, line
+  `apply.summary.line`, `FeeSummary` from `quoteOrder` with the rates from `lib/fx.ts`), then `SaveStatus`,
+  then the "Email me a link" control, then the signed-in line with Sign out. On Travelers the aside is the
+  traveler list instead (2.9); `SaveStatus` and the two controls follow it. On `/apply/new` the aside shows
+  the summary from the pure core quote and `save.notYet`; no other controls.
+- **Guard** (in the layout, every request): no session redirects to sign-in; `resumeOrder` refusing gives
+  the no-access state; paid order redirects to confirmation; a step whose predecessors are incomplete redirects to the first incomplete step
   with `?notice=finish-first`, which renders `apply.finishFirst` as a `Notice` above the H1.
-- **Config changed** (`repinned` returned): a `Notice` (action) `apply.repinned.*` above the H1 on every step
-  until the traveler has visited each affected field. Affected fields get the `field.new` or
-  `field.checkAgain` message under them.
+- **Config changed**: `resumeOrder` re-pins an unpaid draft to the newest config. The layout keeps the last
+  seen `configVersion` in a plain cookie per order (a number, nothing personal); when the returned version is
+  higher it shows a `Notice` (warning) `apply.repinned.*` above the H1 for that visit. Fields that are now
+  required and empty, or whose saved value now fails validation, show up through the normal completeness and
+  error paths; fields with no saved value that are new get `field.new` under them.
 
-### 2.8 Step 1, Trip `/apply/[orderId]/trip`
+### 2.8 Step 1, Trip: `/apply/new` and `/apply/[orderId]/trip`
 
 - **Purpose**: capture the email, the dates and the trip-level answers; check the apply window.
-- **Server**: `getOrderForTraveler`, `quoteOrder`. Renders the whole form with saved values.
-- **Client**: `FormRenderer` in trip mode (save on blur), `SaveStatus`.
-- **Fields, in this order** (`dv-fields` two-column grid at 1440, one column at 390):
-  1. **Email** (full width, first field; section 3.1).
+- **Two modes, one form.** New (`/apply/new`, 2.6): nothing saved until Continue. Existing
+  (`/apply/[orderId]/trip`, session required): values come from `resumeOrder`, every field saves on blur.
+- **Server**: config; in existing mode `resumeOrder` and `quoteOrder`; in new mode the pure core quote for
+  `n` travelers.
+- **Client**: `FormRenderer` in trip mode, `SaveStatus`.
+- **Fields, in this order** (`FieldsGrid`: two columns at 1440, one at 390):
+  1. **Email** (full width, first; section 3.1). It is the config's shared trip field `email`; the renderer
+     moves it to the top. New mode: editable. Existing mode: read-only text with `trip.email.fixed`.
   2. Destination: read-only text `{country}` with a link `trip.changeDestination` to `/#destinations`. Not a
      select: an order belongs to one country.
-  3. Visa: a select when the config has more than one product; otherwise read-only text.
-  4. Arrival date, with the apply-window message under it (`dv-msg--ok` or `dv-msg--error`).
-  5. Departure date.
-  6. Every config field with `level: 'trip'`, shared scope first, then country scope under the sub-heading
-     `form.onlyFor`. Reserved keys rendered by the fixed fields above and skipped if they appear in config:
-     `email`, `trip.arrivalDate`, `trip.departureDate`.
-- **Continue** (`POST trip/continue`): server validates email, dates (departure on or after arrival; stay not
-  longer than `stayDays`; arrival not `too_late`), required trip fields. On failure: 303 back with
-  `?errors=1`; the page renders the error summary and field errors from the server's validation of saved
-  values. On success: 303 to travelers.
+  3. Visa: a select when the config has more than one product; otherwise read-only text. Saved with
+     `updateTrip`.
+  4. Arrival date and departure date: the two config fields named by `tripDateKeys(config)`, with the config's
+     labels. The apply-window message sits under the arrival date (`FieldMessage` ok or error). Saved with
+     `updateTrip` (order columns) and `saveTripAnswers` in one Server Action.
+  5. Every other config field with `level: 'trip'`, shared scope first, then country scope under the
+     sub-heading `form.onlyFor`.
+- **Continue**: new mode, 2.6. Existing mode (`POST trip/continue`): the server validates dates (exit on or
+  after arrival; stay not longer than `stayDays`; arrival not `too_late`) and required trip fields. Failure:
+  303 back with `?errors=1`; the page renders the error summary and messages from validating the saved
+  values. Success: 303 to travelers.
 - **States**
-  - Empty: all fields blank except what the country page passed (`arrive`, `n`). `SaveStatus` reads
-    `save.idle`.
-  - Saving, saved, failed, conflict: sections 4.6 to 4.8.
+  - New and empty: fields blank except what the country page passed (`arrive`, `n`); `save.notYet`.
+  - Signed in already when opening `/apply/new`: the email is prefilled with the session's address and
+    read-only (`trip.email.signedIn`); Continue goes straight to Travelers.
+  - Existing: saving, saved, failed, conflict: sections 4.6 to 4.8.
   - Window: inside (`trip.window.ok`), too early (`trip.window.early`, Continue allowed), too late
     (`trip.window.late`, Continue refused), stay too long (`trip.stay.tooLong`).
-  - Travelers count is not asked here. The summary line shows the number of travelers on the order.
+  - The number of travelers is not asked here. The summary line shows it.
 
 ### 2.9 Step 2, Travelers `/apply/[orderId]/travelers`
 
 - **Purpose**: collect each traveler's answers, one traveler on screen at a time.
 - **URL**: `?t=<applicationId>` selects the traveler. Without it, the first incomplete traveler, or the first.
-- **Server**: `getOrderForTraveler`; `recordNoticeShown` the first time this step is rendered for the order.
+- **Server**: `resumeOrder`; the collection notice from `@evisa/legal`; the notice-shown record the first
+  time this step is rendered for the order (requested call).
 - **Client**: `ScanPrefill`, `FormRenderer` in traveler mode, `TravelerList` (only for the remove dialog),
   `SaveStatus`.
 - **Order of content** (DOM order, which is also the visual order; placement in 7.2):
@@ -414,9 +479,9 @@ then `main.dv-wrap` containing the stepper and the two-column area.
 ### 2.10 Step 3, Documents `/apply/[orderId]/documents`
 
 - **Purpose**: collect the files the country config lists, per traveler.
-- **Server**: `getOrderForTraveler` (documents and their states), config `documents`.
+- **Server**: `resumeOrder`, the order's documents (requested call), config `documents`.
 - **Client**: one `UploadTile` per traveler per document spec; upload goes to `POST documents/upload`
-  (multipart, fields `applicationId`, `kind`, `file`), which calls `registerDocument`. Without JavaScript the
+  (multipart, fields `applicationId`, `kind`, `file`), which calls the document-register service. Without JavaScript the
   same form posts and the handler answers 303 back to the page.
 - **Layout** (`ApplyDocuments.dc.html`): H1 `docs.title`; lead chosen by what the config asks
   (`docs.lead.gov`, `docs.lead.checkOnly`, `docs.lead.mixed`); the storage notice `docs.storage` with the lock
@@ -432,23 +497,23 @@ then `main.dv-wrap` containing the stepper and the two-column area.
 
 - **Purpose**: let the traveler read everything back, make the declarations, see the total, and leave for the
   payment page. No card fields (3.4).
-- **Server**: `getOrderForTraveler`, `quoteOrder`, config `declarations`. Entirely server-rendered; the only
+- **Server**: `resumeOrder` (answers and `missingConsents`), `quoteOrder`, config `declarations`. Entirely server-rendered; the only
   client code is the pending state on the button and client-side required-checkbox validation.
 - **Order of content**: H1, lead; Trip section with Edit link; one section per traveler with Edit link
-  (`?t=`), showing every answered field in the form's section order as a `dl` (label, value; sensitive values
-  in `dv-data`; documents as a comma list of labels); the email row `review.email` with Edit; Declarations
+  (`?t=`), showing every answered field in the form's section order as a `DefinitionList` (label, value;
+  sensitive values in `Data`; documents as a comma list of labels); the email row `review.email` (read-only); Declarations
   (3.5); the order summary; the redirect notice; actions Back and the pay button. The order summary is in
   the aside at 1440 as designed; at 390 the aside would wrap below the pay button, so on this step the same
   `FeeSummary` is also rendered in the main column under the H2 `review.fees.title`, directly above Payment,
   and each copy is hidden at the other width (`dv-only-wide`, `dv-only-narrow`, section 7.1). The total is
   therefore always above the pay button. The declarations,
-  the hidden `quoteId` and `shownTotalMinor`, and the pay button are one `<form method="post" action="pay">`.
+  the hidden `shownTotalMinor`, and the pay button are one `<form method="post" action="pay">`.
 - **States**
   - Ready: as above.
   - Too early to pay: the pay button is replaced by `Notice` info `review.early.*`; declarations are hidden.
   - Became too late since the order started: `Notice` action `review.late.*`; no pay button.
-  - Returned from the gateway without paying: `Notice` info `review.pay.cancelled` or action
-    `review.pay.declined` at the top, focus on it.
+  - Returned from the gateway without paying: `Notice` info `review.pay.back` at the top, focus on it. The
+    site is not told why (declined or cancelled), so one message covers both.
   - Declarations missing on submit: error summary plus `review.decl.required` under each unticked box.
   - Total changed (rate moved between page load and submit): back on review with `review.total.changed` and
     the new summary.
@@ -458,10 +523,18 @@ then `main.dv-wrap` containing the stepper and the two-column area.
 ### 2.12 Pay `/apply/[orderId]/pay` (POST) and return
 
 Handler steps, in order; any failure answers 303 to review with the matching state from 2.11:
-Origin and actor; order unpaid; `completeness` all true; every declaration key of the pinned config present
-in the form; window is `needed`; `quoteOrder` and compare `totalMinor` with `shownTotalMinor`;
-`recordConsents`; `gateway.createCharge` with the two kinds of lines, `orderPublicNo`, return URL
-`/apply/[orderId]/pay/return`; 303 to the gateway's URL.
+
+1. Origin and session; `resumeOrder`; order unpaid; every step complete; window state is `open`.
+2. Every declaration key of the pinned config is present in the form. `recordConsents` with key, version and
+   locale; `missing` must come back empty.
+3. `freezePriceSnapshot` with the current rates. If its `totalMinor` differs from the form's
+   `shownTotalMinor`, stop and return to review with `review.total.changed` (nothing is charged).
+4. `gateway.createCharge`: `orderPublicNo`, `currency: 'ILS'`, `payerEmail` = order email, one
+   `government_fee` and one `service_fee` line per traveler from the snapshot (`travelerRef` = application
+   id; `description` from `pay.line.gov` / `pay.line.service`; `original` with the rate, its source and date
+   on government lines), `successUrl` and `cancelUrl` = `/apply/[orderId]/pay/return` (the cancel one with
+   `?back=1`), `webhookUrl` = `/api/payments/webhook`, `locale: 'en'`.
+5. 303 to `redirectUrl`.
 
 `/apply/[orderId]/pay/return` (page). The webhook, not this page, marks the order paid. The page reads the
 order and:
@@ -469,28 +542,33 @@ order and:
 | Situation | What it does |
 |---|---|
 | `paidAt` set | Redirect to confirmation. |
-| Not paid and the gateway's return says cancelled or failed (an untrusted hint used only to pick copy) | Redirect to review with `?payment=cancelled` or `?payment=declined`. |
+| Not paid and `?back=1` (the gateway's cancel URL; an untrusted hint used only to pick copy) | Redirect to review with `?payment=back`. |
 | Not paid, no hint, fewer than 10 checks so far | "Confirming your payment" (`payreturn.pending.*`) with a spinner, a `<meta http-equiv="refresh" content="4">` to the same URL with `?n=` increased, and a "Check now" link. |
 | Still not paid after 10 checks | `payreturn.slow.*`: no auto refresh, a "Check again" button, the order number, the support address. It says plainly: do not pay again. |
 
-`/api/payments/webhook`: read the raw body, `gateway.verifyWebhook`, on `payment.succeeded` call
-`markPaidFromPaymentEvent` with a system actor; answer 200. Bad signature: 400, nothing written. The
-payment-received email is sent by the outbox, not by this handler.
+`/api/payments/webhook`: `await request.text()` for the raw body, `gateway.verifyWebhook`. On
+`payment.succeeded` call the mark-paid service with a system actor (idempotent on `providerRef` + event
+`id`); on `payment.failed` do nothing to the order; answer 200. `WebhookVerificationError` with code
+`replayed` answers 200, every other code 400, and nothing is written. The payment-received email is sent
+from the outbox (`order.paid`), not by this handler.
 
-`/dev/stub-pay/[chargeId]`: only when `PAYMENT_GATEWAY=stub`; 404 otherwise. A plain page titled
-`stub.title` with three buttons: simulate paid, simulate declined, cancel. It has no card fields and carries a
-permanent `Notice` `stub.notice`. If the payments squad's `StubGateway` serves its own page, delete this route.
+Stub gateway (development and staging only; both routes answer 404 unless `PAYMENT_GATEWAY=stub`):
+`/stub-gateway/checkout?ref=` returns `gateway.renderCheckoutPage(ref, { actionUrl: '/stub-gateway/complete',
+nonce })` as a full HTML document. It is the payments package's page, titled "Test payment page, no real card
+is charged", with both fee sections and three buttons and no card fields. `/stub-gateway/complete` (POST
+`ref`, `outcome`) calls `completeStubCharge`, POSTs the returned `rawBody` with its `headers` to the
+returned `url` (our own webhook), then redirects the browser to `redirectTo`. One gateway instance per
+process; set `PAYMENT_STUB_STORE_DIR`.
 
 ### 2.13 Confirmation `/apply/[orderId]/confirmation`
 
 - **Purpose**: confirm payment, set expectations, show the two-line receipt, explain how to come back.
-- **Server**: `getOrderForTraveler` (must be paid, otherwise redirect to review), the stored order lines (not
-  a fresh quote).
+- **Server**: `resumeOrder` (must be paid, otherwise redirect to review); the receipt is `OrderView.price`,
+  the frozen snapshot that was charged, never a fresh quote.
 - **Layout** (`Confirmation.dc.html`, one centred column): success mark; H1; order number and receipt email;
   "What happens next" timeline (Paid: done with time; We check: current; Filed: upcoming; Decision:
   upcoming); Receipt (`FeeSummary` from the paid lines, with the rate line); the "How to track this order"
-  notice (replaces "Save your details for next time"); one primary button "Track this order"
-  (`/sign-in?next=/trips`, or `/trips` when a session exists). The "Create an account" button is removed:
+  notice (replaces "Save your details for next time"); one primary button "Track this order" to `/trips`. The "Create an account" button is removed:
   saved travelers are release 2, and an email code is the account.
 - **States**: only "paid". No passport-grade data appears on this page.
 
@@ -501,7 +579,8 @@ permanent `Notice` `stub.notice`. If the payments squad's `StubGateway` serves i
   `inputmode="email"`), button "Send me a code". POST to the auth library; always answers 303 to
   `/sign-in/code` whether or not the email has orders. The email being verified is kept server-side in a
   short-lived HttpOnly cookie, not in the URL.
-- **Step 2** `/sign-in/code`: H1, line naming the email with a "Use another email" link, Code field (one
+- **Step 2** `/sign-in/code`: H1, line naming the email (`signin.code.lead`, or `signin.code.lead.apply`
+  when `next` starts with `/apply/`, which explains why we ask before the traveler details) with a "Use another email" link, Code field (one
   input, `inputmode="numeric"`, `autocomplete="one-time-code"`, `maxlength="6"`, `dv-input--latin`), button
   "Sign in", and a "Send a new code" button. Success: 303 to the validated `next` or `/trips`.
 - **States**: wrong code (`signin.code.wrong`), expired code (`signin.code.expired`), too many attempts
@@ -513,7 +592,8 @@ permanent `Notice` `stub.notice`. If the payments squad's `StubGateway` serves i
 
 - **Purpose**: every order for the signed-in email: continue a draft, see status, fix what is needed,
   download decisions.
-- **Server**: session required (otherwise 303 to `/sign-in?next=/trips`); `listOrdersForUser`. No client code.
+- **Server**: session required (otherwise 303 to `/sign-in?next=/trips`); `listMyOrders`, then `resumeOrder` and the
+  order-detail call per order. No client code.
 - **Layout** (`MyTrips.dc.html`): H1; signed-in line `trips.signedInAs` with a Sign out button; action
   notices, one per open info request, newest first (`dv-notice--action`, `role="status"`); then one `article`
   per order, in this order: orders with an action, other open orders by arrival date, drafts, finished orders.
@@ -531,13 +611,16 @@ permanent `Notice` `stub.notice`. If the payments squad's `StubGateway` serves i
 
 - **Purpose**: the traveler replaces exactly what the agent asked for, then sends it back. Reached from the
   action-needed email (via sign-in) and from My trips.
-- **Server**: session required; `getInfoRequest`; config for the listed fields and documents.
+- **Server**: session required; `resumeOrder({ publicNo })`; the request is the `infoRequest` of one
+  application (`requestId` = its `id`; items are `{ type: 'field' | 'document', key, replaced }`); config for
+  the listed fields and documents.
 - **Client**: `FormRenderer` in subset mode (only the requested keys, grouped by traveler, same save-on-blur),
   `UploadTile` for requested documents.
-- **Layout**: breadcrumb back to My trips; H1 `fix.title`; order line; the agent's message in a bordered
-  block headed `fix.message.title` (rendered as plain text, line breaks kept, no HTML); then per traveler an
+- **Layout**: breadcrumb back to My trips; H1 `fix.title`; order line; the agent's message, when there is one, in a
+  bordered block headed `fix.message.title` (rendered as plain text, line breaks kept, no HTML); then per traveler an
   H2 and the requested items; a line `fix.disagree`; the button "Send to our team"
-  (`POST fix/[requestId]/send`, calls `resolveInfoRequest`).
+  (`POST fix/[requestId]/send`, calls the resolve service). Saving a requested field or uploading a requested
+  document marks its item `replaced` on the server; the page shows `fix.item.done` from that flag.
 - **States**: nothing done yet (button present; pressing it lists what is still open in the error summary);
   some done (each done item shows `fix.item.done`); all done; sent (303 to `/trips?sent=1`, success notice
   `trips.sent`); already resolved (`fix.resolved` with a link back); the server's checks fail again on send
@@ -545,7 +628,7 @@ permanent `Notice` `stub.notice`. If the payments squad's `StubGateway` serves i
 
 ### 2.17 Decision download (POST)
 
-Session required. `issueDecisionLink`; on success 303 to the signed URL, so the browser downloads the
+Session required. The decision-link service; on success 303 to the signed URL, so the browser downloads the
 government's file byte for byte with its original file name. Refusals: 303 to
 `/trips?download=unavailable#DV-…`. The button is a form, not a link, so link previews and prefetch never
 issue a file link. Nothing about the file is cached by the site.
@@ -566,39 +649,52 @@ Each item names the design file it changes, what is built instead, and the messa
 ### 3.1 Email capture at step one
 
 - **Where**: the first field of the Trip step, full width, above the two-column grid (`ApplyTrip.dc.html`
-  form). Label `trip.email.label`, hint `trip.email.hint`. `type="email"`, `autocomplete="email"`,
-  `inputmode="email"`, `spellcheck="false"`, `autocapitalize="none"`, `dir="ltr"`.
-- **Required** to continue from Trip. It is saved on blur like any field (`setOrderEmail`). It is not
-  verified at this point: verification happens the first time the traveler signs in with a code.
-- **Why it is honest**: the hint says what the address is used for and that it is the way back in. There is no
-  marketing opt-in in release 1, so there is no checkbox.
-- **Editable** until payment: on Trip, and through the Edit link on the `review.email` row.
-- **Effect on other screens**: the aside's saved line can now truthfully say "come back on any device" once
-  an email is saved; before that it says `save.idle.noEmail`. The "Email for the receipt" field in
-  `ApplyReview.dc.html` is removed; Review shows the email as a read-only row.
-- **Resume**: the aside button `save.resume.button` sends the resume email (6.14). The email's link opens
-  `/sign-in?next=/apply/[orderId]/trip`; the apply guard then sends the traveler to the right step.
+  form). It is the config's shared trip-level field `email`, moved to the top by the renderer. Label
+  `trip.email.label`, hint `trip.email.hint`. `type="email"`, `autocomplete="email"`, `inputmode="email"`,
+  `spellcheck="false"`, `autocapitalize="none"`, `dir="ltr"`.
+- **Required**, and **confirmed with a 6-digit code before the Travelers step.** Continue on step one creates
+  the order under that email, sends the code and shows the code page (`signin.code.title`,
+  `signin.code.lead.apply`). Entering the code signs the traveler in and opens Travelers.
+- **Why confirm here.** The service layer ties an order to the user who owns the email. An unconfirmed,
+  mistyped address would put a family's passport details in a stranger's account, and would also mean the
+  receipt and the decision email never arrive. One code, asked before the first passport field, removes
+  both. It also makes "come back on any device" true from this point: there is no second, device-only way
+  into an order.
+- **Typing help**: on blur, if the domain is a near miss of a common one (`gmial.com`, `gmail.co`,
+  `hotmial.com`, `yaho.com`, `walla.co`), show the neutral message `trip.email.suggest` with a button that
+  applies the suggestion. Never auto-correct.
+- **Not editable after the order exists.** The Trip step then shows the address as text with
+  `trip.email.fixed`. A wrong address is fixed on the code page ("Use another email" returns to `/apply/new`
+  with the values; the first draft is left to expire).
+- **No marketing opt-in** in release 1, so there is no checkbox; the hint says "No marketing".
+- **Effect on other screens**: the "Email for the receipt" field in `ApplyReview.dc.html` is removed; Review
+  shows the email as a read-only row. The aside's saved line names the address to sign in with.
+- **Resume**: the aside button `save.resume.button` sends the `resume_link` email with
+  `resumeUrl = {SITE_URL}/sign-in?next=/apply/[orderId]/trip`; the apply guard then sends the traveler to the
+  first incomplete step.
 
 ### 3.2 Missing fields in the Travelers form
 
-The renderer shows whatever the config lists, so placement is defined by section and order (4.1). The four
-fields are placed as follows, and the config coder is asked to declare them in this order with `scope:
-'shared'`, `level: 'traveler'` (section 9, request 2). If a country's config marks one of them
-`scope: 'country'`, it appears under "Only for {country}" instead; the renderer does not override config.
+The four fields the Morocco form needs are now shared fields in `@evisa/countries` (`SHARED_FIELDS`), so
+every offered country's Travelers form has them. The renderer shows whatever the config lists; placement is
+by section (4.1) and config order. Where they land:
 
-| Field key | Section and position | Type and control | Label | Hint |
-|---|---|---|---|---|
-| `sex` | Passport details, after Surname | `select` (options from config, for example F, M, and X where the country accepts it) | `field.sex.label` | `field.sex.hint` |
-| `passport.issueDate` | Passport details, after Passport number and before Passport expiry date | `date` | `field.passport.issueDate.label` | `field.passport.issueDate.hint` |
-| `passport.issuingAuthority` | Passport details, after Passport expiry date (last in the section) | `latinText` | `field.passport.issuingAuthority.label` | `field.passport.issuingAuthority.hint` |
-| `mobile` | Contact and home address, first | `phone` | `field.mobile.label` | `field.mobile.hint` |
+| Field key | Section and position | Type and control | Label and hint |
+|---|---|---|---|
+| `sex` | Passport details, after Date of birth | `select`, options from config | From config; fallback hint `field.sex.hint` |
+| `passport.issueDate` | Passport details, after Passport number | `date` | From config; fallback hint `field.passport.issueDate.hint` |
+| `passport.issuingAuthority` | Passport details, last (after Passport expiry date) | `latinText` | From config; fallback hint `field.passport.issuingAuthority.hint` |
+| `mobile` | Contact and home address, first | `phone` | From config; fallback hint `field.mobile.hint` |
 
-Labels and hints come from the config's `label` and `hint`. The message keys above are the wording to ask the
-config coder for, and the fallback the renderer uses when a hint is absent. The passport scan does not carry
-issue date or issuing authority, so those two are always typed (4.9 says so on screen).
+The resulting Passport details order is the shared-field order: Given names, Surname, Date of birth, Sex,
+Nationality, Passport type, Passport number, Passport issue date, Passport expiry date, Issuing authority.
+Contact and home address: Mobile number, the `home.*` lines, then "Address in English letters"
+(`homeAddress`, full width). Place of birth and Occupation are country-scope fields
+(`placeOfBirth()`, `occupation()` helpers), so they appear under "Only for {country}" for the countries
+that ask for them, which is a change from the designed form where they sit among the passport fields.
 
-The resulting Passport details order is: Given names, Surname, Sex, Date of birth, Place of birth,
-Nationality, Passport number, Passport issue date, Passport expiry date, Issuing authority.
+The passport's machine-readable lines do not carry issue date, issuing authority or place of birth, so
+those are always typed (4.9 says so on screen).
 
 ### 3.3 Shekel pricing with the original currency as a sub-line
 
@@ -606,22 +702,20 @@ Applies to every `dv-fees` block: home cards, home "Two fees" example, country a
 review, confirmation receipt, My trips is not affected (it shows no prices).
 
 - The amount column is always shekels (`formatMoney`, ILS). The dollar amounts in the design are gone.
-- `FeeSummary` (`@evisa/ui`) gives each row two sub-lines: a **note** under the label (the design's
-  `dv-fees__sub` in the `dt`) and a **sub-amount** under the shekel amount (`dd .dv-fees__sub`, added by the
-  UI squad for exactly this). The note stays short because the aside is 320 px wide.
-- **Government fee row**: label `fees.gov.label`; note `fees.gov.note` ("Paid to the Moroccan government");
-  sub-amount in the government's own currency, built from the quote:
-  - one traveler (marketing pages): `fees.gov.original.one` ("USD 77.00");
-  - fee per traveler, one price: `fees.gov.original.perTraveler` ("2 × USD 77.00");
-  - child price present: `fees.gov.original.mixed`, each price group joined with " + "
-    ("1 × USD 77.00 + 1 × USD 40.00");
-  - fee per filing: `fees.gov.original.perFiling`;
-  - zero fee: the amount column shows ₪0.00, the note is `fees.gov.note.zero`, and there is no sub-amount.
-    The row is never omitted.
-  - government fee already in shekels: no sub-amount for one traveler; `fees.multiply` otherwise.
-- **Service fee row**: label `fees.service.label`; note `fees.service.note`; sub-amount `fees.multiply`
-  ("2 × ₪…") when charged per traveler for more than one traveler, `fees.service.perOrder` when charged per
-  order, none for one traveler. No original-currency part: it is a shekel price.
+- `FeeSummary` (`@evisa/ui`) takes `governmentFee` and `serviceFee` as two required, differently typed
+  props plus `total`, and throws if the total is not their sum. Each fee has a `note` (the sub-line under the
+  label) and the government fee has `original: { amountMinor, currency }`, which the component prints as a
+  muted sub-line under the shekel amount. The site sums the quote's per-traveler lines into the two rows.
+- **Government fee row**: label "Government fee"; `original` = the sum of the travelers' fees in the
+  government's own currency; `note`:
+  - one traveler: `fees.gov.note` ("Paid to the Moroccan government");
+  - several: `fees.gov.note.count` ("Paid to the Moroccan government · 2 travelers");
+  - zero fee: `fees.gov.note.zero`; the amount shows ₪0.00 and `original` is omitted. The row is never
+    omitted.
+- **Service fee row**: label "Our service fee"; note `fees.service.note`, or `fees.service.note.count`
+  ("Checking and filing · 2 travelers").
+- Row labels and the "Total" word are passed from the messages module (`fees.gov.label`,
+  `fees.service.label`, `fees.total`) through the component's label props.
 - **Total row**: `fees.total`.
 - **Rate footnote**, directly under the block, `dv-fees__sub` styling, only when the government fee's
   currency is not ILS and the fee is not zero:
@@ -641,9 +735,9 @@ Removed from `ApplyReview.dc.html`: the "Card payment" heading, Card number, Exp
 
 1. H2 `review.pay.title`: "Payment".
 2. `Notice` (info, not dismissable) with title `review.pay.notice.title` and body `review.pay.notice.body`.
-   `{provider}` is the gateway's display name from `@evisa/payments`; with the stub it is
+   `{provider}` is `gateway.describe().displayName`; when the gateway is not live it is
    `review.pay.provider.generic`.
-3. With the stub gateway only: `Notice` `review.pay.testMode`.
+3. When `gateway.describe().live` is false: `Notice` `review.pay.testMode`.
 4. Actions row: Back (secondary) and the pay button (primary).
 
 Exact copy:
@@ -673,10 +767,14 @@ No card-brand logos unless the gateway requires them.
   it. Under the last box: `review.decl.links` with links to Terms, Privacy and your data, and the Refund
   policy.
 - **No "select all"**: each statement is confirmed on its own.
-- **Recording**: on submit the handler sends the accepted keys and versions; the server stores key, version,
-  text hash, time and the fee breakdown shown. If the pinned config's declarations differ from what was
-  rendered (a deploy in between), the handler returns to review, which now shows the current text, with
-  `review.decl.changed`.
+- **Recording**: on submit the handler calls `recordConsents` with the accepted keys and versions; the
+  server stores key, version, text hash and time. If it returns anything in `missing` (the config's
+  declarations changed between render and submit), the handler returns to review, which now shows the
+  current text, with `review.decl.changed`. Declarations already recorded for the current versions
+  (`OrderView.missingConsents` does not list them) are still shown and must be ticked again on each attempt:
+  the page never renders a pre-ticked box.
+- The five service statements exist in config for every country (`detailsTrue`, `authorisedByTravelers`,
+  `submitToGovernment`, `privateService`, `dataHandling`); the government group is the country's own.
 - **Validation**: client-side `required` plus the server check. Error under each unticked box
   `review.decl.required`; the summary lists them.
 
@@ -685,20 +783,25 @@ No card-brand logos unless the gateway requires them.
 - **Where**: directly under the H1 and lead of the Travelers step, above the traveler list, the scan notice
   and the form, for every traveler view. It is the first thing after the heading because the scan upload is
   also collection. `ApplyTravelers.dc.html` has no equivalent; it uses the `dv-notice` block.
-- **Form**: `Notice` (info), not dismissable, not collapsed, title `travelers.notice.title`, body as a short
-  list with five lines (purpose, who receives it, whether it is required, how long it is kept, your rights),
-  then a link to `/legal/privacy`. The text and its version come from `@evisa/legal`'s collection notice; the
-  `travelers.notice.*` messages are the wording requested from that squad and the fallback if the export is
-  missing.
-- **Record**: `recordNoticeShown` with the notice version, once per order, when the step is first rendered.
+- **Form**: `Notice` (info), not dismissable, not collapsed. Content from
+  `COLLECTION_NOTICE(params)` in `@evisa/legal`: its `title`, then its `items` as a short list in this order:
+  `purpose`, `recipients`, `required`, `saving`, `accessAndCorrection`, `controller`; then a link to
+  `privacyPolicyUrl` (`travelers.notice.link`). While the notice is a draft, its `banner` is shown as a small
+  muted line under the list on non-production builds only. The `travelers.notice.*` messages in 6.9 are the
+  fallback wording if the package call fails.
+- **Record**: the notice's `contentHash` is stored once per order when the step is first rendered
+  (requested call, 1.5).
 - **Not consent**: there is no checkbox here. Consent to the declarations is taken on Review.
 - **Trip step**: the email hint links to the same privacy page; the full notice is not repeated there.
 - **Documents step**: keeps the designed storage notice with the retention placeholder filled from `POLICY`.
 
 ### 3.7 Decision email wording as a sign-in link
 
-The email belongs to `@evisa/emails`; this is the wording and the link contract the site depends on
-(section 9, request 6). The government's file is never attached and the outcome is not in the subject.
+The email is `decision_ready` in `@evisa/emails`. Its payload is `{ orderPublicNo, destinationName,
+signInUrl }` and refuses keys such as `outcome` or `fileUrl`, so the rule is enforced in code: it says a
+decision is ready, never the outcome, and attaches nothing. Whoever sends it (the outbox consumer) must
+build `signInUrl` as below. The wording in the table is what the site's copy is written to match; if the
+package's template differs in detail, the package wins and the table is a request.
 
 | Part | Text |
 |---|---|
@@ -713,8 +816,10 @@ The email belongs to `@evisa/emails`; this is the wording and the link contract 
 
 Site copy that promised an emailed document changes to match: home step 3 (`home.how.3.body`), confirmation
 timeline (`confirm.timeline.filed.meta`, `confirm.timeline.decision.meta`), the country FAQ about refusals.
-The other three order emails link the same way: payment received to `/sign-in?next=/trips`, action needed to
-`/sign-in?next=/trips/{orderNo}/fix/{requestId}`, filed to `/sign-in?next=/trips%23{orderNo}`.
+The other order emails link the same way: `payment_received.orderUrl` and `filed.orderUrl` are
+`/sign-in?next=%2Ftrips%23{orderNo}`; `action_needed.fixUrl` is
+`/sign-in?next=/trips/{orderNo}/fix/{requestId}`. The action-needed email carries field labels only, no
+free text, so the agent's message is read on the fix page after sign-in.
 
 ### 3.8 Coming-soon pages for Tanzania and India
 
@@ -768,9 +873,9 @@ scope and key; order inside a section is the order of the config's `fields` arra
 
 | Order | Section heading | Which fields |
 |---|---|---|
-| 1 | `form.section.passport` "Passport details" | `scope: 'shared'` and key is one of `givenNames`, `surname`, `sex`, `dateOfBirth`, `placeOfBirth`, `countryOfBirth`, `nationality`, `title`, or starts with `passport.` |
-| 2 | `form.section.contact` "Contact and home address" | `scope: 'shared'` and key is `mobile`, `phone`, `residence`, or starts with `home.` |
-| 3 | `form.section.about` "More about this traveler" | every other `scope: 'shared'` field (for example `occupation`) |
+| 1 | `form.section.passport` "Passport details" | `scope: 'shared'` and key is one of `givenNames`, `surname`, `dateOfBirth`, `sex`, `nationality`, or starts with `passport.` (the reserved `passport.mrz` is never rendered) |
+| 2 | `form.section.contact` "Contact and home address" | `scope: 'shared'` and key is `mobile`, `homeAddress`, or starts with `home.` |
+| 3 | `form.section.about` "More about this traveler" | every other `scope: 'shared'` traveler field (none today; the section exists so a new shared field has a home) |
 | 4 | `form.onlyFor` "Only for {country}" | every `scope: 'country'` field, whatever its key |
 
 Rules:
@@ -783,8 +888,8 @@ Rules:
 - A field with `when` is rendered only when the other field (same traveler, or a trip field) currently equals
   the value. Hidden fields are not validated and not counted in "fields left". When it becomes visible it
   appears in place without moving focus.
-- Width: every field takes one grid column, except `textarea`, the email field and
-  `home.addressLatin`, which span both.
+- Width: every field takes one grid column, except `textarea`, the email field and `homeAddress`, which
+  span both.
 
 ### 4.2 Per-traveler repetition, add and remove
 
@@ -828,13 +933,13 @@ All controls use `Field` from `@evisa/ui` (label, optional hint, control, messag
 - Labels and hints: `label.en`, `hint.en` from config.
 - `autocomplete="off"` on passport fields is deliberate: one person fills in several travelers, and browser
   autofill would copy the first traveler's details into the others.
-- **Address lookup enhancement**: when the service layer offers city and street search, the fields
-  `home.city` and `home.street` become comboboxes (`role="combobox"`, `aria-autocomplete="list"`,
-  `aria-expanded`, `aria-controls` on a `listbox`; arrow keys move, Enter selects, Escape closes and keeps
-  the typed text; street search is disabled until a city is chosen; results show the English spelling, and
-  the Hebrew name as secondary text). A typed value that is not in the list is accepted with the neutral
-  message `field.address.notListed`. When the service is absent they are plain `latinText` inputs. The
-  enhancement is keyed by field key, so configs do not change.
+- **Address lookup enhancement**: when the service layer offers a city search, `home.city` becomes a
+  combobox (`role="combobox"`, `aria-autocomplete="list"`, `aria-expanded`, `aria-controls` on a `listbox`;
+  arrow keys move, Enter selects, Escape closes and keeps the typed text; results show the English spelling,
+  with the Hebrew name as secondary text). A typed value that is not in the list is accepted with the
+  neutral message `field.address.notListed`. Without the service it is the plain `latinText` input the
+  config describes. The designed Street combobox has no matching field (`home.line1` is free text for house
+  number and street), so street lookup is not built in release 1.
 
 ### 4.4 Dates
 
@@ -879,9 +984,13 @@ a result of the traveler's last action. Positive results use `dv-msg--ok` (not a
 **Error copy pattern.** Every error says what is wrong and what to do, in one or two short sentences, in this
 shape: *"{What we need or what is wrong}. {How to fix it}."* It names the thing ("passport number"), never
 says "invalid", "illegal", "error" or "oops", never blames ("you entered"), and never says "please". Source
-order: the rule's own `message.en` from config; else the site message `rule.<name>` (6.6) with the rule's
-params; else `rule.fallback`. Required-but-empty uses `rule.required` with the lowercase label, or for
-selects and dates `rule.required.choose`.
+order for a `ValidationIssue { fieldKey, rule, code, message? }` from `@evisa/core`: the issue's own
+`message.en` (the config's wording); else the site message `rule.<rule>` (6.7) with the rule's params; else
+`rule.fallback`. The built-in rule `required` uses `rule.required` with the lowercase label, or for selects
+and dates `rule.required.choose`; the built-in `type` uses `rule.email`, `rule.phone`, `form.date.invalid`
+or `rule.fallback` by field type. The passport-validity message does not come from a rule: the form calls
+`checkPassportValidity` when the expiry date and trip dates are known and shows `rule.passportValidity.ok`
+or `rule.passportValidity`.
 
 ### 4.6 Save on blur
 
@@ -889,13 +998,15 @@ The server is the only store. Nothing is written to browser storage.
 
 - **Trigger**: blur of a control (for `DateParts`, focus leaving the group; for selects and radios, change)
   when the value differs from the last value the server confirmed. Also flushed before: Continue, Back, a
-  traveler switch, "Save and exit", and on `visibilitychange` to hidden.
-- **Call**: `saveAnswer` with the key, the value and the field's last known version. One request per field at
-  a time; a newer edit to the same field waits for the answer, then sends with the new version.
-- **Invalid values are sent too.** A half-right answer is better kept than lost. If the server stores it and
-  reports `check.result: 'fail'`, the field shows the error and counts as not complete. If the server refuses
-  to store it (`reason: 'invalid'`), the field shows the error and `SaveStatus` shows the not-saved state for
-  that field.
+  traveler switch, Sign out, and on `visibilitychange` to hidden.
+- **Call**: a Server Action that calls `saveAnswers` (traveler fields) or `saveTripAnswers` (trip fields)
+  with the changed keys and the last known version of that traveler's answers (or of the trip answers). The
+  version is one number per traveler, so there is **one request in flight per traveler at a time**; edits
+  made meanwhile are collected and sent together in the next call with the version the previous call
+  returned.
+- **Invalid values are sent too.** The service stores them and returns `issues` for the keys just saved; a
+  half-right answer is better kept than lost. A field with an issue shows its error and counts as not
+  complete.
 - **Empty values**: clearing a field saves the empty value.
 - **Failure** (network or 5xx): the value stays in the control; `SaveStatus` shows `save.failed`; automatic
   retries after 2, 5 and 15 seconds, then stop; a "Try again" button retries all unsaved fields. While
@@ -904,22 +1015,29 @@ The server is the only store. Nothing is written to browser storage.
 
 ### 4.7 Version conflicts
 
-Each answer has a version. A save that carries an old version is refused with the current value.
+A save that carries an old version is refused with `version_conflict` and the current version number, not
+the current values. The client then reloads that traveler's answers (a Server Action over `resumeOrder`)
+and compares, per key it was trying to save, three values: what the page last received from the server
+(base), what the server has now (theirs), and what the traveler typed (mine).
 
-1. If the server's current value equals what the traveler just typed, treat it as saved; adopt the version.
-2. Otherwise keep the traveler's text in the control and show under the field a `dv-msg` (warning tone, with
-   `role="alert"`): `conflict.field` with the other value, and two small buttons: `conflict.keepMine` (saves
-   again with the new version) and `conflict.useOther` (puts the server's value in the control). For a
-   `select`, `date` or `boolean` the other value is shown formatted as the control shows it.
-3. `SaveStatus` shows `conflict.status` until every conflict on the page is resolved. Continue is blocked
+1. Theirs equals base (another field changed elsewhere, not this one): no real conflict. Send again with
+   the new version, silently.
+2. Theirs equals mine: treat as saved.
+3. Otherwise it is a conflict: keep the traveler's text in the control and show under the field a
+   `FieldMessage` (warning tone, `role="alert"`): `conflict.field` with the other value, and two small
+   buttons: `conflict.keepMine` (saves again with the new version) and `conflict.useOther` (puts the
+   server's value in the control). For a `select`, `date` or `boolean` the other value is shown formatted as
+   the control shows it.
+4. Fields the traveler was not editing whose server value changed are updated in place and show
+   `conflict.updated` for that view.
+5. `SaveStatus` shows `conflict.status` until every conflict on the page is resolved. Continue is blocked
    with `conflict.blocked` while one is open.
-4. Never overwrite silently in either direction.
-5. To pick up changes from another device without a conflict: when the tab becomes visible again and no field
-   is dirty or focused, the page re-fetches its data (a server refresh). Fields that changed show
-   `conflict.updated` under them for that view.
-6. A traveler added or removed on another device: the next save or refresh returns a different list; the
-   page reloads the list and shows `conflict.travelers` as a status line. If the traveler being edited was
-   removed elsewhere: `conflict.removed` and a link to the remaining travelers.
+6. Never overwrite silently in either direction.
+7. To pick up changes from another device without a conflict: when the tab becomes visible again and no
+   field is dirty or focused, the page reloads its data the same way.
+8. A traveler added or removed on another device: the reload returns a different list; the page shows
+   `conflict.travelers` as a status line. If the traveler being edited was removed elsewhere
+   (`not_found`): `conflict.removed` and a link to the remaining travelers.
 
 ### 4.8 The "Saved" indicator (`SaveStatus`)
 
@@ -928,7 +1046,7 @@ displayed; see 7.2). It reports the page, not a single field.
 
 | State | Icon | Text | Announced |
 |---|---|---|---|
-| Nothing saved yet, no email | none | `save.idle.noEmail` | no |
+| Step one before the order exists (`/apply/new`) | none | `save.notYet` | no |
 | Nothing changed in this visit | check | `save.idle` | no |
 | A save is in flight | spinner | `save.saving` | no |
 | All saved | check | `save.saved` with the time of the last confirmed save, as a clock time ("Saved at 14:02"), followed by `save.saved.device` on its own line | no |
@@ -943,13 +1061,17 @@ an announcement on every field would drown the form. The visible line is enough 
 failures are announced for everyone.
 
 Under the status line: the button `save.resume.button`. After pressing: `save.resume.sent` (`role="status"`),
-or `save.resume.tooSoon`, or `save.resume.failed`. It is hidden until an email is saved. Below it the form
-button `save.exit.button` (the exit handler shows `save.exit.done.*`).
+or `save.resume.tooSoon`, or `save.resume.failed`. Below it the line `trips.signedInAs` with the Sign out
+button (`signout`).
 
 ### 4.9 Passport scan prefill
 
-Feature flag `PASSPORT_SCAN` (default on). When off, or when `readPassportScan` is missing, the scan notice is
-not rendered and nothing else changes: this is the plan's first cut.
+Built (2026-12-03). The photo is read **in the browser** (`src/client/passportOcr.ts`: tesseract.js with an OCR-B
+MRZ model, served from `/ocr` on this site), so the photo is not uploaded to be read; only the two MRZ lines go to
+`recordPassportScan`. A reading is accepted only when every MRZ check digit matches. States 2 and 7 (uploading the
+photo to be read) therefore do not exist; the photo is uploaded as the passport page only after the traveler
+chooses "Use these details" or "Do not use them". Tal (2026-12-03): nobody on staff checks passport details
+against the passport; the traveler is responsible, and the confirm step says so.
 
 The interaction is per traveler, in place, with no modal. `ScanPrefill` occupies the slot of the designed
 "Scan the passport to fill this in" notice and moves through these states:
@@ -968,7 +1090,8 @@ The interaction is per traveler, in place, with no modal. `ScanPrefill` occupies
 Rules:
 
 - **Upload once.** A scan that was read (state 4) is registered by the server as that traveler's
-  `passportPage` document. The Documents step then shows that tile as done with `upload.fromScan`. An
+  `passportPage` document, and the two machine-readable lines are saved as the reserved answer
+  `passport.mrz` (never shown as a field), which is what the agent's "matches scan" check compares against. The Documents step then shows that tile as done with `upload.fromScan`. An
   unreadable scan is not kept; the traveler adds the passport page on the Documents step.
 - **Nothing is filled until the traveler confirms.** `scan.use` writes the read values into the fields and
   saves each through the normal `saveAnswer` path (so versions and checks apply). `scan.keepTyped` writes
@@ -983,8 +1106,8 @@ Rules:
   form is never disabled or hidden while a scan is in progress).
 - The scan image is never shown back as a preview after the page is reloaded and is never stored in the
   browser.
-- **Which fields**: surname, given names, passport number, nationality, date of birth, sex, expiry date,
-  when the config has them. Never place of birth, issue date or issuing authority.
+- **Which fields**: `surname`, `givenNames`, `passport.number`, `nationality`, `dateOfBirth`, `sex`,
+  `passport.expiryDate`. Never place of birth, issue date or issuing authority.
 
 ---
 
@@ -1104,7 +1227,7 @@ Conventions for the module and for translators:
 | `meta.country.soon` | {country} visa: coming soon · {brand} |
 | `meta.pricing` | Pricing · {brand} |
 | `meta.help` | Help and contact · {brand} |
-| `meta.legal` | {title} · {brand} |
+| `meta.legal` | {title} · {brand} (title from `@evisa/legal`) |
 | `meta.apply` | {step} · {country} application · {brand} |
 | `meta.confirm` | Payment received · {brand} |
 | `meta.payreturn` | Confirming your payment · {brand} |
@@ -1127,18 +1250,14 @@ Conventions for the module and for translators:
 | `fees.title.one` | Fees for one traveler |
 | `fees.gov.label` | Government fee |
 | `fees.gov.note` | Paid to the {adjective} government |
+| `fees.gov.note.count` | Paid to the {adjective} government · {travelers} |
 | `fees.gov.note.zero` | The {adjective} government currently charges no fee for Israeli passports |
-| `fees.gov.original.one` | {original} |
-| `fees.gov.original.perTraveler` | {count} × {original} |
-| `fees.gov.original.mixed` | {groups} |
-| `fees.gov.original.perFiling` | {original} for the whole application |
-| `fees.multiply` | {count} × {each} |
 | `fees.service.label` | Our service fee |
 | `fees.service.note` | Checking and filing |
-| `fees.service.perOrder` | One fee for the order |
+| `fees.service.note.count` | Checking and filing · {travelers} |
 | `fees.total` | Total |
-| `fees.rate.before` | The government sets its fee in {currency}. The shekel amount uses the exchange rate of {rateDate} and is fixed when you pay. |
-| `fees.rate.paid` | The government fee of {original} was converted at the exchange rate of {rateDate}: 1 {currency} = {rate}. |
+| `fees.rate.before` | The government sets its fee in {currency}. The shekel amount uses the exchange rate of {rateDate} ({rateSource}) and is fixed when you pay. |
+| `fees.rate.paid` | The government fee of {original} was converted at the exchange rate of {rateDate} ({rateSource}): 1 {currency} = {rate}. |
 | `fees.vat` | Prices include VAT where it applies. |
 | `fees.placeholder` | Sample service fee. The real price is not set yet. |
 | `fees.unavailable` | We can't show prices right now. Try again in a few minutes. |
@@ -1236,7 +1355,6 @@ Conventions for the module and for translators:
 | `country.official.notice` | Rather apply without us? <official>Apply on the official {adjective} government site</official>. |
 | `country.draft.title` | Not open for orders yet |
 | `country.draft.body` | We are not taking {country} orders yet. You can apply yourself on the <official>official {adjective} government site</official>. |
-| `country.draft.testMode` | Test environment: orders are allowed for a country that is not open yet. |
 | `country.start.unavailable` | We can't start a {country} application right now. Nothing was saved or charged. Try again later, or apply on the official site. |
 | `country.start.limit` | Too many applications were started from this connection in the last hour. Try again later. |
 | `country.soon.title` | {country}: coming soon |
@@ -1287,13 +1405,8 @@ Conventions for the module and for translators:
 | `help.q.refund.a` | The <refunds>refund policy</refunds> lists what is returned in each case, fee by fee. |
 | `help.data.title` | Your data |
 | `help.data.body` | To get a copy of your data, correct it or have it deleted, write to {supportEmail} from the email address on your order. <privacy>Privacy and your data</privacy> has the details. |
-| `legal.title.terms` | Terms of service |
-| `legal.title.privacy` | Privacy and your data |
-| `legal.title.refunds` | Refund and cancellation policy |
-| `legal.title.sub-processors` | Companies that process data for us |
-| `legal.title.accessibility` | Accessibility statement |
 | `legal.updated` | Last updated {date} |
-| `legal.draft` | This page is a draft. Details in square brackets are not final. |
+| `legal.draft` | Draft, not reviewed by a lawyer. Details in square brackets are not final. |
 | `legal.missing` | This page is being written. Write to {supportEmail} if you need it now. |
 
 ### 6.6 Apply shell, saving, conflicts
@@ -1316,11 +1429,10 @@ Conventions for the module and for translators:
 | `apply.repinned.title` | The {country} form changed since you started |
 | `apply.repinned.body` | The {adjective} government's form changed, so some questions are new or need another look. They are marked on each step. |
 | `field.new` | New question. |
-| `field.checkAgain` | Check this answer again. The rules for it changed. |
 | `apply.noAccess.title` | We can't open this application here |
-| `apply.noAccess.body` | To keep passport details private, an application opens only on the device where it was started, or after you sign in with the email on the order. |
-| `apply.noAccess.signin` | Sign in |
-| `save.idle.noEmail` | Your answers are saved as you go. Add your email to come back on another device. |
+| `apply.noAccess.body` | To keep passport details private, an application opens only for the email address it was started with. Sign out and sign in with that address. |
+| `apply.noAccess.signin` | Sign in with another email |
+| `save.notYet` | Nothing is saved yet. Saving starts when you continue, after you confirm your email. |
 | `save.idle` | Your answers are saved as you go. |
 | `save.saving` | Saving… |
 | `save.saved` | Saved at {time} |
@@ -1334,11 +1446,6 @@ Conventions for the module and for translators:
 | `save.resume.sent` | We sent a link to {email}. |
 | `save.resume.tooSoon` | We sent a link a moment ago. Check your inbox and spam folder. |
 | `save.resume.failed` | We could not send the email. Try again in a minute. |
-| `save.exit.button` | Save and exit on this device |
-| `save.exit.noEmail` | Add your email first. Without it there is no way back to this application. |
-| `save.exit.done.title` | Saved. This device no longer opens the application. |
-| `save.exit.done.body` | To continue, open My trips and sign in with {email}. We keep an unpaid application for {days} days. |
-| `save.exit.done.trips` | Go to My trips |
 | `conflict.field` | This answer was changed on another device to "{value}". |
 | `conflict.keepMine` | Keep what I typed |
 | `conflict.useOther` | Use the other answer |
@@ -1377,14 +1484,15 @@ Conventions for the module and for translators:
 | `rule.required.choose` | Choose the {label}. |
 | `rule.latinOnly` | Use English letters only, as in the lines of letters at the bottom of the passport's photo page. |
 | `rule.maxLength` | This is too long. Use {max} characters or fewer. |
-| `rule.minLength` | This is too short. Enter at least {min} characters. |
-| `rule.pattern` | This does not look like a {label}. Check it against the passport. |
-| `rule.passportNumber` | A passport number has letters and digits only, with no spaces. Copy it from the top right of the photo page. |
+| `rule.latinName` | Use English letters, spaces, hyphens and apostrophes only, as the name is printed in the passport. |
+| `rule.min` | This is too low. The smallest value the form accepts is {min}. |
+| `rule.oneOf` | The form cannot be filed with this answer. Check it, or write to {supportEmail} before you continue. |
+| `rule.maxDaysAfter` | This date is too far ahead. It can be at most {days} days after the date it is counted from. |
+| `rule.passportNumber` | A passport number is 6 to 9 letters and digits, with no spaces. Copy it from the top right of the photo page. |
 | `rule.notFuture` | This date is in the future. Check the year. |
 | `rule.notPast` | This date has passed. Enter a date from today onwards. |
-| `rule.minAgeYears` | The traveler must be at least {years} years old for this. Check the date of birth. |
 | `rule.afterField` | This must be after the {other}. Check both dates. |
-| `rule.beforeField` | This must be before the {other}. Check both dates. |
+| `rule.notBeforeField` | This cannot be earlier than the {other}. Check both dates. |
 | `rule.passportValidity` | This passport expires too soon for the trip. {country} asks for one valid until at least {date}. Renew the passport before you apply. |
 | `rule.passportValidity.ok` | Valid long enough for this trip |
 | `rule.phone` | Enter the number with its country code, for example +972 50 123 4567. |
@@ -1399,9 +1507,7 @@ Conventions for the module and for translators:
 | `field.mobile.label` | Mobile number |
 | `field.mobile.hint` | With the country code. For a child, use a parent's number. |
 | `field.address.city.hint` | Start typing and pick from the list. |
-| `field.address.street.hint` | Streets in the city you chose. |
 | `field.address.city.ok` | In the official list of cities |
-| `field.address.street.ok` | In the official list of streets |
 | `field.address.notListed` | Not in the official list. We use it as you typed it. |
 | `field.address.noResults` | No match. Keep typing, or use what you typed. |
 | `field.address.results.one` | 1 suggestion |
@@ -1414,8 +1520,12 @@ Conventions for the module and for translators:
 | `trip.title` | Your trip |
 | `trip.lead` | Tell us where and when. We use the dates to check the apply window. |
 | `trip.email.label` | Your email |
-| `trip.email.hint` | We save your application under this address and send your receipt and order updates to it. Check the spelling: it is the way back to this application on another device. No marketing. <privacy>How we use your data</privacy> |
+| `trip.email.hint` | We save your application under this address and send your receipt and order updates to it. When you continue, we email you a 6-digit code to confirm it. No marketing. <privacy>How we use your data</privacy> |
 | `trip.email.required` | Enter your email so we can save your application. |
+| `trip.email.suggest` | Did you mean {suggestion}? |
+| `trip.email.suggest.use` | Use {suggestion} |
+| `trip.email.fixed` | Your application is saved under this address. It cannot be changed here. |
+| `trip.email.signedIn` | You are signed in with this address. |
 | `trip.destination` | Destination |
 | `trip.changeDestination` | Start an application for another destination |
 | `trip.product` | Visa |
@@ -1496,6 +1606,7 @@ Conventions for the module and for translators:
 | `docs.lead.checkOnly` | {country} does not ask for uploads. We ask for the passport's photo page so the person checking your application can compare it with what you typed. It is not sent to the government. |
 | `docs.lead.mixed` | {country} asks for {list} for each traveler. We also ask for the passport's photo page to check your details. That one is not sent to the government. |
 | `docs.storage` | Your documents are stored encrypted and deleted {days} days after your trip ends. <privacy>What we keep and why</privacy> |
+| `docs.unavailable` | We can't take documents right now. Your answers are saved. Try again in a few minutes. |
 | `docs.none` | {country} needs no documents from you. Continue to the next step. |
 | `docs.missing` | {name}: add the {document}. |
 | `docs.blocked.uploading` | Wait for the uploads to finish, then continue. |
@@ -1565,8 +1676,9 @@ Conventions for the module and for translators:
 | `review.early.body` | The {adjective} government accepts applications for your dates from {opensOn}. Everything here is saved. Come back on that day to confirm and pay. We do not send a reminder. |
 | `review.late.title` | It is now too late for us to file for {arrival} |
 | `review.late.body` | The last safe day to apply was {applyBy}. Nothing was charged. Change the arrival date on the Trip step, or apply on the <official>official {adjective} government site</official>. |
-| `review.pay.cancelled` | You came back without paying, so we have not taken payment. You can continue when you are ready. |
-| `review.pay.declined` | The payment page told us the payment did not go through. You can try again or use another card. If your bank shows a charge, write to {supportEmail} before you try again. |
+| `review.pay.back` | You came back from the payment page and we have no payment for this order. You can try again, with another card if the first was declined. If your bank shows a charge, write to {supportEmail} before you try again. |
+| `pay.line.gov` | {country} {product}: government fee |
+| `pay.line.service` | {country} {product}: our service fee |
 | `review.total.changed` | The exchange rate changed the government fee while this page was open. The new total is {total}. Check the fees, then continue. |
 | `review.pay.unavailable` | We can't reach the payment page right now. Nothing was charged. Try again in a few minutes. |
 | `review.paused` | We have paused new {country} orders, so you can't pay yet. Your application is saved. Write to {supportEmail} if your trip is soon. |
@@ -1576,11 +1688,6 @@ Conventions for the module and for translators:
 | `payreturn.slow.title` | We have not had confirmation yet |
 | `payreturn.slow.body` | The payment provider has not confirmed your payment to us. Do not pay again. Check again in a minute, or look for the receipt email. If money left your account and no receipt arrives within an hour, write to {supportEmail} with order number {orderNo}. |
 | `payreturn.slow.check` | Check again |
-| `stub.title` | Test payment page |
-| `stub.notice` | This page stands in for the payment provider during development. No real money moves. |
-| `stub.pay` | Simulate a successful payment |
-| `stub.decline` | Simulate a declined payment |
-| `stub.cancel` | Cancel and go back |
 
 ### 6.12 Confirmation
 
@@ -1612,6 +1719,7 @@ Conventions for the module and for translators:
 | `signin.sendFailed` | We could not send the email. Try again in a minute. |
 | `signin.code.title` | Enter the code |
 | `signin.code.lead` | We sent a 6-digit code to {email}. It works for 10 minutes. |
+| `signin.code.lead.apply` | We sent a 6-digit code to {email}. Enter it to continue to the traveler details. This confirms we can reach you, and it means only you can open the passport details you are about to enter. The code works for 10 minutes. |
 | `signin.code.label` | 6-digit code |
 | `signin.code.submit` | Sign in |
 | `signin.code.other` | Use another email |
@@ -1685,23 +1793,26 @@ Conventions for the module and for translators:
 | `fix.item.open` | {name}: {item} is still needed. |
 | `fix.disagree` | If you think what you gave is already correct, do not change it. Write to {supportEmail} with your order number and say which item, without putting the passport number in the email. |
 | `fix.send` | Send to our team |
+| `fix.unavailable` | We can't send this right now. What you changed is saved. Try again in a few minutes. |
 | `fix.resolved` | This was already sent. There is nothing more to do here. |
 | `fix.back` | Back to My trips |
 
 ### 6.15 Emails the site depends on
 
-The four order emails belong to `@evisa/emails`. The decision email's wording is in 3.7 (keys
-`email.decision.subject`, `.heading`, `.body`, `.button`, `.after`, `.why`, `.footer`, with the text given
-there). Two utility emails are sent by the site's sign-in and resume features; they contain no passport
-data and no order contents.
+All email wording lives in `@evisa/emails`. The site sends two of its kinds itself, through
+`createMailer(env)` with `from = MAIL_FROM`:
+
+- `sign_in_code` `{ code, expiresInMinutes: 10 }`, from the auth library's send hook. The code is in the
+  body, not the subject.
+- `resume_link` `{ resumeUrl, destinationName, expiresInHours }`, from the "Email me a link" control;
+  `expiresInHours` is the time left before the unpaid draft is deleted, capped at the schema's maximum.
+
+The order emails (`payment_received`, `action_needed`, `filed`, `decision_ready`) are sent from the outbox;
+the site's part is the URL contract in 3.7.
 
 | Key | English |
 |---|---|
-| `email.code.subject` | Your {brand} sign-in code |
-| `email.code.body` | Enter this code on the sign-in page: {code}. It works for 10 minutes. If you did not ask for it, ignore this email. Nobody can sign in without the code. |
-| `email.resume.subject` | Continue your {country} application |
-| `email.resume.body` | You asked for a link to continue your {country} application. Open it on any device: {link}. You will be asked for a 6-digit code, which we send to this address. We keep an unpaid application for {days} days. |
-| `email.footer` | {brand} is a private company. We check and file applications; the government decides and issues the visa. |
+| (none) | The site holds no email wording. |
 
 ---
 
@@ -1763,7 +1874,7 @@ properties is welcome but not required for release 1.
 | Country | Main column plus a 320 aside (fees, start, official link); aside is sticky under the header | Requirement notice, H1, summary, facts in two columns, then the aside (fees, start button, official link), then Who needs it, What you need, Questions. Implemented with `dv-country`: three children in DOM order (top block, aside, rest); a two-column grid at wide where the aside takes the second column across both rows, one column when narrow |
 | Pricing | Cards in a grid, three across | One card per row |
 | Help, legal | One 640 column | Same, 16 px padding |
-| Apply: Trip, Documents | Stepper with labels; form column plus aside (summary, save status, resume, exit); two-column field grid | Compact stepper line; save status line directly under it; one-column fields; aside wraps under the actions; buttons full width, primary on top |
+| Apply: Trip, Documents | Stepper with labels; form column plus aside (summary, save status, resume link, sign out); two-column field grid | Compact stepper line; save status line directly under it; one-column fields; aside wraps under the actions; buttons full width, primary on top |
 | Apply: Travelers | Traveler list in a 280 left column, form on the right | Traveler list first, full width, then heading and form. Save status under the stepper |
 | Apply: Review | Sections in the main column, summary in the aside | Summary rendered in the main column above Payment; aside copy hidden; `dl` rows stacked |
 | Pay return, confirmation, sign-in | One centred 640 column | Same, full width; confirmation buttons stacked (`dv-stack-narrow`) |
@@ -1805,8 +1916,8 @@ Focus order per screen (it equals DOM order everywhere):
 | Any page | Skip link, brand, nav links (or menu button at 390), My trips, then main, then footer links |
 | Home | Check form: destination, passport, day, month, year, travelers, submit. Search field. Gallery track (one stop, arrow keys scroll), each visible card link, dots. Refund link. |
 | Country | Breadcrumb link, requirement notice links, product select if any, Start application, official link, questions (each `summary`), links inside open answers |
-| Trip | Stepper links (done steps only), email, change-destination link, visa, arrival (3 stops), departure (3 stops), config trip fields, Back is absent on this step, Continue, then aside: resume button, Save and exit |
-| Travelers | Stepper, traveler links, each Remove, Add a traveler, privacy link in the notice, scan buttons, form fields in section order, Back, Continue, resume, exit |
+| Trip | Stepper links (done steps only), email, change-destination link, visa, arrival (3 stops), departure (3 stops), config trip fields, Back is absent on this step, Continue, then aside: resume button, Sign out |
+| Travelers | Stepper, traveler links, each Remove, Add a traveler, privacy link in the notice, scan buttons, form fields in section order, Back, Continue, resume button, Sign out |
 | Documents | Stepper, privacy link, per traveler per tile: its buttons, Back, Continue, aside controls |
 | Review | Stepper, each Edit link in page order, each declaration checkbox, the three policy links, Back, pay button, refund link |
 | Pay return | Check now / Check again link, support address |
@@ -1970,26 +2081,29 @@ none of impact serious or critical on that screen in that state.
 - [ ] Pricing lists every Live country with two fee rows, the total and both links; others listed without numbers.
 - [ ] Pricing rules mention the single shekel charge, the rate, fee changes, applying yourself and the refund policy.
 - [ ] Help shows the support address, working days and hours, and the "do not email passport details" line.
-- [ ] Each of the five legal routes renders; an unknown one is a 404; remaining placeholders trigger the draft notice.
+- [ ] Every public page of `@evisa/legal` renders with its draft banner; an unknown or internal slug is a 404; no raw HTML passes through the Markdown renderer.
 
 ### 8.5 Trip
 
-- [ ] Email is the first field, required to continue, with the hint that explains its use.
+- [ ] Email is the first field, required to continue, with the hint that explains its use and the code.
+- [ ] On `/apply/new` nothing is saved and the status line says so; pressing Continue creates the order, sends a 6-digit code and shows the code page; entering it opens Travelers.
+- [ ] No Travelers, Documents or Review URL opens without a session for the order's email.
+- [ ] A near-miss domain (`gmial.com`) shows the suggestion; it is never applied automatically.
 - [ ] Destination is not editable; the link to start another application is present.
 - [ ] Arrival message shows inside / too early / too late correctly for three test dates; too late blocks Continue.
 - [ ] Departure before arrival, and a stay longer than the visa allows, produce their messages.
 - [ ] Trip-level config fields appear after the dates, shared before "Only for {country}".
-- [ ] Leaving a field saves it; the status line goes Saving… then "Saved at HH:MM".
+- [ ] On an existing order, leaving a field saves it; the status line goes Saving… then "Saved at HH:MM".
 - [ ] Order summary shows two fee rows from the server quote; no fee is calculated in the browser (check the network panel: amounts arrive formatted from the server render).
 - [ ] With JavaScript off, typing values and pressing Continue saves and validates on the server.
-- [ ] "Email me a link to continue" appears once an email is saved and reports sent / too soon.
-- [ ] "Save and exit" clears the device and shows where to come back; without an email it refuses with the reason.
+- [ ] "Email me a link to continue" sends the `resume_link` email and reports sent / too soon.
+- [ ] After the order exists the email is shown as text and cannot be edited; Sign out is in the aside.
 
 ### 8.6 Travelers
 
 - [ ] The data collection notice is directly under the heading, above the scan offer and the form, on every traveler view, with the privacy link.
 - [ ] Sections appear in the order Passport details, Contact and home address, More about this traveler, Only for {country}; empty sections are absent.
-- [ ] Sex, Passport issue date and Issuing authority are in Passport details at the positions in 3.2; Mobile number is first in Contact.
+- [ ] Sex, Passport issue date and Issuing authority are in Passport details at the positions in 3.2; Mobile number is first in Contact; Place of birth and Occupation are under "Only for {country}".
 - [ ] Dates are three-part controls; an incomplete or impossible date shows its message and is not saved.
 - [ ] No error appears while typing a first value; an error appears on leaving the field; it clears as soon as the value is fixed.
 - [ ] Continue with errors shows the summary, moves focus to it, and each entry jumps to its field.
@@ -1997,7 +2111,7 @@ none of impact serious or critical on that screen in that state.
 - [ ] Remove asks for confirmation naming the traveler; the last traveler cannot be removed.
 - [ ] The list shows "Complete", "N fields left" or "Not started", and "Child" where it applies.
 - [ ] Continue goes to the next incomplete traveler (button says so) and to Documents only when all are complete.
-- [ ] Two browsers on the same order: changing the same field in both produces the conflict message with both choices; nothing is overwritten silently.
+- [ ] Two browsers on the same order: changing the same field in both produces the conflict message with both choices; changing different fields saves both without a message; nothing is overwritten silently.
 - [ ] With the network blocked: "Not saved" appears and is announced, Continue is blocked, Try again works when the network is back.
 - [ ] Scan: upload, reading state, confirm list, "Use these details" fills and saves; "Do not use them" fills nothing; an unreadable photo offers retry and typing; the form stays usable throughout.
 - [ ] After a scan, issue date, issuing authority and place of birth are named as fields to type.
@@ -2025,8 +2139,8 @@ none of impact serious or critical on that screen in that state.
 - [ ] The pay button reads "Continue to payment · ₪…" with the quoted total, and the redirect notice with the exact copy in 3.4 sits above it.
 - [ ] The fee summary with both rows is above the pay button at 390 and in the aside at 1440; never both visible.
 - [ ] Submitting with a box unticked shows the summary and the message under that box; nothing is charged or recorded.
-- [ ] Submitting records consents (key, version, text hash, time) and then redirects to the gateway page.
-- [ ] Returning cancelled or declined shows the matching notice with focus on it.
+- [ ] Submitting records consents, freezes the price, and then redirects to the gateway page with two fee lines per traveler.
+- [ ] Returning from the payment page without paying shows the notice with focus on it.
 - [ ] A changed total sends the traveler back with the new total before any charge.
 - [ ] Too early shows the "You can pay from" notice instead of the button; too late and paused show theirs.
 - [ ] The words "secure", "safe", "guaranteed" do not appear.
@@ -2040,7 +2154,7 @@ none of impact serious or critical on that screen in that state.
 - [ ] No traveler name, passport number or date of birth on confirmation.
 - [ ] The timeline says we email when filed and when a decision is ready; it does not say a document is emailed.
 - [ ] After payment the four step URLs redirect to confirmation.
-- [ ] The stub pay page exists only with `PAYMENT_GATEWAY=stub`, is labelled as a test page and has no card fields.
+- [ ] The stub gateway routes answer 404 unless `PAYMENT_GATEWAY=stub`; the page is labelled as a test page and has no card fields.
 
 ### 8.10 Sign in
 
@@ -2082,21 +2196,23 @@ none of impact serious or critical on that screen in that state.
 
 ## 9. Assumptions and requests to other squads
 
-Everything here was assumed because the sibling packages were empty when this was written. The coder copies
-this list into `docs/squads/traveler-frontend/ASSUMPTIONS.md` and updates it as the real interfaces appear.
+Written against the packages as they stood at the end of this work (`@evisa/ui`, `@evisa/payments`,
+`@evisa/emails`, `@evisa/legal`, `@evisa/countries`, `@evisa/core` present; `@evisa/db` services partly
+present). The coder copies this list into `docs/squads/traveler-frontend/ASSUMPTIONS.md` and keeps it
+current.
 
 | # | To | Request or assumption | Default if it does not arrive |
 |---|---|---|---|
-| 1 | Backend (`@evisa/db`) | The service functions in 1.5, in particular: per-key answer versions with a `version_conflict` result carrying the current value; `completeness` per step; a guest actor for unpaid orders; `repinned` on resume; `recordNoticeShown` | Wrap what exists in `src/lib/services.ts`; show the generic error state for anything missing; never compute it in the app |
-| 2 | Config coder (`@evisa/countries`) | `sex`, `passport.issueDate`, `passport.issuingAuthority`, `mobile` declared `shared` / `traveler` in the order in 3.2 with the labels and hints in 6.7; FAQ answers reworded as in `faq.refusal.a` and `faq.data.a`; declarations cover: details are true, authority for adults and guardianship for children, permission to submit, private service and the government decides, data handling | The renderer shows whatever the config says; missing hints fall back to the `field.*.hint` messages |
-| 3 | Commander (schema, additive) | (a) `exemptions?: [{ nationality, note: LocalizedText }]` on an offered country so `not_needed` can be stated from data; (b) an optional `group` on `Field` to replace the key-based section map in 4.1; (c) expose `maxGroup` (or a `maxTravelers`) in the public projection | (a) `not_needed` is built and tested with a fixture but no launch config produces it; (b) the map in `sections.ts`; (c) a site constant of 10 |
-| 4 | Backend (`@evisa/core`) | `checkRequirement` as in 1.5; rule names and their params documented so the `rule.*` keys in 6.7 match | Local implementation in `lib/requirements.ts`; unknown rules use `rule.fallback` |
-| 5 | Payments | Gateway display name; whether `StubGateway` serves its own page; return URL parameters for cancelled and failed; quote lines carry the original amount, currency, rate and rate date | Generic provider name; the `/dev/stub-pay` route; no hint (pending state, then slow state); rate footnote hidden when the data is absent |
-| 6 | Payments (`@evisa/emails`) | Decision email wording and link target as in 3.7; all four emails link to `/sign-in?next=…`; add `sign_in_code` and `resume_link` kinds | The site renders the two utility emails from 6.15 through the `Mailer` interface |
-| 7 | Payments (`@evisa/legal`) | A versioned collection notice export with the five lines in 3.6; the five legal documents keyed as the routes in 2.5 | The `travelers.notice.*` messages with version 1; the `legal.missing` state |
-| 8 | UI squad (`@evisa/ui`) | The six classes at the end of 7.1; a field wrapper that supports the group structure for date parts and radio groups; `UploadTile` states checking, uploading with progress, processing and failed (their notes say only empty, done and error are built); a footnote slot under `FeeSummary`; a `role` and action slot on `Notice` | Site-local CSS in `site.css`; the site wraps `UploadTile` and renders the in-between states itself with `dv-progress` and `dv-spinner`, setting `--value` through the CSSOM |
-| 9 | Backend | City and street search for the address enhancement | Plain Latin text fields |
-| 10 | All | Assumed: an unreadable passport scan is discarded server-side; the traveler's own uploads are not shown back as images; unpaid drafts are deleted after `POLICY.retention.unpaidDraftDays`; the sign-in code lasts 10 minutes with 5 attempts | As stated |
+| 1 | Backend (`@evisa/db`) | The "Requested" calls in 1.5: country state read, document register and list, passport scan read, notice-shown record, mark paid from event, order detail for My trips (filings, decisions, paid lines), resolve info request, decision link | The fallback in the last column of that table |
+| 2 | Backend (`@evisa/db`) | Confirm that `updateTrip` and the trip answers at `tripDateKeys(config)` stay in step, or tell us which one to write | The site writes both in one Server Action |
+| 3 | Commander (schema, additive) | (a) `exemptions?: [{ nationality, note: LocalizedText }]` on an offered country so "you do not need this visa" can be stated from data; (b) an optional `group` on `Field` to replace the key-based section map in 4.1 | (a) `not_needed` is built and tested with a fixture but no launch config produces it; (b) the map in `sections.ts` |
+| 4 | Config coder | FAQ answers worded as `faq.refusal.a` and `faq.data.a` (no promise of an emailed document, no "delete at any time" button); `placeOfBirth` and `occupation` are country-scope, so they render under "Only for {country}": confirm that is intended | Config text is shown as written |
+| 5 | Backend or payments | A source of exchange rates (`FxRate[]`) with a named source and date | `lib/fx.ts` reads `FX_RATES_JSON`; fake rates in development; a launch blocker |
+| 6 | Emails / outbox owner | Build `signInUrl`, `orderUrl`, `fixUrl` as in 3.7 | Links to `/sign-in` without `next` still work; the traveler lands on My trips |
+| 7 | UI squad (`@evisa/ui`) | The six classes at the end of 7.1; a field wrapper that supports the group structure for date parts and radio groups; `UploadTile` states checking, uploading with progress, processing and failed (only empty, done and error are built); a footnote slot under `FeeSummary`; traveler-facing label overrides on `StatusBadge` (6.14) | Site-local CSS in `site.css`; the site wraps `UploadTile` and renders the in-between states itself with `dv-progress` and `dv-spinner`, setting `--value` through the CSSOM; `StatusBadge` label props |
+| 8 | Backend | City search for the address enhancement | Plain Latin text field |
+| 9 | All | Assumed: the auth library's user id is the `users.id` from `ensureUser`; an unreadable passport scan is discarded server-side; the traveler's own uploads are not shown back as images; unpaid drafts are deleted after `POLICY.retention.unpaidDraftDays`; the sign-in code lasts 10 minutes with 5 attempts | As stated |
+| 10 | Site (new dependency) | `react-markdown` for the legal pages | None; it is needed |
 
 ---
 
@@ -2107,7 +2223,7 @@ config change unless noted.
 
 | # | Question | Default built | What changes if you decide otherwise |
 |---|---|---|---|
-| 1 | Should the email at step one be required, or optional until payment? | Required to continue from Trip, not verified until first sign-in | Optional: the saved line cannot promise "any device" and Review must ask for it |
+| 1 | Travelers confirm their email with a 6-digit code at the end of step one, before entering passport details. Keep that, or let them go on unconfirmed? | Confirmed with a code. A mistyped address cannot then receive someone's passport details, and the receipt and decision emails are known to arrive | Skipping the code removes one step at the top of the flow but needs a second, device-only way into an order and accepts that risk; about two days of extra build and a lawyer's view |
 | 2 | Someone wants to apply before the government's window opens. Take the order and file later, or make them wait? | They can fill in and save everything, but pay only from the opening date; no reminder is sent | Taking payment early needs a "we file on {date}" promise and a deadline rule in the back office |
 | 3 | Past the last safe day, do we refuse the order or offer it at the traveler's risk? | Refused, with the official link | An "at your risk" order needs a declaration and a refund rule |
 | 4 | Is a separate tick for each declaration acceptable, including each of Morocco's government statements? | Yes, every statement has its own box, nothing pre-ticked, no "select all" | One combined box is quicker but weaker evidence in a dispute; lawyer's call |
@@ -2115,9 +2231,71 @@ config change unless noted.
 | 6 | Do we show the government's reference number to the traveler? | Yes, in My trips after filing; not in emails | Hide it if you would rather travelers not contact the government directly |
 | 7 | What do travelers see on a refusal about money? | The sentence generated from the placeholder refund rule (service fee kept, one free refiling if fixable) | Follows decision 4 automatically once the policy value changes |
 | 8 | Maximum travelers per order? | 10, or the country's group limit if lower | A site constant and a service check |
-| 9 | Do we ask who is placing the order (a name), for example a parent ordering for children only? | No. The order has an email only; the confirmation says "Thank you." | Adds one field on Trip and a name on the receipt; the accountant may require it for the invoice |
+| 9 | Do we ask who is placing the order (a name), for example a parent ordering for children only? | No. The order has an email only; the first traveler is the lead; the confirmation says "Thank you." | Adds one field on Trip and a name on the receipt; the accountant may require it for the invoice |
 | 10 | Prices before VAT is settled: show "Prices include VAT where it applies"? | Yes, as one line under every fee block | Wording follows the accountant's answer (decision 1) |
 | 11 | Coming-soon pages: add "tell me when it opens"? | No. No email capture on those pages | Needs a consent text and a mailing list; out of release 1 |
 | 12 | Marketing emails opt-in at step one? | None. The email is used for the order only, and the hint says "No marketing" | Adding it later needs a separate unticked checkbox and the lawyer's wording |
 | 13 | Working-hours wording on Help and in the filing promise (Sunday to Thursday, 09:00 to 17:00 Israel time)? | Taken from `POLICY.workWeek` | Policy change only |
 | 14 | Is "Discovery Visas" allowed to appear as the sender and page title while it is a placeholder? | Yes, from `POLICY.brand`; nothing is indexed until a country is Live | Decision 7 replaces it everywhere at once |
+
+
+## 11. Changes after review (`docs/reviews/site.md`)
+
+### 11.1 B1: the order is created only after the code is verified
+
+Choice: the reviewer's "better still" option, recorded as Q1 for Tal in ASSUMPTIONS.md. Before the code, the
+site writes nothing to its database for the typed address: no `users` row, no order, no answers. The only
+write is better-auth's hashed code row in `site_auth.verification`, and that happens after the rate limit.
+
+Flow without a session (`src/actions/start.ts`, `src/lib/pendingStart.ts`, `app/sign-in/verify/route.ts`):
+
+1. Origin check (Next's Server Action check), country live, validation with the country's rules, requirement
+   not `too_late` / `not_served`. A refusal answers with the values in the POST response, as before.
+2. `sendSignInCode`: the rate limits first (address, client IP, process ceiling, failed codes); refused:
+   `country.start.limit`, nothing written. Then the code is created and mailed.
+3. The trip-level answers (`tripOnly`: only keys of the Trip step's fields, never a traveler-level key) plus
+   country, product and traveler count go into a sealed cookie `dv_site_pending_start`: AES-256-GCM, key
+   derived from the auth secret, HttpOnly, SameSite=Lax, `Path=/sign-in`, 15 minutes. A sealed value over
+   3 500 characters is refused (`country.start.tooLong`) rather than truncated. The browser cannot read or
+   change it; a changed, foreign or expired value is ignored.
+4. 303 to `/sign-in/code?next=/apply/new?country=…&product=…&n=…`.
+5. `/sign-in/verify`: after the code is accepted, and only when `next` is that `/apply/new?…` path and the
+   sealed start belongs to the address just verified, `createStartedOrder` runs (`ensureUser`,
+   `createDraftOrder`, `saveTripAnswers`) and answers 303 to `/apply/[orderId]/travelers`. The cookie is
+   cleared on every successful verify. If the order cannot be created, the traveler lands on `/apply/new`
+   signed in with `trip.start.failed`; if the cookie expired, on `/apply/new` signed in (answers retyped).
+
+With a session the order is created at once, as before. Unverified drafts can therefore never appear in
+anyone's My trips. Cost: trip answers wait in a cookie for up to 15 minutes, and a traveler who takes longer
+retypes them.
+
+### 11.2 Rate limits (S1, S2)
+
+`src/lib/ratelimit.ts`. The client IP is the `X-Forwarded-For` entry appended by the outermost trusted proxy:
+`TRUSTED_PROXY_HOPS` (default 0). With 0 nothing a client sends is believed; Next.js keeps a client-supplied
+header unchanged and does not expose the socket address to route handlers, so the per-IP limit is skipped and
+the address limits plus a per-process ceiling (300 code emails an hour) apply; production logs a warning when
+the variable is unset. The store prunes a key whenever it is read, sweeps expired keys at most every ten
+minutes, and drops the oldest keys above 20 000. It is per process (ASSUMPTIONS, Q7). A refused request takes
+no slot from the other rules. Failed codes (wrong or locked) count per address: 10 in 24 hours stop both
+sending and checking codes for that address; tries while locked are not counted, so an attacker cannot extend
+the owner's lockout. A code locked by better-auth stays "locked" until a new one is sent (N6).
+
+### 11.3 Other fixes
+
+- S3: the fix page sends only the requested answers plus what their rules read (`src/lib/fixAnswers.ts`);
+  the passport number and date of birth are never sent, and start empty when requested. Its conflict reload
+  is a separate action (`loadFixAnswersAction`) that recomputes the allowed keys on the server.
+- S4: the step guard lets Review open when the dates are too late or the passport is not served; Review shows
+  `review.late.*` or `check.notServed.*` with the official link and no pay button.
+- S5: `app/apply/[orderId]/error.tsx` shows `error.apply.saved`.
+- S6: uploads check `Content-Length` against the country's largest document before reading, and a body that
+  cannot be parsed answers `size` instead of a 500.
+- S7: copy says what the code does (documents prepared by a person; private storage, not "encrypted"; the
+  photo's done message mentions brightness only when the browser check ran; the receipt "is being emailed").
+- S8: production refuses to start (`instrumentation.ts`) without an https `SITE_URL`, a `DATABASE_URL` that
+  is a non-owner, non-superuser member of `evisa_app`, and an auth secret; the auth pool has no owner fallback;
+  the placeholder fee note shows whenever the fee or `POLICY.brand` is a placeholder, in every environment.
+- S9: drop a file on a tile; a "Take a photo" button with `capture` on narrow screens.
+- S10: the email hint renders its privacy link; a config label's own "(optional)" is not doubled.
+- S11: `/files` keeps `Referrer-Policy: no-referrer`; HSTS is left out when `SITE_URL` is plain http (N13).

@@ -20,7 +20,9 @@ none has been read.** Fill the unknowns from the chosen gateway's own documentat
    - Be safe to call twice for the same order (payer double-clicks, or retries after a decline).
 2. `verifyWebhook(rawBody, headers)`
    - Authenticate the notification the way the gateway specifies, on the raw bytes, in constant time.
-   - Refuse stale and replayed notifications where the gateway gives a timestamp or nonce.
+   - Refuse stale notifications where the gateway gives a timestamp.
+   - Do not keep a replay list in memory, and never answer for the service layer. The same notification
+     must verify again when the gateway retries after our 5xx. Duplicates are dropped by the service layer.
    - Check that the amount and currency the gateway reports equal the stored lines' total in ILS. Refuse
      the event when they differ.
    - Return a `PaymentEvent` that passes `paymentEventSchema`, with `lines` taken from the stored charge.
@@ -63,4 +65,4 @@ and add contract tests that run against the gateway's sandbox only when its test
 - Lets anyone with the checkout link choose Pay, Decline or Cancel.
 - Signs webhooks with `PAYMENT_WEBHOOK_SECRET` using our own header format.
 - Relies on the app to POST the webhook to itself (`completeStubCharge` returns the request to send).
-- Keeps the replay guard in memory.
+- Predictable `providerRef`, and a read-then-write race between two outcomes pressed at once.

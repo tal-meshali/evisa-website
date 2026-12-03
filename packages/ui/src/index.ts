@@ -2,9 +2,10 @@
  * @evisa/ui: design CSS and React components shared by the traveler site and the agent back office.
  * Styles: import '@evisa/ui/styles/index.css' once in each app's root layout.
  * Everything exported here is server-component friendly, except the two files marked 'use client'
- * (ModalDialog and CopyField).
+ * (ModalDialog, CopyField and SiteHeaderMenu, which SiteHeader uses).
  */
 export { cx } from './cx';
+export { noStyle, type Attrs, type LinkExtraProps } from './props';
 export * from './money';
 export * from './components/Icon';
 export * from './components/Button';
@@ -31,3 +32,4 @@ export * from './components/Layout';
 // Client components ('use client' files)
 export * from './components/Dialog.client';
 export * from './components/CopyField.client';
+export * from './components/SiteHeaderMenu.client';

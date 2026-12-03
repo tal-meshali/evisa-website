@@ -1,5 +1,6 @@
-import type { DialogHTMLAttributes, ElementType, HTMLAttributes, ReactNode } from 'react';
+import type { DialogHTMLAttributes, ElementType, FormHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs, type LinkExtraProps } from '../props';
 import { buttonClassName, type LinkComponent } from './Button';
 import { Icon } from './Icon';
 
@@ -12,9 +13,11 @@ export interface DialogHeaderProps {
   /** Close by navigating (the dialog is a route). Without it, the close button is a <form method="dialog">. */
   closeHref?: string;
   linkAs?: LinkComponent;
+  /** Extra props for the linkAs component (next/link: prefetch, replace, scroll). */
+  linkProps?: LinkExtraProps;
 }
 
-export function DialogHeader({ titleId, title, closeLabel = 'Close', closeHref, linkAs }: DialogHeaderProps) {
+export function DialogHeader({ titleId, title, closeLabel = 'Close', closeHref, linkAs, linkProps }: DialogHeaderProps) {
   const cls = buttonClassName({ variant: 'ghost', size: 'sm', ink: true });
   const Link: ElementType = linkAs ?? 'a';
   return (
@@ -23,7 +26,7 @@ export function DialogHeader({ titleId, title, closeLabel = 'Close', closeHref, 
         {title}
       </h2>
       {closeHref !== undefined ? (
-        <Link className={cls} href={closeHref} aria-label={closeLabel}>
+        <Link className={cls} href={closeHref} aria-label={closeLabel} {...noStyle(linkProps)}>
           <Icon name="close" />
         </Link>
       ) : (
@@ -37,22 +40,21 @@ export function DialogHeader({ titleId, title, closeLabel = 'Close', closeHref, 
   );
 }
 
-export interface DialogBodyProps extends HTMLAttributes<HTMLElement> {
+export interface DialogBodyProps extends Attrs<FormHTMLAttributes<HTMLElement>> {
   /** 'form' when the body is the form; give it an id and point the footer's submit button at it with form="id". */
   as?: 'div' | 'form';
-  [prop: string]: unknown;
 }
 
 export function DialogBody({ as = 'div', className, ...rest }: DialogBodyProps) {
   const Comp: ElementType = as;
-  return <Comp className={cx('dv-dialog__body', className as string | undefined)} {...rest} />;
+  return <Comp className={cx('dv-dialog__body', className)} {...noStyle(rest)} />;
 }
 
-export function DialogFooter({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cx('dv-dialog__footer', className)} {...rest} />;
+export function DialogFooter({ className, ...rest }: Attrs<HTMLAttributes<HTMLDivElement>>) {
+  return <div className={cx('dv-dialog__footer', className)} {...noStyle(rest)} />;
 }
 
-export interface DialogProps extends Omit<DialogHTMLAttributes<HTMLDialogElement>, 'title'> {
+export interface DialogProps extends Omit<Attrs<DialogHTMLAttributes<HTMLDialogElement>>, 'title'> {
   /** Required: the dialog is named by its title. */
   titleId: string;
   /** 880px instead of 560px (assist panel, document viewer). */
@@ -64,10 +66,11 @@ export interface DialogProps extends Omit<DialogHTMLAttributes<HTMLDialogElement
  * A native <dialog class="dv-dialog">. Server-renderable. Rendered with `open` it is a non-modal dialog;
  * to get the modal behaviour (focus kept inside, Esc closes, backdrop) use ModalDialog from
  * './Dialog.client', which calls showModal().
+ * `Dialog open` with a DialogHeader `closeHref` is also the fallback that works without JavaScript.
  */
 export function Dialog({ titleId, wide, className, children, ...rest }: DialogProps) {
   return (
-    <dialog className={cx('dv-dialog', wide && 'dv-dialog--wide', className)} aria-labelledby={titleId} {...rest}>
+    <dialog className={cx('dv-dialog', wide && 'dv-dialog--wide', className)} aria-labelledby={titleId} {...noStyle(rest)}>
       {children}
     </dialog>
   );

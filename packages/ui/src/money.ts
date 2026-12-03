@@ -23,10 +23,18 @@ function assertCurrency(currency: string): void {
   }
 }
 
+const digitsCache = new Map<string, number>();
+const formatterCache = new Map<string, Intl.NumberFormat>();
+
 /** Number of minor-unit digits for a currency (ILS and USD: 2, JPY and VND: 0, KWD: 3). */
 export function minorUnitDigits(currency: string): number {
   assertCurrency(currency);
-  return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  let digits = digitsCache.get(currency);
+  if (digits === undefined) {
+    digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+    digitsCache.set(currency, digits);
+  }
+  return digits;
 }
 
 /** 21200 with 2 digits becomes "212.00". Pure integer and string work. */
@@ -47,13 +55,19 @@ export function minorToDecimalString(amountMinor: number, digits: number): strin
 export function formatMoney(amountMinor: number, currency: string, options: FormatMoneyOptions = {}): string {
   const digits = minorUnitDigits(currency);
   const decimal = minorToDecimalString(amountMinor, digits);
-  const formatter = new Intl.NumberFormat(options.locale ?? DEFAULT_LOCALE, {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  const locale = options.locale ?? DEFAULT_LOCALE;
+  const cacheKey = `${locale}|${currency}`;
+  let formatter = formatterCache.get(cacheKey);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    formatterCache.set(cacheKey, formatter);
+  }
   // Intl accepts a decimal string and formats it exactly; the cast covers older lib typings.
   return formatter.format(decimal as unknown as number);
 }

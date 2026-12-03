@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { convertToIls, quoteOrder, QuoteError } from './fees';
+import { convertToIls, quoteOrder, QuoteError, resolveTrack } from './fees';
+import * as pricing from './pricing';
 import { FIXTURE_FX, fixtureFamily, fixtureGroup, fixturePerson } from './fixtures';
 
 const adult = (ref: string) => ({ ref, nationality: 'ISR', dateOfBirth: '1990-01-01' });
@@ -55,6 +56,56 @@ describe('quoteOrder', () => {
     expect(q.lines.filter((l) => l.kind === 'service_fee').every((l) => l.amountMinor === 12900)).toBe(true);
   });
 
+  it('government age bands: youngest fitting band by age on arrival, one explained line each', () => {
+    const q = quoteOrder(fixturePerson, {
+      productCode: 'evisa-90-urgent',
+      travelers: [
+        adult('a'),
+        { ref: 'baby', nationality: 'ISR', dateOfBirth: '2025-06-01' }, // 1 on arrival
+        { ref: 'two', nationality: 'ISR', dateOfBirth: '2025-01-10' }, // turns 2 on arrival: next band
+        { ref: 'kid', nationality: 'ISR', dateOfBirth: '2015-01-11' }, // 11
+        { ref: 'twelve', nationality: 'ISR', dateOfBirth: '2015-01-10' }, // 12: adult
+        { ref: 'stated', nationality: 'ISR', ageOnArrival: 0 },
+      ],
+      arrivalDate: '2027-01-10',
+      fx: FIXTURE_FX,
+    });
+    const gov = (ref: string) => q.lines.find((l) => l.travelerRef === ref && l.kind === 'government_fee')!;
+    expect(gov('a')).toMatchObject({ child: false, original: { amountMinor: 6000 } });
+    expect(gov('a').ageBand).toBeUndefined();
+    expect(gov('baby')).toMatchObject({ child: true, ageBand: { underAge: 2 }, original: { amountMinor: 0 }, amountMinor: 0 });
+    expect(gov('two')).toMatchObject({ child: true, ageBand: { underAge: 12 }, original: { amountMinor: 3000 }, amountMinor: 11100 });
+    expect(gov('kid')).toMatchObject({ ageBand: { underAge: 12 }, original: { amountMinor: 3000 } });
+    expect(gov('twelve')).toMatchObject({ child: false, original: { amountMinor: 6000 } });
+    expect(gov('stated').ageBand).toEqual({ underAge: 2 });
+    expect(q.lines.every((l) => l.amountMinor >= 0)).toBe(true);
+    // The old single `child` field still prices as one band.
+    const old = quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [{ ref: 'k', nationality: 'ISR', ageOnArrival: 5 }], fx: FIXTURE_FX });
+    expect(old.lines[0]).toMatchObject({ child: true, ageBand: { underAge: 12 }, original: { amountMinor: 1000 } });
+  });
+
+  it('urgent switches the filed product and the government fee to the urgent track; the service fee stays its own line', () => {
+    const std = quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [adult('a')], arrivalDate: '2027-01-10', fx: FIXTURE_FX });
+    const urg = quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [adult('a')], arrivalDate: '2027-01-10', fx: FIXTURE_FX, urgent: true });
+    expect(std.productCode).toBe('evisa-90');
+    expect(std.government.track).toBe('standard');
+    expect(urg.productCode).toBe('evisa-90-urgent');
+    expect(urg.government).toEqual({ track: 'urgent', standardProductCode: 'evisa-90', urgentProductCode: 'evisa-90-urgent' });
+    expect(urg.lines.find((l) => l.kind === 'government_fee')!.original).toEqual({ amountMinor: 6000, currency: 'USD' });
+    expect(urg.lines.find((l) => l.kind === 'service_fee')!.amountMinor).toBe(12900);
+    expect(urg.lines.map((l) => l.kind)).toEqual(['government_fee', 'service_fee']);
+    // Naming the urgent product is the same as asking for urgent; urgent: false goes back to standard.
+    expect(quoteOrder(fixturePerson, { productCode: 'evisa-90-urgent', travelers: [adult('a')], fx: FIXTURE_FX }).productCode).toBe('evisa-90-urgent');
+    expect(quoteOrder(fixturePerson, { productCode: 'evisa-90-urgent', travelers: [adult('a')], fx: FIXTURE_FX, urgent: false }).productCode).toBe('evisa-90');
+    expect(resolveTrack(fixtureFamily, 'tourist-30', true)).toEqual({ productCode: 'tourist-30', track: 'standard', standardProductCode: 'tourist-30', urgentProductCode: null });
+    expect(() => resolveTrack(fixtureFamily, 'nope')).toThrow(/unknown_product/);
+  });
+
+  it('no separate urgent filing promise: the invented placeholder is gone (Tal 2026-12-01)', () => {
+    expect('URGENT_TRACK_FILING_PROMISE_HOURS' in pricing).toBe(false);
+    expect('filingPromiseHoursFor' in pricing).toBe(false);
+  });
+
   it('unknown date of birth means adult price', () => {
     const q = quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [{ ref: 'a', nationality: 'ISR' }], arrivalDate: '2027-01-10', fx: FIXTURE_FX });
     expect(q.totals.governmentFeeMinor).toBe(9250);
@@ -88,5 +139,8 @@ describe('quoteOrder', () => {
     expect(() => quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [{ ref: 'a', nationality: 'FRA' }], fx: FIXTURE_FX })).toThrow(/nationality_not_served/);
     expect(() => quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [adult('a'), adult('a')], fx: FIXTURE_FX })).toThrow(/duplicate_traveler/);
     expect(() => quoteOrder(fixturePerson, { productCode: 'evisa-90', travelers: [adult('a')], fx: [] })).toThrow(/fx_rate_missing/);
+  });
+  it('refuses a conversion that leaves the safe integer range (review N2)', () => {
+    expect(() => convertToIls(Number.MAX_SAFE_INTEGER, 'USD', [{ from: 'USD', to: 'ILS', rate: '99999999', source: 't', asOf: '2026-11-29' }])).toThrow(RangeError);
   });
 });

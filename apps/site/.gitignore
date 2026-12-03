@@ -1,0 +1,9 @@
+.next
+.next-e2e
+next-env.d.ts
+test-results
+playwright-report
+tsconfig.tsbuildinfo
+.next-dev
+public/ocr/worker.min.js
+public/ocr/core/

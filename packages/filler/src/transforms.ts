@@ -8,8 +8,8 @@
  *   dateMDY       MM-DD-YYYY   (Sri Lanka)
  *   dateYMD       YYYY-MM-DD
  *   dateDMYSlash  DD/MM/YYYY   (Morocco, Vietnam)
- *   e164          "+" and digits, no spaces ("+972501234567")
- *   digitsOnly    digits only
+ *   e164          "+" and digits, no spaces ("+972501234567"); a trunk 0 is dropped only as "(0)"
+ *   digitsOnly    a whole number already written with digits only; nothing is stripped
  *   map           our option value -> the portal's option text; boolean keys are "true" / "false"
  *
  * A value that cannot be transformed is never passed through: the result has `problem` and an empty value.
@@ -41,9 +41,9 @@ export type TransformProblem =
   | 'invalidDate'
   /** e164: the number has no country code ("+…" or "00…"). */
   | 'noCountryCode'
-  /** e164: not 7 to 15 digits, or characters a phone number cannot have. */
+  /** e164: not 7 to 15 digits, characters a phone number cannot have, or a 0 right after the country code. */
   | 'invalidPhone'
-  /** digitsOnly: no digit in the value, or a number that is not a whole number. */
+  /** digitsOnly: not a whole non-negative number written with digits only (no sign, decimal, exponent, separator). */
   | 'notDigits';
 
 export interface TransformResult {
@@ -81,14 +81,47 @@ function date(text: string, format: (p: { y: string; m: string; d: string }) => 
   return p ? ok(format(p)) : fail('invalidDate');
 }
 
+/** Two-digit country calling codes (ITU E.164). 1 and 7 are one digit; every other assigned code has three. */
+const CC2 = new Set([
+  '20', '27', '30', '31', '32', '33', '34', '36', '39', '40', '41', '43', '44', '45', '46', '47', '48', '49', '51', '52',
+  '53', '54', '55', '56', '57', '58', '60', '61', '62', '63', '64', '65', '66', '81', '82', '84', '86', '90', '91', '92',
+  '93', '94', '95', '98',
+]);
+
+/** Length of the country calling code at the start of `digits`. The codes are prefix-free, so this is exact. */
+export function countryCodeLength(digits: string): number {
+  if (digits.startsWith('1') || digits.startsWith('7')) return 1;
+  return CC2.has(digits.slice(0, 2)) ? 2 : 3;
+}
+
+/**
+ * E.164. Never produces a number that differs from what the traveler meant:
+ *  - only digits, spaces, `-`, `.`, parentheses and one leading `+` (or `00`) are accepted; anything
+ *    else (`/1`, `ext`, letters) is `invalidPhone`;
+ *  - a literal `(0)` after the country code is the trunk prefix ("omit from abroad") and is dropped;
+ *  - any other 0 right after the country code (`+972 055…`) is `invalidPhone`: whether it is a trunk
+ *    prefix or part of the number differs by country, so it is not guessed.
+ */
 function e164(text: string): TransformResult {
-  if (!/^[+\d\s().\-/]+$/.test(text)) return fail('invalidPhone');
-  let t = text.replace(/[\s().\-/]/g, '');
-  if (t.startsWith('00')) t = `+${t.slice(2)}`;
-  if (!t.startsWith('+')) return fail('noCountryCode');
-  const digits = t.slice(1);
+  if (!/^\+?[\d\s().-]+$/.test(text)) return fail('invalidPhone');
+  let t = text.trim();
+  const international = t.startsWith('+') || t.startsWith('00');
+  if (!international) return /\d/.test(t) ? fail('noCountryCode') : fail('invalidPhone');
+  t = t.startsWith('+') ? t.slice(1) : t.slice(2);
+  // the trunk marker "(0)", with optional spaces inside the parentheses
+  t = t.replace(/\(\s*0\s*\)/g, ' ');
+  if (/[()]/.test(t) && !/^[^()]*\(\d+\)[^()]*$/.test(t)) return fail('invalidPhone'); // one plain "(55)" group at most
+  const digits = t.replace(/[\s().-]/g, '');
   if (!/^[1-9]\d{6,14}$/.test(digits)) return fail('invalidPhone');
+  if (digits.charAt(countryCodeLength(digits)) === '0') return fail('invalidPhone');
   return ok(`+${digits}`);
+}
+
+/** digitsOnly: a whole, non-negative number written with digits only. Nothing is stripped or rounded. */
+function digitsOnly(raw: Exclude<AnswerValue, null | undefined>, text: string): TransformResult {
+  if (typeof raw === 'number') return Number.isSafeInteger(raw) && raw >= 0 ? ok(String(raw)) : fail('notDigits');
+  if (typeof raw === 'boolean') return fail('notDigits');
+  return /^\d+$/.test(text) ? ok(text) : fail('notDigits');
 }
 
 /**
@@ -119,14 +152,14 @@ export function applyTransform(
       return date(text, (p) => `${p.d}/${p.m}/${p.y}`);
     case 'e164':
       return e164(text);
-    case 'digitsOnly': {
-      if (typeof raw === 'number' && !Number.isInteger(raw)) return fail('notDigits');
-      const digits = text.replace(/\D/g, '');
-      return digits ? ok(digits) : fail('notDigits');
-    }
+    case 'digitsOnly':
+      return digitsOnly(raw as Exclude<AnswerValue, null | undefined>, text);
     case 'map': {
       if (!map || !Object.prototype.hasOwnProperty.call(map, text)) return fail('unmappedValue');
-      return ok(map[text] as string);
+      const option = map[text];
+      // A blank option text would show as an ordinary, empty-looking row: treat it as unmapped.
+      if (typeof option !== 'string' || option.trim() === '') return fail('unmappedValue');
+      return ok(option);
     }
     default: {
       const never: never = name;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { escapeHtml, formatMinor } from './money';
-import { chargeLineSchema, feeLineProblems, orderPublicNoSchema, totalMinor, type ChargeLine, type FeeKind } from './types';
+import { chargeLineSchema, feeLineProblems, isSingleLine, orderPublicNoSchema, totalMinor, travelerRefSchema, type ChargeLine, type FeeKind } from './types';
 
 /**
  * Receipt model. It is a payment confirmation, not a tax invoice: the tax document will come from an
@@ -10,8 +10,10 @@ import { chargeLineSchema, feeLineProblems, orderPublicNoSchema, totalMinor, typ
 
 /** Same shape as `POLICY.vat` in `@evisa/core`. The apps pass it in. */
 export interface VatPolicy {
+  /** Percent, with at most two decimals (18, 17.5). */
   ratePct: number;
-  appliesToServiceFee: boolean;
+  /** `null` means the accountant has not decided; the service section is then flagged too. */
+  appliesToServiceFee: boolean | null;
   /** `null` means the accountant has not decided. The receipt then flags the section `pendingAccountant`. */
   appliesToGovernmentFee: boolean | null;
 }
@@ -43,7 +45,10 @@ export interface BuildReceiptInput {
   lines: ChargeLine[];
   vat: VatPolicy;
   brand?: ReceiptBrand;
-  /** Display label per travelerRef. Default "Traveler 1", "Traveler 2" in order of first appearance. */
+  /**
+   * Display label per travelerRef. Default "Traveler 1", "Traveler 2" in order of first appearance.
+   * A label is "Traveler <n>" or letters, spaces, `.`, `'` and `-` only (no digits), at most 60 characters.
+   */
   travelerLabels?: Record<string, string>;
 }
 
@@ -98,27 +103,58 @@ export interface Receipt {
 export const PRIVATE_SERVICE_NOTICE =
   'is a private service. It is not a government website and does not issue visas. The destination government decides every application.';
 
-const inputSchema = z.object({
-  order: z.object({
+const line = (max: number) => z.string().trim().min(1).max(max).refine(isSingleLine, { error: 'must be one line of text with no control characters' });
+const travelerLabel = z
+  .string()
+  .max(60)
+  .regex(/^(Traveler \d{1,2}|\p{L}[\p{L} .'-]*)$/u, { error: 'a traveler label is "Traveler <n>" or letters only' });
+
+const inputSchema = z.strictObject({
+  order: z.strictObject({
     publicNo: orderPublicNoSchema,
     paidAt: z.iso.datetime({ offset: true }),
     payerEmail: z.email(),
-    payerName: z.string().max(200).optional(),
-    providerRef: z.string().max(120).optional(),
-    productName: z.string().max(120).optional(),
+    payerName: line(200).optional(),
+    providerRef: line(120).optional(),
+    productName: line(120).optional(),
   }),
   lines: z.array(chargeLineSchema),
   vat: z.object({
-    ratePct: z.number().min(0).max(100),
-    appliesToServiceFee: z.boolean(),
+    ratePct: z
+      .number()
+      .min(0)
+      .max(100)
+      .refine((r) => Math.abs(r * 100 - Math.round(r * 100)) < 1e-9, { error: 'ratePct may have at most two decimals' }),
+    appliesToServiceFee: z.boolean().nullable(),
     appliesToGovernmentFee: z.boolean().nullable(),
   }),
+  brand: z
+    .object({
+      name: line(120),
+      legalName: line(200),
+      companyNumber: line(60),
+      address: line(300),
+      supportEmail: line(200),
+      domain: line(200).optional(),
+    })
+    .optional(),
+  travelerLabels: z.record(travelerRefSchema, travelerLabel).optional(),
 });
 
-/** VAT contained in a VAT-inclusive amount, in integer arithmetic (rate handled in hundredths of a percent). */
+/**
+ * VAT contained in a VAT-inclusive amount. Integer arithmetic throughout: the rate is taken in hundredths
+ * of a percent and the division rounds half up to the minor unit.
+ */
 export function vatIncludedIn(grossMinor: number, ratePct: number): number {
-  const rate = Math.round(ratePct * 100);
-  return Math.round((grossMinor * rate) / (10000 + rate));
+  const rate = BigInt(Math.round(ratePct * 100));
+  const denominator = 10000n + rate;
+  return Number((BigInt(grossMinor) * rate * 2n + denominator) / (denominator * 2n));
+}
+
+const JERUSALEM_DATE = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'long', year: 'numeric' });
+/** The calendar date of an instant in Israel, for example "1 December 2026". */
+export function formatPaidDate(isoInstant: string): string {
+  return JERUSALEM_DATE.format(new Date(isoInstant));
 }
 
 function sectionVat(total: number, applies: boolean | null, ratePct: number, what: string): ReceiptVat {
@@ -150,11 +186,13 @@ function sectionVat(total: number, applies: boolean | null, ratePct: number, wha
  * Builds the receipt structure. Government fee lines and service fee lines go into separate sections and
  * are never merged. Throws when the lines break the two-fee rule or the input is malformed.
  */
-export function buildReceipt(input: BuildReceiptInput): Receipt {
-  const parsed = inputSchema.safeParse(input);
+export function buildReceipt(rawInput: BuildReceiptInput): Receipt {
+  const parsed = inputSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new Error(`Invalid receipt input: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
   }
+  // Everything below is built from the validated copy, never from the raw input.
+  const input = parsed.data;
   const problems = feeLineProblems(input.lines);
   if (problems.length) throw new Error(`Invalid receipt lines: ${problems.join('; ')}`);
 
@@ -188,6 +226,7 @@ export function buildReceipt(input: BuildReceiptInput): Receipt {
     'The government fee is passed on to the destination government. The service fee is what we charge for preparing and filing the application.',
   ];
   if (governmentVat.pendingAccountant) notices.push(governmentVat.note);
+  if (serviceVat.pendingAccountant) notices.push(serviceVat.note);
   if (input.brand) notices.push(`${input.brand.name} ${PRIVATE_SERVICE_NOTICE}`);
   else notices.push(`This service ${PRIVATE_SERVICE_NOTICE}`);
 
@@ -227,7 +266,7 @@ export function renderReceiptText(receipt: Receipt): string {
   const out: string[] = [];
   out.push(`Payment confirmation (not a tax invoice)`);
   out.push(`Order ${receipt.orderPublicNo}${receipt.productName ? `: ${receipt.productName}` : ''}`);
-  out.push(`Paid: ${receipt.paidAt}`);
+  out.push(`Paid: ${formatPaidDate(receipt.paidAt)} (Israel time)`);
   out.push(`Paid by: ${receipt.payer.name ? `${receipt.payer.name}, ` : ''}${receipt.payer.email}`);
   if (receipt.providerRef) out.push(`Payment reference: ${receipt.providerRef}`);
   for (const section of [receipt.governmentFees, receipt.serviceFees]) {
@@ -270,7 +309,7 @@ export function renderReceiptHtml(receipt: Receipt): string {
   return `<article class="receipt">
 <h1>Payment confirmation</h1>
 <p><small>Not a tax invoice</small></p>
-<p>Order ${e(receipt.orderPublicNo)}${receipt.productName ? `: ${e(receipt.productName)}` : ''}<br>Paid: <time datetime="${e(receipt.paidAt)}">${e(receipt.paidAt)}</time><br>Paid by: ${receipt.payer.name ? `${e(receipt.payer.name)}, ` : ''}${e(receipt.payer.email)}${receipt.providerRef ? `<br>Payment reference: ${e(receipt.providerRef)}` : ''}</p>
+<p>Order ${e(receipt.orderPublicNo)}${receipt.productName ? `: ${e(receipt.productName)}` : ''}<br>Paid: <time datetime="${e(receipt.paidAt)}">${e(formatPaidDate(receipt.paidAt))}</time> (Israel time)<br>Paid by: ${receipt.payer.name ? `${e(receipt.payer.name)}, ` : ''}${e(receipt.payer.email)}${receipt.providerRef ? `<br>Payment reference: ${e(receipt.providerRef)}` : ''}</p>
 ${section(receipt.governmentFees)}
 ${section(receipt.serviceFees)}
 <p><strong>Total paid: ${e(formatMinor(receipt.totalMinor, 'ILS'))}</strong></p>

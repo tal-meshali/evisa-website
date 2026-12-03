@@ -14,6 +14,7 @@ export type TransitionRefusal =
   | 'info_items_not_replaced'
   | 'checks_not_rerun'
   | 'no_check_run'
+  | 'checks_stale'
   | 'check_failures'
   | 'filing_missing'
   | 'by_hand_step_not_ticked'
@@ -32,7 +33,9 @@ export interface TransitionFacts {
   unreplacedInfoItems?: number;
   checksRerun?: boolean;
   /** markReady: the latest check run, or null when none exists. */
-  latestCheckRun?: { failuresWithoutOverride: number } | null;
+  latestCheckRun?: { failuresWithoutOverride: number; /** false when the run was made for older answers or trip answers. */ current?: boolean } | null;
+  /** returnToDraft: the answers or trip answers changed after the application was marked ready. */
+  answersChanged?: boolean;
   /** markSubmitted: the application's filing. */
   filing?: {
     governmentReference: string | null;
@@ -56,6 +59,7 @@ export const TRANSITIONS: Readonly<Record<Command, { from: readonly ApplicationS
   requestInfo: { from: ['draft', 'ready_to_submit'], to: ['needs_info'] },
   travelerResolved: { from: ['needs_info'], to: ['draft'] },
   markReady: { from: ['draft'], to: ['ready_to_submit'] },
+  returnToDraft: { from: ['ready_to_submit'], to: ['draft'] },
   markSubmitted: { from: ['ready_to_submit'], to: ['submitted'] },
   recordDecision: { from: ['submitted'], to: ['approved', 'rejected'] },
 };
@@ -64,7 +68,7 @@ const refuse = (reason: TransitionRefusal): TransitionDecision => ({ ok: false, 
 
 function staffRefusal(actor: Actor): TransitionRefusal | null {
   if (actor.kind !== 'staff' || !actor.role) return 'staff_required';
-  if (!(actor.mfaVerifiedAt instanceof Date)) return 'mfa_required';
+  if (!(actor.mfaVerifiedAt instanceof Date) || Number.isNaN(actor.mfaVerifiedAt.getTime())) return 'mfa_required';
   return null;
 }
 
@@ -92,8 +96,14 @@ export function decideTransition(facts: TransitionFacts, command: Command): Tran
       const r = staffRefusal(facts.actor);
       if (r) return refuse(r);
       if (!facts.latestCheckRun) return refuse('no_check_run');
+      if (facts.latestCheckRun.current === false) return refuse('checks_stale');
       if (facts.latestCheckRun.failuresWithoutOverride > 0) return refuse('check_failures');
       return { ok: true, from, to: 'ready_to_submit' };
+    }
+    case 'returnToDraft': {
+      // Not a person's decision: it follows from an edit, so any actor's edit may cause it.
+      if (!facts.answersChanged) return refuse('illegal_transition');
+      return { ok: true, from, to: 'draft' };
     }
     case 'markSubmitted': {
       const r = staffRefusal(facts.actor);

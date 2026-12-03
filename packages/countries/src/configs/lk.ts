@@ -6,36 +6,60 @@
  *    (nothing typed). Field ids in square brackets below come from it.
  *  - srilanka-eta-family/targets/mock.js and srilanka-eta-mock: the local mock (simpler than the live form).
  *  - Memory note reference-srilanka-eta-family: free tourist ETA for Israeli passports since 2026-05-25.
+ *  - Read by public browsing on 2026-12-01: immigration.gov.lk "Free Tourist Visas for Nationals of 40 Selected
+ *    Countries" (Israel no. 16, from 25.05.2026) and the "Visa Fees" page (children of any nationality under 12:
+ *    Free). No official page we reached states a processing time, so no `governmentProcessing`.
  *
  * NOT verified: the visible labels and their order, the group form, and every page after "Next".
  */
-import { commonFaqs, commonInfoRequestTemplates } from '../common-content';
+import { commonInfoRequestTemplates, independentFaqs } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
 import { occupation, sharedFields } from '../shared-fields';
-import type { OfferedCountryInput } from '../types';
+import type { DeclarationInput, OfferedCountryInput } from '../types';
 
 const en = (text: string) => ({ en: text });
 /** The live form is one page; these are its blocks in the order targets/live.js lists the fields. */
 const FORM = 'Application form (one page per applicant)';
+const COVID = 'COVID-19 vaccination question (pop-up after Next)';
 const yesNo = { true: 'Yes', false: 'No' };
+
+/**
+ * The form ends with an "I confirm ..." tick box. Its exact wording was never recorded, so the text below
+ * says so plainly and states the substance. It must be replaced with the portal's own words after a
+ * watched filing (a condition for `fieldsVerified`).
+ */
+const governmentDeclarations: DeclarationInput[] = [
+  {
+    key: 'lkConfirm',
+    version: 1,
+    source: 'government',
+    text: en(
+      'The Sri Lankan form ends with a statement that begins "I confirm", which we tick for each traveler. We have not yet recorded its exact words. By accepting, I confirm that the details in this application are true and correct.',
+    ),
+  },
+];
 
 export const lk: OfferedCountryInput = {
   code: 'LK',
-  version: 1,
+  // v2 (2026-11-30): covidVaccinated marked specialCategory (health). v1 is in history/lk.v1.ts.
+  // v3 (2026-12-01): government child band from the local mock (illustrative); in history/lk.v3.ts.
+  // v4 (2026-12-01): child band and adult fee confirmed on official pages (sources on the fee below).
+  // v5 (2026-12-03): traveler-facing copy reworded as an independent service. v4 is in history/lk.v4.ts.
+  version: 5,
   availability: 'offered',
   content: {
     name: en('Sri Lanka'),
     slug: 'sri-lanka',
     adjective: en('Sri Lankan'),
     summary: en(
-      'An electronic travel authorization (ETA) issued by the Sri Lankan government for short tourist visits. We check your application and file it for you.',
+      'An electronic travel authorization (ETA) for short tourist visits to Sri Lanka. We check your application and file it for you.',
     ),
     faqs: [
-      ...commonFaqs('the Sri Lankan government', 'the ETA'),
+      ...independentFaqs('the ETA'),
       {
-        q: en('Is there a government fee?'),
+        q: en('Is there a visa fee?'),
         a: en(
-          'For Israeli passports the government charges nothing for a 30-day tourist ETA (since 25 May 2026). An ETA is still required. You pay only our service fee, shown as a separate line.',
+          'For Israeli passports there is currently no fee for a 30-day tourist ETA (since 25 May 2026). You pay only our service fee, shown as a separate line.',
         ),
       },
     ],
@@ -61,8 +85,17 @@ export const lk: OfferedCountryInput = {
         amount: 0,
         currency: 'USD',
         per: 'traveler',
-        sourceUrl: 'https://eta.gov.lk/etaslvisa/',
-        checkedAt: '2026-11-27',
+        /** Children of any nationality under 12: Free (immigration.gov.lk "Visa Fees"). Israeli adults pay 0 too. */
+        ageBands: [{ underAge: 12, amount: 0 }],
+        /** Israel is no. 16 of the 40 countries with a free 30-day tourist ETA from 25.05.2026 (an ETA is still required). */
+        sourceUrl: 'https://www.immigration.gov.lk/content/files/visa/Free%20Tourist%20Visas%20for%20Nationals%20of%2040%20Selected%20Countries.pdf',
+        checkedAt: '2026-12-01',
+        childPricing: {
+          finding: 'bands',
+          sourceUrl: 'https://www.immigration.gov.lk/pages_e.php?id=45',
+          checkedAt: '2026-12-01',
+          note: 'Department of Immigration and Emigration, "Visa Fees": column "Children of any nationality under the age of 12 years" reads Free. Also on eta.gov.lk Chart 01 (fees from 01.12.2022) and the Sri Lanka High Commission in Pakistan ("Children under 12 years of age are exempted from ETA Processing Fee").',
+        },
       },
     ],
   },
@@ -73,6 +106,7 @@ export const lk: OfferedCountryInput = {
     passportValidFrom: 'arrival',
     typicalDecisionDays: 2,
     filingPromiseHours: 16,
+    illustrative: ['latestDaysBeforeArrival', 'typicalDecisionDays', 'filingPromiseHours'],
   },
   fields: [
     ...sharedFields({
@@ -80,17 +114,19 @@ export const lk: OfferedCountryInput = {
       givenNames: { page: FORM, name: 'Other names [othernames]', order: 2, transform: 'upper' },
       dateOfBirth: {
         page: FORM,
-        name: 'Date of birth, entered twice [bdate, reenteredbdate] (calendar field, mm-dd-yyyy)',
+        name: 'Date of birth [bdate] (calendar field, mm-dd-yyyy)',
         order: 4,
         transform: 'dateMDY',
+        also: [{ page: FORM, name: 'Re-enter date of birth [reenteredbdate]', order: 4 }],
       },
       sex: { page: FORM, name: 'Gender [gender]', order: 5, transform: 'map', map: { F: 'Female', M: 'Male' } },
       nationality: { page: FORM, name: 'Nationality [national]', order: 6, transform: 'none' },
       'passport.number': {
         page: FORM,
-        name: 'Passport number, entered twice [passportno, reenteredpassportno] (max 12)',
+        name: 'Passport number [passportno] (max 12)',
         order: 9,
         transform: 'upper',
+        also: [{ page: FORM, name: 'Re-enter passport number [reenteredpassportno]', order: 9 }],
       },
       'passport.issueDate': { page: FORM, name: 'Passport issued date [pidate] (mm-dd-yyyy)', order: 10, transform: 'dateMDY' },
       'passport.expiryDate': { page: FORM, name: 'Passport expiry date [pedate] (mm-dd-yyyy)', order: 11, transform: 'dateMDY' },
@@ -118,13 +154,14 @@ export const lk: OfferedCountryInput = {
         { value: 'MS', label: en('Ms') },
         { value: 'MISS', label: en('Miss') },
         { value: 'DR', label: en('Dr') },
+        { value: 'MASTER', label: en('Master (a boy)') },
       ],
       official: {
         page: FORM,
-        name: 'Title [title]',
+        name: 'Title [title] (visible option text not recorded; option values MR=01 MRS=02 MISS=03 MS=04 MASTER=05 DR=07)',
         order: 3,
         transform: 'map',
-        map: { MR: 'MR', MRS: 'MRS', MS: 'MS', MISS: 'MISS', DR: 'DR' },
+        map: { MR: 'MR', MRS: 'MRS', MS: 'MS', MISS: 'MISS', DR: 'DR', MASTER: 'MASTER' },
       },
     },
     {
@@ -161,7 +198,7 @@ export const lk: OfferedCountryInput = {
     {
       key: 'trip.departureDate',
       label: en('Departure date'),
-      hint: en('The government form does not ask for it. We use it to check the stay is 30 days or less.'),
+      hint: en('We use it to check the stay is 30 days or less.'),
       scope: 'country',
       level: 'trip',
       type: 'date',
@@ -243,6 +280,7 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'visaQuestions.hasResidenceVisa',
+      sensitive: true,
       label: en('Does this traveler hold a valid Sri Lankan residence visa?'),
       scope: 'country',
       level: 'traveler',
@@ -253,6 +291,7 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'visaQuestions.inSriLankaNow',
+      sensitive: true,
       label: en('Is this traveler already in Sri Lanka?'),
       scope: 'country',
       level: 'traveler',
@@ -263,6 +302,7 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'visaQuestions.hasMultipleEntryVisa',
+      sensitive: true,
       label: en('Does this traveler hold a multiple-entry visa to Sri Lanka?'),
       scope: 'country',
       level: 'traveler',
@@ -273,27 +313,31 @@ export const lk: OfferedCountryInput = {
     },
     {
       key: 'covidVaccinated',
+      sensitive: true,
+      // Health data. The portal's COVID-19 pop-up is a Yes / No question with no "prefer not to say"
+      // (unverified: never watched on the live site), so the only alternative is not to apply.
+      specialCategory: { category: 'health', reason: 'required_by_destination_government', officialOptional: false },
       label: en('Is this traveler vaccinated against COVID-19?'),
-      hint: en('The government form asks this after the main page. We pass on your answer as you give it.'),
+      hint: en('We pass on your answer as you give it.'),
       scope: 'country',
       level: 'traveler',
       type: 'boolean',
       required: true,
-      official: { page: 'COVID-19 vaccination question (pop-up after Next)', name: 'Vaccinated? Yes / No', order: 1, transform: 'map', map: yesNo },
+      official: { page: COVID, name: 'Vaccinated? Yes / No', order: 1, transform: 'map', map: yesNo },
     },
   ],
   documents: [
     {
       kind: 'passportPage',
       label: en('Passport photo page'),
-      hint: en('The government asks for no upload. We use it only to check your details before filing.'),
+      hint: en('We use it only to check your details before filing.'),
       required: true,
       accept: ['image/jpeg', 'image/png', 'image/heic', 'application/pdf'],
       maxBytes: 10 * 1024 * 1024,
       sentToGovernment: false,
     },
   ],
-  declarations: serviceDeclarations('the government of Sri Lanka'),
+  declarations: [...serviceDeclarations('the government of Sri Lanka'), ...governmentDeclarations],
   portal: {
     officialUrl: 'https://eta.gov.lk/etaslvisa/',
     filingUnit: 'group',
@@ -315,7 +359,12 @@ export const lk: OfferedCountryInput = {
         kind: 'fill',
         byHand: false,
       },
-      { key: 'confirmDetails', label: en('Tick "I confirm" under the form and click Next'), kind: 'declaration', byHand: true },
+      {
+        key: 'confirmDetails',
+        label: en('Tick "I confirm" under the form and click Next, only after checking the traveler accepted the declarations on our site'),
+        kind: 'declaration',
+        byHand: true,
+      },
       {
         key: 'covidQuestion',
         label: en('Answer the COVID-19 vaccination question with the traveler’s own answer'),
@@ -343,8 +392,10 @@ export const lk: OfferedCountryInput = {
         byHand: true,
       },
     ],
+    pages: [FORM, COVID],
     termsCheckedAt: null,
-    needsMailbox: false,
+    /** True while plan decision 3's default stands: the agent types the order's agency mailbox on the form. */
+    needsMailbox: true,
   },
   verification: {
     fieldsVerified: false,
@@ -353,6 +404,8 @@ export const lk: OfferedCountryInput = {
       'Drafted from the family filler’s live map (application page read on 2026-11-27, nothing typed) and the local mock. No real filing has been watched.',
       'Unverified: the visible labels and field order (ids in [brackets] are from the page source); option texts for title, gender, purpose and the country lists (ISO-3 codes are the option values; the visible text is not recorded); exact wording of questions 1 to 3 and of the "I confirm" statement; the COVID-19 question; the whole group form; every page after Next (CAPTCHA position, review, submit, acknowledgement).',
       'Whether departure city, airline and flight number are all optional is unverified (only the flight number is recorded as optional).',
+      'Conditions for fieldsVerified: replace the "lkConfirm" declaration with the portal\u2019s exact "I confirm" wording; record the wording of questions 1 to 3 and of the COVID-19 question; record any declaration box on the review page.',
+      'Names and passport numbers are sent in capitals: our choice, as passports print them; the filler sends them as typed.',
       'Timing is illustrative except the passport rule (6 months from arrival) and the 3-month use window: latest apply day, typical decision time and the filing promise are placeholders.',
       'Portal terms of use have not been read and recorded (termsCheckedAt is null).',
     ].join(' '),

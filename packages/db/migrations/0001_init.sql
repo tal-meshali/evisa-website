@@ -162,6 +162,8 @@ ALTER TABLE applications
 
 CREATE TABLE check_runs (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  -- Insertion order; "latest run" means highest seq (timestamps can tie).
+  seq             bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
   application_id  uuid NOT NULL REFERENCES applications (id),
   trigger         text NOT NULL CHECK (trigger IN ('payment', 'traveler_edit', 'info_resolved', 'staff')),
   answers_version integer NOT NULL,
@@ -242,6 +244,9 @@ CREATE TABLE payments (
   provider     text NOT NULL,
   -- Gateway reference. Unique, so a repeated webhook is a no-op. No card data is ever stored.
   provider_ref text NOT NULL UNIQUE,
+  -- The gateway event's own id and time. Unique too: the same event delivered twice is a no-op.
+  event_id     text NOT NULL UNIQUE,
+  occurred_at  timestamptz,
   amount_minor bigint NOT NULL CHECK (amount_minor >= 0),
   currency     text NOT NULL CHECK (currency = 'ILS'),
   status       text NOT NULL CHECK (status IN ('succeeded')),
@@ -277,15 +282,18 @@ CREATE TABLE gov_fee_payments (
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 
+-- Log rows keep plain ids for application, filing and document (no foreign key), so a log entry can never
+-- block or be changed by anything that happens to those rows later.
 CREATE TABLE activity_log (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  seq            bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
   at             timestamptz NOT NULL DEFAULT now(),
   actor_kind     text NOT NULL CHECK (actor_kind IN ('traveler', 'staff', 'system')),
   actor_id       text NOT NULL,
   action         text NOT NULL,
   order_id       uuid REFERENCES orders (id),
-  application_id uuid REFERENCES applications (id),
-  filing_id      uuid REFERENCES filings (id),
+  application_id uuid,
+  filing_id      uuid,
   from_status    text,
   to_status      text,
   -- Names of the fields that changed. Never their values.
@@ -303,8 +311,8 @@ CREATE TABLE access_log (
   -- Why the passport-grade data was read.
   purpose        text NOT NULL CHECK (purpose IN ('detail_view', 'assist_view', 'document_open', 'portal_upload', 'passport_search', 'decision_download')),
   order_id       uuid REFERENCES orders (id),
-  application_id uuid REFERENCES applications (id),
-  document_id    uuid REFERENCES documents (id)
+  application_id uuid,
+  document_id    uuid
 );
 CREATE INDEX access_log_order_idx ON access_log (order_id, at);
 
@@ -331,6 +339,7 @@ CREATE TABLE country_state (
 
 CREATE TABLE outbox (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  seq          bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
   topic        text NOT NULL,
   order_id     uuid REFERENCES orders (id),
   -- Ids and status names only. Workers load anything else they need.

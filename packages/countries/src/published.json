@@ -7,21 +7,71 @@
   {
     "code": "LK",
     "version": 1,
-    "hash": "f6587e33ebc1926b44cec017556e02b10104a3c8f4d3569a76ca654dffc81dea"
+    "hash": "d34f7b37f685ff798f7109c9820ddbd7ff498984460d6f6285d3d82fede9af12"
+  },
+  {
+    "code": "LK",
+    "version": 2,
+    "hash": "398db9ab537e901785f01f36683790e8d8492b58e0d85e50f56756beefe7fb5c"
+  },
+  {
+    "code": "LK",
+    "version": 3,
+    "hash": "bdaa52f16f97e0fc4b61fad11dc89ced0e51103213bfbc117a2a0a355c8d181f"
+  },
+  {
+    "code": "LK",
+    "version": 4,
+    "hash": "581c5129c1720315dc8e73e50a82b46e8d306b43d8edf93cbd3c8e0af2718746"
+  },
+  {
+    "code": "LK",
+    "version": 5,
+    "hash": "bb85449d5bb985a1c703ccfe1a31bc0ed74b356ab26d400eb56ef7c2adcca019"
   },
   {
     "code": "MA",
     "version": 1,
-    "hash": "70da11d1acc95fb51c71a76781b1669f7af75c600cb7dd9f0a2b12a2d1bd6fb7"
+    "hash": "da2497e64ccdf130142fc613619e88ca8ca8fcc29c80e462b0f0c60ed0876db6"
+  },
+  {
+    "code": "MA",
+    "version": 2,
+    "hash": "c846acd2ed4321bf8219b86acb054612d5eb0a5935e00281f29ca456fd88bcc1"
+  },
+  {
+    "code": "MA",
+    "version": 3,
+    "hash": "d723a690aa83b12457ae1edeefbd51c2b0853981a56c54c33c0a888f2ad749d0"
+  },
+  {
+    "code": "MA",
+    "version": 4,
+    "hash": "742ada0793a9fd295777833b53a0d76594f2fdc32917c44c57b739031274b34c"
   },
   {
     "code": "TZ",
     "version": 1,
-    "hash": "724a3d9dcb77b8c369a32059ed7348ca9050f189ce030471aff9c932681bba66"
+    "hash": "f2bb33837c8c501c9594cb3d226b9ea8eefc9483047f588851bff96e42653b9b"
   },
   {
     "code": "VN",
     "version": 1,
-    "hash": "8a9dbf765cf34c1a2a2a7af2128ddf6e1e7ee3f700e06a2991fc45507f3cf3e2"
+    "hash": "91eac137434060d91991c21df57948eaa68f4e94f063cefcfbcd64189aed9649"
+  },
+  {
+    "code": "VN",
+    "version": 2,
+    "hash": "b4ff08d9c429ce77782e20127e04299d06d74c0445657dfe1900c4bcd0e02e11"
+  },
+  {
+    "code": "VN",
+    "version": 3,
+    "hash": "7822a309313e0958f31ccfde28da0f0813ba763260d4262db8c09badddaabe3d"
+  },
+  {
+    "code": "VN",
+    "version": 4,
+    "hash": "817189f9dc90def439b9c5b07b9bcf1d1c5cb3ce1c116a3103d749c96e99a2f2"
   }
 ]

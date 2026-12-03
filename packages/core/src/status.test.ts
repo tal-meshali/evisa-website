@@ -15,6 +15,7 @@ const allGood = (status: ApplicationStatus, command: Command): TransitionFacts =
   unreplacedInfoItems: 0,
   checksRerun: true,
   latestCheckRun: { failuresWithoutOverride: 0 },
+  answersChanged: true,
   filing: { governmentReference: 'REF-1', byHandSteps: [{ done: true, doneByKind: 'staff' }] },
   decision: { outcome: 'approved', governmentReference: 'REF-1', decisionDate: '2026-12-01', fileSha256: 'ab' },
 });
@@ -23,6 +24,7 @@ const LEGAL: Record<Command, Partial<Record<ApplicationStatus, ApplicationStatus
   requestInfo: { draft: 'needs_info', ready_to_submit: 'needs_info' },
   travelerResolved: { needs_info: 'draft' },
   markReady: { draft: 'ready_to_submit' },
+  returnToDraft: { ready_to_submit: 'draft' },
   markSubmitted: { ready_to_submit: 'submitted' },
   recordDecision: { submitted: 'approved' },
 };
@@ -39,10 +41,10 @@ describe('status machine: every status x command pair', () => {
     }
   }
 
-  it('covers 30 pairs of which 6 are legal', () => {
+  it('covers 36 pairs of which 7 are legal', () => {
     const legal = COMMANDS.flatMap((c) => APPLICATION_STATUSES.filter((s) => TRANSITIONS[c].from.includes(s)));
-    expect(COMMANDS.length * APPLICATION_STATUSES.length).toBe(30);
-    expect(legal).toHaveLength(6);
+    expect(COMMANDS.length * APPLICATION_STATUSES.length).toBe(36);
+    expect(legal).toHaveLength(7);
   });
 
   it('refuses an unknown command', () => {
@@ -86,6 +88,9 @@ describe('status machine: guards', () => {
   });
 
   it('markSubmitted needs every by-hand step ticked by staff and a government reference', () => {
+    refuses('markReady', 'draft', { latestCheckRun: { failuresWithoutOverride: 0, current: false } }, 'checks_stale');
+    refuses('returnToDraft', 'ready_to_submit', { answersChanged: false }, 'illegal_transition');
+    refuses('markReady', 'draft', { actor: { kind: 'staff', id: 's', role: 'agent', mfaVerifiedAt: new Date('x') } }, 'mfa_required');
     refuses('markSubmitted', 'ready_to_submit', { filing: null }, 'filing_missing');
     refuses('markSubmitted', 'ready_to_submit', { filing: { governmentReference: 'R', byHandSteps: [{ done: true, doneByKind: 'staff' }, { done: false, doneByKind: null }] } }, 'by_hand_step_not_ticked');
     refuses('markSubmitted', 'ready_to_submit', { filing: { governmentReference: 'R', byHandSteps: [{ done: true, doneByKind: 'system' }] } }, 'by_hand_step_not_ticked_by_staff');

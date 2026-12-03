@@ -14,6 +14,7 @@ export const SERVICE_DECLARATION_KEYS = [
   'authorisedByTravelers',
   'submitToGovernment',
   'privateService',
+  'agencyMailbox',
   'dataHandling',
 ] as const;
 
@@ -52,6 +53,14 @@ export function serviceDeclarations(government: string): DeclarationInput[] {
       source: 'service',
       text: {
         en: `I understand that you are a private company and not a government site, that you do not issue visas, and that only ${government} decides whether to approve the application. The government fee and your service fee are separate charges.`,
+      },
+    },
+    {
+      key: 'agencyMailbox',
+      version: 1,
+      source: 'service',
+      text: {
+        en: `I understand that the contact email on the application to ${government} is an email address that you manage for this order, not my own, so that you can receive the government\u2019s links, codes and messages and pass the result on to me.`,
       },
     },
     {

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Actions, Avatar, BackofficeHeader, BackofficeNav, BackofficeShell, Badge, Button, Card, Checkbox, Checklist, ChecklistItem,
   Chip, Cluster, CopyField, Data, DefinitionList, Dialog, DialogBody, DialogFooter, DialogHeader, DocPreview, Due,
-  EmptyState, Faq, Field, FieldMessage, FieldsGrid, Fieldset, FileButton, GridAuto, Heading, Icon, InlineStatus, Input,
+  EmptyState, Faq, Field, FieldGroup, GroupLabel, FieldMessage, FieldsGrid, Fieldset, FileButton, GridAuto, Heading, Icon, InlineStatus, Input,
   KeyValueList, Label, LinkButton, Main, ModalDialog, Narrow, Notice, PageShell, PersonPick, RowBetween, SearchInput,
   Select, SelectField, SiteFooter, SiteHeader, Split, SplitAside, SplitMain, Stack, StatTile, StatusBadge, Stepper, Table,
   TableEmpty, Tabs, TBody, Td, Text, Textarea, TextareaField, TextField, Th, THead, Tiles, Timeline, Tr, UploadTile,
@@ -53,6 +53,9 @@ describe('Button / LinkButton', () => {
     expect(html(<LinkButton href="/apply" variant="secondary" size="sm">Back</LinkButton>)).toBe(
       '<a class="dv-btn dv-btn--secondary dv-btn--sm" href="/apply">Back</a>',
     );
+  });
+  it('LinkButton passes linkProps to the link component', () => {
+    expect(html(<LinkButton href="/x" linkProps={{ 'data-replace': 'true', style: { color: 'red' } }}>Go</LinkButton>)).toBe('<a class="dv-btn dv-btn--primary" href="/x" data-replace="true">Go</a>');
   });
   it('a disabled LinkButton has no href and says so', () => {
     const out = html(<LinkButton href="/apply" disabled>Back</LinkButton>);
@@ -131,6 +134,16 @@ describe('form controls', () => {
     expect(area).toContain('<textarea class="dv-input" id="t" aria-describedby="t-hint">');
     expect(area).toContain('<span class="dv-hint dv-hint--xs" id="t-hint">Sent by email</span>');
   });
+  it('TextField turns autofill off only for passport-style fields', () => {
+    expect(html(<TextField id="num" label="Passport number" latin />)).toContain('autoComplete="off"');
+    expect(html(<TextField id="mail" label="Email" type="email" />)).not.toContain('autoComplete');
+    expect(html(<TextField id="mail" label="Email" type="email" autoComplete="email" />)).toContain('autoComplete="email"');
+  });
+  it('FieldGroup names several controls with one label', () => {
+    const out = html(<FieldGroup labelledBy="dob-l" aria-describedby="dob-h"><GroupLabel id="dob-l">Date of birth</GroupLabel><div className="dv-dateparts" /></FieldGroup>);
+    expect(out).toBe('<div class="dv-field" role="group" aria-labelledby="dob-l" aria-describedby="dob-h"><span class="dv-label" id="dob-l">Date of birth</span><div class="dv-dateparts"></div></div>');
+    expect(html(<FieldGroup labelledBy="q" role="radiogroup" />)).toContain('role="radiogroup"');
+  });
   it('Fieldset names its group with a legend', () => {
     expect(html(<Fieldset legend="Passport details" />)).toBe('<fieldset class="dv-fieldset"><legend class="dv-legend">Passport details</legend></fieldset>');
     expect(html(<Fieldset legend="Fix" legendStyle="label" />)).toContain('<legend class="dv-label">');
@@ -189,6 +202,12 @@ describe('Badge / StatusBadge', () => {
       expect(out).toContain('<svg class="dv-icon"');
       expect(out).toMatch(new RegExp(`</svg>${label}</span>$`));
     }
+  });
+  it('takes traveler-facing labels by status, with a fallback', () => {
+    const labels = { ready_to_submit: 'We are checking', submitted: 'Filed with the government' };
+    expect(html(<StatusBadge status="ready_to_submit" labels={labels} />)).toMatch(/<\/svg>We are checking<\/span>$/);
+    expect(html(<StatusBadge status="approved" labels={labels} />)).toMatch(/<\/svg>Approved<\/span>$/);
+    expect(html(<StatusBadge status="submitted" labels={labels} label="Sent" />)).toMatch(/<\/svg>Sent<\/span>$/);
   });
   it('takes a translated label', () => {
     expect(html(<StatusBadge status="approved" label="אושר" />)).toContain('אושר');
@@ -254,6 +273,37 @@ describe('UploadTile', () => {
     expect(out).toContain('class="dv-upload dv-upload--error" data-state="error"');
     expect(out).toContain('<p class="dv-msg dv-msg--error" role="alert">');
   });
+  it('checking and processing: spinner and a polite status, no controls needed', () => {
+    for (const state of ['checking', 'processing'] as const) {
+      const out = html(<UploadTile state={state} title="Face photo" message="Working…" />);
+      expect(out).toBe(`<div class="dv-upload dv-upload--busy" data-state="${state}" aria-busy="true"><p class="dv-upload__title">Face photo</p><p class="dv-upload__status" role="status"><span class="dv-spinner" aria-hidden="true"></span><span>Working…</span></p></div>`);
+    }
+  });
+  it('uploading: a native progress bar with a name, clamped, no inline style', () => {
+    const out = html(<UploadTile state="uploading" title="a.jpg" progress={60.4} progressLabel="Uploading a.jpg" message="Uploading, 60%" actions={<Button size="sm">Cancel</Button>} />);
+    expect(out).toContain('<progress class="dv-progress" max="100" value="60" aria-label="Uploading a.jpg"></progress>');
+    expect(out).toContain('<p class="dv-upload__status" role="status"><span>Uploading, 60%</span></p>');
+    expect(out).toContain('<div class="dv-upload__actions">');
+    expect(out).not.toContain('style=');
+    expect(html(<UploadTile state="uploading" title="a" progress={140} progressLabel="x" />)).toContain('value="100"');
+    expect(html(<UploadTile state="uploading" title="a" progress={-3} progressLabel="x" />)).toContain('value="0"');
+    // No value: indeterminate
+    expect(html(<UploadTile state="uploading" title="a" progressLabel="x" />)).toContain('<progress class="dv-progress" max="100" aria-label="x"></progress>');
+  });
+  it('failed: error look, announced, distinct state', () => {
+    const out = html(<UploadTile state="failed" title="Passport page" message="The upload did not finish." />);
+    expect(out).toContain('class="dv-upload dv-upload--error" data-state="failed"');
+    expect(out).toContain('<p class="dv-msg dv-msg--error" role="alert">');
+  });
+  it('requested: asked for again by the agent', () => {
+    const out = html(<UploadTile state="requested" title="Face photo" message="Background is not white." hint="Use a white wall." />);
+    expect(out).toContain('class="dv-upload dv-upload--requested" data-state="requested"');
+    expect(out).toContain('<p class="dv-msg dv-msg--action"><svg');
+    expect(out).toContain('<p class="dv-upload__hint">Use a white wall.</p>');
+  });
+  it('marks the drop target while dragging', () => {
+    expect(html(<UploadTile state="empty" title="x" dragOver />)).toContain('data-dragover="true"');
+  });
   it('compact form', () => {
     expect(html(<UploadTile state="done" compact title="file.pdf" message="Stored" />)).toContain('dv-upload dv-upload--done dv-upload--compact');
   });
@@ -280,6 +330,9 @@ describe('DefinitionList / KeyValueList', () => {
     expect(out).toMatch(/^<dl class="dv-kv">/);
     expect(count(out, 'class="dv-kv__row"')).toBe(3);
     expect(out).toContain('data-check="fail"><dt>Expiry</dt>');
+    // Only dt and dd inside a row: the check result is a second dd
+    expect(out).toContain('<dt>Surname</dt><dd>Levi</dd><dd class="dv-kv__check"><span class="dv-msg dv-msg--ok">');
+    expect(out.replace(/<dd[^>]*>.*?<\/dd>|<dt>.*?<\/dt>/g, '')).toBe('<dl class="dv-kv"><div class="dv-kv__row" data-check="pass"></div><div class="dv-kv__row" data-check="fail"></div><div class="dv-kv__row"></div></dl>');
     expect(out).toContain('dv-msg dv-msg--ok');
     expect(out).toContain('dv-msg dv-msg--error');
     expect(out).toContain('dv-msg dv-msg--muted');
@@ -326,6 +379,11 @@ describe('Table primitives', () => {
     expect(html(<Chip pressed count={42}>All</Chip>)).toBe('<button type="button" class="dv-chip" aria-pressed="true">All<span class="dv-chip__count">42</span></button>');
     expect(html(<Chip pressed={false}>Draft</Chip>)).toContain('aria-pressed="false"');
     expect(html(<Chip href="?status=draft" current>Draft</Chip>)).toBe('<a class="dv-chip" href="?status=draft" aria-current="true">Draft</a>');
+    // The link form keeps extra attributes and takes link-only ones
+    expect(html(<Chip href="/x" id="c1" data-testid="chip" aria-label="Drafts" target="_blank" rel="noreferrer">Draft</Chip>)).toBe(
+      '<a class="dv-chip" href="/x" id="c1" data-testid="chip" aria-label="Drafts" target="_blank" rel="noreferrer">Draft</a>',
+    );
+    expect(html(<Chip href="/x" linkProps={{ 'data-prefetch': 'false' }}>Draft</Chip>)).toContain('data-prefetch="false"');
   });
   it('StatTile shows a tone', () => {
     expect(html(<StatTile label="Overdue" value="1" tone="danger" />)).toBe(
@@ -421,8 +479,11 @@ describe('CopyField', () => {
     const out = html(<CopyField label="Passport number" value="AB7654321" />);
     expect(out).toContain('<span class="dv-copy__label">Passport number</span>');
     expect(out).toContain('<span class="dv-data dv-copy__value" dir="ltr" translate="no">AB7654321</span>');
-    expect(out).toContain('<button type="button" class="dv-btn dv-btn--secondary dv-btn--sm dv-copy__btn" aria-label="Copy Passport number">');
-    expect(out).toContain('<span>Copy</span>');
+    // Named by its visible text plus a hidden field name, so the name always contains what is shown
+    expect(out).toContain('<button type="button" class="dv-btn dv-btn--secondary dv-btn--sm dv-copy__btn">');
+    expect(out).toContain('<span>Copy<span class="dv-visually-hidden"> Passport number</span></span>');
+    expect(out).not.toContain('aria-label');
+    expect(html(<CopyField label={<b>Surname</b>} buttonLabel="Surname" value="LEVI" />)).toContain('<span class="dv-visually-hidden"> Surname</span>');
     expect(out).toContain('<span class="dv-visually-hidden" role="status"></span>');
   });
   it('plain text values are not forced left to right', () => {
@@ -530,6 +591,7 @@ describe('layout primitives', () => {
     expect(html(<Cluster gap={2} align="start" role="group" aria-label="Filter">x</Cluster>)).toBe('<div class="dv-cluster dv-gap-2 dv-cluster--start" role="group" aria-label="Filter">x</div>');
     expect(html(<RowBetween align="baseline" wrap>x</RowBetween>)).toBe('<div class="dv-row-between dv-row-between--baseline dv-row-between--wrap">x</div>');
     expect(html(<Actions>x</Actions>)).toBe('<div class="dv-actions">x</div>');
+    expect(html(<Actions stack>x</Actions>)).toBe('<div class="dv-actions dv-actions--stack">x</div>');
     expect(html(<Tiles min="md" gap={8} as="ol">x</Tiles>)).toBe('<ol class="dv-tiles dv-tiles--md dv-gap-8">x</ol>');
     expect(html(<GridAuto>x</GridAuto>)).toBe('<div class="dv-grid-auto">x</div>');
     expect(html(<Narrow width="lg">x</Narrow>)).toBe('<div class="dv-narrow dv-narrow--lg">x</div>');

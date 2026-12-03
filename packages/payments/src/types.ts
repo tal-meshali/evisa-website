@@ -20,19 +20,32 @@ export const amountMinorSchema = z
   .refine((n) => Number.isSafeInteger(n), { error: 'amountMinor must be an integer number of minor units' })
   .refine((n) => n >= 0, { error: 'amountMinor must not be negative' });
 
-export const orderPublicNoSchema = z.string().regex(/^DV-\d{5,}$/, { error: 'orderPublicNo must look like DV-12345' });
+export const orderPublicNoSchema = z.string().regex(/^DV-\d{5,12}$/, { error: 'orderPublicNo must look like DV-12345' });
 
 /** Opaque reference to a traveler on the order (for example an application id). Never a name or a passport number. */
 export const travelerRefSchema = z
   .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, { error: 'travelerRef must be an opaque id (letters, digits, - and _)' });
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, { error: 'travelerRef must be an opaque id (letters, digits, - and _)' })
+  .refine((ref) => !/^[A-Za-z]{0,3}\d{6,9}$/.test(ref), { error: 'travelerRef looks like a passport number: use an opaque id' });
+
+/** One line of printable text: no line breaks or other control characters (they could forge receipt lines). */
+export function isSingleLine(value: string): boolean {
+  return !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value);
+}
+const singleLine = { error: 'must be one line of text with no control characters' };
 
 /** The government fee in the currency the government sets, with the exchange-rate snapshot used. */
 export const originalAmountSchema = z.strictObject({
   amountMinor: amountMinorSchema,
-  currency: z.string().regex(/^[A-Z]{3}$/, { error: 'original.currency must be an ISO 4217 code' }),
-  fxRate: z.string().regex(/^\d+(\.\d+)?$/, { error: 'fxRate must be a decimal string' }),
-  fxSource: z.string().min(1).max(120),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/, { error: 'original.currency must be an ISO 4217 code' })
+    .refine((c) => c !== 'ILS', { error: 'original is for a fee set in another currency, not ILS' }),
+  fxRate: z
+    .string()
+    .regex(/^\d{1,9}(\.\d{1,6})?$/, { error: 'fxRate must be a decimal string with at most 6 decimals' })
+    .refine((r) => Number(r) > 0, { error: 'fxRate must be more than zero' }),
+  fxSource: z.string().min(1).max(120).refine(isSingleLine, singleLine),
   fxDate: z.iso.date(),
 });
 export type OriginalAmount = z.infer<typeof originalAmountSchema>;
@@ -41,7 +54,7 @@ export const chargeLineSchema = z.strictObject({
   kind: feeKindSchema,
   travelerRef: travelerRefSchema,
   amountMinor: amountMinorSchema,
-  description: z.string().min(1).max(200),
+  description: z.string().trim().min(1).max(200).refine(isSingleLine, singleLine),
   original: originalAmountSchema.optional(),
 });
 export type ChargeLine = z.infer<typeof chargeLineSchema>;

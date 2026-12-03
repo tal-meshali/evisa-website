@@ -2,9 +2,9 @@
  * Drizzle tables. The SQL in migrations/ is the source of truth (constraints and triggers live there);
  * `schema.test.ts` checks that every column here exists in the migrated database and the other way round.
  */
-import { bigint, boolean, customType, date, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, customType, date, integer, jsonb, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
-import type { ApplicationStatus, FxRate } from '@evisa/core';
+import type { ApplicationStatus, FxRate, PriceModifier, ServiceComponent } from '@evisa/core';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
@@ -42,6 +42,8 @@ export const orders = pgTable('orders', {
   exitDate: date('exit_date'),
   tripAnswersEnc: bytea('trip_answers_enc'),
   tripAnswersVersion: integer('trip_answers_version').notNull().default(0),
+  /** Moves on every change to any answer of the order (trigger, migration 0008); the details confirmation is tied to it. */
+  detailsRevision: integer('details_revision').notNull().default(0),
   wrappedDek: bytea('wrapped_dek'),
   paidAt: ts('paid_at'),
   assignedTo: uuid('assigned_to'),
@@ -63,6 +65,7 @@ export const filings = pgTable('filings', {
   position: integer('position').notNull(),
   unit: text('unit').$type<'family' | 'group' | 'person'>().notNull(),
   govReference: text('gov_reference'),
+  govReferenceHmac: text('gov_reference_hmac'),
   govReferenceSetBy: uuid('gov_reference_set_by'),
   govReferenceSetAt: ts('gov_reference_set_at'),
   submittedAt: ts('submitted_at'),
@@ -117,6 +120,8 @@ export const documents = pgTable('documents', {
   supersededAt: ts('superseded_at'),
   deletedAt: ts('deleted_at'),
   createdAt: ts('created_at').notNull().defaultNow(),
+  /** Id of the key the file was sealed with (0007). Null: stored before encryption, or by a store that does not seal. */
+  encKeyId: text('enc_key_id'),
 });
 
 export const decisions = pgTable('decisions', {
@@ -132,9 +137,11 @@ export const decisions = pgTable('decisions', {
 
 export const checkRuns = pgTable('check_runs', {
   id: id(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
   applicationId: uuid('application_id').notNull(),
   trigger: text('trigger').$type<'payment' | 'traveler_edit' | 'info_resolved' | 'staff'>().notNull(),
   answersVersion: integer('answers_version').notNull(),
+  tripAnswersVersion: integer('trip_answers_version').notNull(),
   createdByKind: text('created_by_kind').notNull(),
   createdById: text('created_by_id').notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
@@ -176,6 +183,15 @@ export const priceSnapshots = pgTable('price_snapshots', {
   fx: jsonb('fx').$type<FxRate[]>().notNull().default([]),
   frozenAt: ts('frozen_at').notNull().defaultNow(),
   supersededAt: ts('superseded_at'),
+  // Pricing (0006): the service rule that priced this snapshot, and the urgent choice.
+  serviceRuleId: uuid('service_rule_id'),
+  serviceRuleVersion: integer('service_rule_version'),
+  serviceRuleSource: text('service_rule_source').$type<'config' | 'admin'>().notNull().default('config'),
+  servicePlaceholder: boolean('service_placeholder').notNull().default(true),
+  /** Since 0009: filed on the government's urgent track (before 0009: our urgent surcharge applied). */
+  urgent: boolean('urgent').notNull().default(false),
+  /** Government track (0009): the product this price was quoted for; null on prices frozen before 0009. */
+  productCode: text('product_code'),
 });
 
 export const orderLines = pgTable('order_lines', {
@@ -189,6 +205,10 @@ export const orderLines = pgTable('order_lines', {
   originalAmountMinor: money('original_amount_minor').notNull(),
   originalCurrency: text('original_currency').notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
+  /** Pricing (0006): explained sub-lines of a service fee line; always empty on a government fee line. */
+  components: jsonb('components').$type<ServiceComponent[]>().notNull().default([]),
+  /** Government child band (0009): the band's age limit on a government fee line priced by it; else null. */
+  ageBandUnder: smallint('age_band_under'),
 });
 
 export const payments = pgTable('payments', {
@@ -196,9 +216,12 @@ export const payments = pgTable('payments', {
   orderId: uuid('order_id').notNull(),
   provider: text('provider').notNull(),
   providerRef: text('provider_ref').notNull(),
+  eventId: text('event_id').notNull(),
+  occurredAt: ts('occurred_at'),
   amountMinor: money('amount_minor').notNull(),
   currency: text('currency').notNull(),
-  status: text('status').notNull(),
+  status: text('status').$type<'succeeded' | 'unmatched'>().notNull(),
+  unmatchedReason: text('unmatched_reason'),
   receivedAt: ts('received_at').notNull().defaultNow(),
 });
 
@@ -232,6 +255,7 @@ export const govFeePayments = pgTable('gov_fee_payments', {
 
 export const activityLog = pgTable('activity_log', {
   id: id(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
   at: ts('at').notNull().defaultNow(),
   actorKind: text('actor_kind').$type<'traveler' | 'staff' | 'system'>().notNull(),
   actorId: text('actor_id').notNull(),
@@ -268,6 +292,12 @@ export const consents = pgTable('consents', {
   textSha256: text('text_sha256').notNull(),
   locale: text('locale').notNull().default('en'),
   acceptedAt: ts('accepted_at').notNull().defaultNow(),
+  /** 0007: `declaration` (order-level, as before) or `special_category` (one traveler, before religion/health answers). */
+  kind: text('kind').$type<'declaration' | 'special_category'>().notNull().default('declaration'),
+  /** 0007: the traveler a special-category consent is for. Null for declarations. */
+  applicationId: uuid('application_id'),
+  /** 0007: the categories the consent covers (`religion`, `health`). Empty for declarations. Never a value. */
+  categories: text('categories').array().notNull().default([]),
 });
 
 export const countryState = pgTable('country_state', {
@@ -279,6 +309,7 @@ export const countryState = pgTable('country_state', {
 
 export const outbox = pgTable('outbox', {
   id: id(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
   topic: text('topic').notNull(),
   orderId: uuid('order_id'),
   payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
@@ -314,8 +345,45 @@ export const formReports = pgTable('form_reports', {
   resolutionNote: text('resolution_note'),
 });
 
+/** Shared rate limits and attempt counters (`hitRateLimit`, `reserveAttempt`). `key_hash` is an HMAC of the caller's key. */
+export const rateLimits = pgTable('rate_limits', {
+  keyHash: text('key_hash').primaryKey(),
+  windowStart: ts('window_start').notNull(),
+  expiresAt: ts('expires_at').notNull(),
+  count: integer('count').notNull(),
+});
+
+/** Optional refusal reason of a decision (kept apart from the insert-only `decisions`; the purge sets it to NULL). */
+export const decisionReasons = pgTable('decision_reasons', {
+  decisionId: uuid('decision_id').primaryKey(),
+  reason: text('reason'),
+  recordedBy: uuid('recorded_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/** Pricing (0006): one row per saved version of a country's service-fee rule. Insert-only. */
+export const servicePriceRules = pgTable('service_price_rules', {
+  id: id(),
+  countryCode: text('country_code').notNull(),
+  version: integer('version').notNull(),
+  currency: text('currency').notNull().default('ILS'),
+  baseMinor: money('base_minor').notNull(),
+  per: text('per').$type<'traveler' | 'order'>().notNull(),
+  modifiers: jsonb('modifiers').$type<PriceModifier[]>().notNull().default([]),
+  note: text('note'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/** Pricing (0006): the traveler's pricing choices on an unpaid order. */
+export const orderPriceOptions = pgTable('order_price_options', {
+  orderId: uuid('order_id').primaryKey(),
+  urgent: boolean('urgent').notNull().default(false),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 export const TABLES = {
   users, staff, orders, applications, filings, filingSteps, documents, checkRuns, checkResults, infoRequests,
   decisions, orderLines, priceSnapshots, payments, refunds, govFeePayments, activityLog, accessLog, consents,
-  countryState, outbox, emailLog, formReports,
+  countryState, outbox, emailLog, formReports, rateLimits, decisionReasons, servicePriceRules, orderPriceOptions,
 } as const;

@@ -3,7 +3,7 @@
  * Every page is a draft that a lawyer has not reviewed. Nothing here is legal or tax advice.
  * See README.md for the public API.
  */
-import { Ctx, DRAFT_BANNER, DRAFT_BANNER_DETAIL, bannerMarkdown, contentHash, fill, findUnresolved } from './engine';
+import { APPROVAL_ITEMS, Ctx, DRAFT_BANNER, DRAFT_BANNER_DETAIL, bannerMarkdown, contentHash, fill, findUnresolved } from './engine';
 import type { LegalParams, PendingItem } from './params';
 import { BREACH_RUNBOOK, DATA_REQUESTS } from './pages/internal';
 import {
@@ -19,7 +19,7 @@ import {
 } from './pages/public';
 
 export * from './params';
-export { DRAFT_BANNER, DRAFT_BANNER_DETAIL, findUnresolved, contentHash };
+export { APPROVAL_ITEMS, DRAFT_BANNER, DRAFT_BANNER_DETAIL, findUnresolved, contentHash };
 
 export type LegalAudience = 'public' | 'internal';
 
@@ -64,8 +64,19 @@ export function listLegalPages(audience?: LegalAudience): LegalPageInfo[] {
   );
 }
 
+/** True for any page, public or internal. A public route must use `isPublicLegalSlug`. */
 export function isLegalSlug(slug: string): slug is LegalSlug {
   return Object.prototype.hasOwnProperty.call(PAGES, slug);
+}
+
+/** True only for pages the traveler site may serve. Use this to guard a `/legal/[slug]` route. */
+export function isPublicLegalSlug(slug: string): slug is LegalSlug {
+  return isLegalSlug(slug) && PAGES[slug].audience === 'public';
+}
+
+export interface GetLegalPageOptions {
+  /** Which kind of page the caller may read. Default `'public'`. Internal documents need `'internal'` said out loud. */
+  audience?: LegalAudience;
 }
 
 function checkParams(params: LegalParams) {
@@ -76,13 +87,28 @@ function checkParams(params: LegalParams) {
   }
 }
 
-/** Renders one legal draft. Throws on an unknown slug or missing required parameter groups. */
-export function getLegalPage(slug: LegalSlug, params: LegalParams): LegalPage {
+/**
+ * Renders one legal draft. Throws on an unknown slug, on missing required parameter groups, and when the
+ * page's audience is not the one asked for: `getLegalPage('breach-runbook', params)` throws, and so does
+ * asking for a public page with `{ audience: 'internal' }`. Internal documents are served only to a caller
+ * that passes `{ audience: 'internal' }`, which belongs behind the back office's admin check.
+ */
+export function getLegalPage(slug: LegalSlug, params: LegalParams, options: GetLegalPageOptions = {}): LegalPage {
   if (!isLegalSlug(slug)) throw new Error(`Unknown legal page "${String(slug)}"`);
-  checkParams(params);
   const page = PAGES[slug];
+  const audience = options.audience ?? 'public';
+  if (page.audience !== audience) {
+    throw new Error(
+      page.audience === 'internal'
+        ? `Legal page "${slug}" is an internal document. It is not served unless the caller passes { audience: 'internal' }.`
+        : `Legal page "${slug}" is a public page, not an internal document.`,
+    );
+  }
+  checkParams(params);
   const ctx = new Ctx(params);
-  const body = fill(page.template, ctx);
+  // Every public page ends with the private-service line.
+  const closing = page.audience === 'public' ? `\n---\n\n${NOT_GOVERNMENT_CLOSING}\n` : '';
+  const body = fill(`${page.template}${closing}`, ctx).replace(/\n{3,}/g, '\n\n');
   // Tokens written directly in a template (fixed lawyer questions) are pending too.
   for (const token of findUnresolved(body)) {
     const fixed = /^\[PENDING (TAL|LAWYER|ACCOUNTANT|APP): (.*)\]$/.exec(token);
@@ -101,23 +127,35 @@ export function getLegalPage(slug: LegalSlug, params: LegalParams): LegalPage {
   };
 }
 
+const NOT_GOVERNMENT_CLOSING = '[BRAND_NAME] is a private service, not a government website. We do not issue visas: the destination government decides.';
+
 export interface CollectionNotice {
   title: string;
   draft: true;
   banner: string;
-  /** The notice as separate statements, for a UI that renders its own layout. */
+  /**
+   * The notice as separate statements, for a UI that renders its own layout. `draftNotice` comes first and
+   * must be shown with the others for as long as `draft` is true.
+   */
   items: {
+    draftNotice: string;
     purpose: string;
     recipients: string;
     required: string;
     saving: string;
     accessAndCorrection: string;
     controller: string;
+    /** Religion / health questions come with their own notice and consent (`SPECIAL_CATEGORY_NOTICE`). */
+    specialCategories: string;
   };
   privacyPolicyUrl: string;
   markdown: string;
   pending: PendingItem[];
-  /** Store this with the consent record, so it says which wording was shown. */
+  /**
+   * SHA-256 of `markdown`, and identical to `getLegalPage('collection-notice', params).contentHash`.
+   * This is the one value to store with the consent record: it covers the banner, every statement and
+   * the privacy link.
+   */
   contentHash: string;
 }
 
@@ -128,17 +166,20 @@ export interface CollectionNotice {
 export function COLLECTION_NOTICE(params: LegalParams): CollectionNotice {
   checkParams(params);
   const ctx = new Ctx(params);
-  const items = Object.fromEntries(Object.entries(COLLECTION_NOTICE_ITEMS).map(([key, text]) => [key, fill(text, ctx)])) as CollectionNotice['items'];
+  const items = {
+    draftNotice: `${DRAFT_BANNER}. ${DRAFT_BANNER_DETAIL}`,
+    ...Object.fromEntries(Object.entries(COLLECTION_NOTICE_ITEMS).map(([key, text]) => [key, fill(text, ctx)])),
+  } as CollectionNotice['items'];
   const page = getLegalPage('collection-notice', params);
   return {
     title: page.title,
     draft: true,
     banner: DRAFT_BANNER,
     items,
-    privacyPolicyUrl: params.privacyPolicyUrl ?? '/legal/privacy',
+    privacyPolicyUrl: fill('[PRIVACY_URL]', ctx),
     markdown: page.markdown,
     pending: page.pending,
-    contentHash: contentHash(Object.values(items).join('\n')),
+    contentHash: page.contentHash,
   };
 }
 
@@ -146,3 +187,8 @@ export function COLLECTION_NOTICE(params: LegalParams): CollectionNotice {
 export function notGovernmentLine(brandName: string): string {
   return `${brandName} is a private service, not a government website. We do not issue visas: the destination government decides.`;
 }
+
+export {
+  LEGAL_REVIEW_MARKER, SPECIAL_CATEGORY_NOTICE, SPECIAL_CATEGORY_NOTICE_VERSION,
+  type SpecialCategoryKind, type SpecialCategoryNotice, type SpecialCategoryNoticeInput,
+} from './special-category';

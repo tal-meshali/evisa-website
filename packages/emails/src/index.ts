@@ -6,4 +6,4 @@ export * from './types';
 export { renderEmail, formatMinor, formatDate, PRIVATE_SERVICE_LINE } from './render';
 export * from './mailer';
 export * from './guard';
-export { EMAIL_FIXTURES, FIXTURE_BRAND } from './fixtures';
+export { EMAIL_FIXTURES, FIXTURE_BRAND, FIXTURE_CONTEXT } from './fixtures';

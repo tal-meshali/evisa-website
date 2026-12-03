@@ -65,6 +65,18 @@ family each in that reading). Modifiers are listed with their base class.
 | 27 | `dv-deflist`, `__row` | `<dl style="margin:0; font-size:14px; line-height:20px">` (3), row `display:flex; justify-content:space-between; gap:var(--space-4); padding-block:var(--space-2); border-top:...` (9), `dt` muted (9), `dd` `margin:0; text-align:end` (9) | `DefinitionList` |
 | 28 | `dv-facts`, `__item` | country facts: `display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-6)` (1), item `flex:1 1 140px; ...` (4), `dt` (4), `dd` (4) | `DefinitionList variant="facts"` |
 
+Six more site classes, asked for by the traveler site designer (DESIGN.md §7.1). They replace no inline
+style of the design source; they cover layouts the site screens need.
+
+| Class | What it does | Component |
+|---|---|---|
+| `dv-prose` | Long text pages (refund policy, privacy): form-width measure, spacing between paragraphs, lists and headings, underlined links. | none (class) |
+| `dv-dateparts` | Day / month / year in one row: 4.5em, flexible, 6em. Sits in the control row of `dv-fields`. | `FieldGroup` + class |
+| `dv-country` | Country page grid: main column and a 320px aside. The aside is second in the DOM and spans both rows when wide; one column in DOM order at 700px of the page container or less. | none (class) |
+| `dv-sticky` | Sticks 24px below the top while the page scrolls (the fee aside); static under the 700px threshold. | none (class) |
+| `dv-only-wide`, `dv-only-narrow` | Shows an element only above or only at and below the 700px container threshold. | none (classes) |
+| `dv-actions--stack` | Under the threshold the action row becomes full-width buttons with the last one (Continue) on top. | `Actions stack` |
+
 ### 3.2 Additions to the component stylesheet (`components.css`, "Additions" part)
 
 Inline styles that adjusted a design-system component became modifiers of that component; repeated one-off
@@ -90,7 +102,9 @@ blocks became small components.
 | `dv-upload--compact` | `padding:var(--space-4)` (1), thumb `width:48px; height:60px` (1) | `UploadTile compact` |
 | `dv-stepper--page` | `max-width:720px; width:100%; margin-inline:auto; --ink-muted:var(--ink)` (4) | `Stepper` (default) |
 | `dv-timeline--dense` | `line-height:20px` on titles (10), `font-size:12px; line-height:16px` on meta (10) | `Timeline dense` |
-| `dv-kv--plain`, `dv-kv__sub` | `grid-template-columns:96px 1fr` (8); `__sub` is new (second line under a value, asked for by the back office) | `KeyValueList` |
+| `dv-kv--plain`, `dv-kv__sub`, `dv-kv__check` | `grid-template-columns:96px 1fr` (8); `__sub` is new (second line under a value, asked for by the back office); `__check` is the third column, now a `dd` so the row is valid `dl` content | `KeyValueList` |
+| `dv-fees-block`, `dv-fees__footnote` | new: wrapper and small muted line under the fee list (rate date, VAT), asked for by the traveler site | `FeeSummary footnote` |
+| `dv-upload--busy`, `dv-upload__status`, `dv-upload--requested`, `dv-msg--action`, `progress.dv-progress` | new: the in-between and failed upload states; the progress bar is a native `<progress>` (determinate, or an indeterminate sweep that stops under reduced motion) | `UploadTile` |
 | `dv-checklist__byhand` | `justify-self:start` on the "By hand" badge (2), link `font-size:12px; line-height:16px` (1) | `ChecklistItem byHand` |
 | `dv-avatar`, `--brand`, `--success`, `--lg` | `display:grid; place-items:center; width:32px; height:32px; border-radius:var(--radius-full); background:...` (2 person, 3 numbers, 1 success mark at 48px) | `Avatar` |
 | `dv-pick`, `--boxed` and parts | traveler link `display:flex; align-items:center; gap:var(--space-3); min-height:56px; ...` (2, current one with `background:var(--brand-soft)`); back-office card `flex:1 1 260px; ...; border:1px / 2px solid ...` (4); name and meta spans (10) | `PersonPick` |
@@ -103,7 +117,7 @@ blocks became small components.
 | `.dv-app { min-height:100dvh }`, `dv-sidenav__end` | `min-height:900px` (3, a canvas size), `margin-bottom:0` (3) | `BackofficeShell`, `BackofficeNav` |
 | `a.dv-chip`, `dv-chip[aria-current]`, `dv-tabs` | `text-decoration:none` on chip links (4); current-page chip style (asked for by the back office) | `Chip`, `Tabs` |
 | `dialog.dv-dialog`, `::backdrop`, `dv-dialog--wide`, `dv-dialog__close` | replaces the design's `.dv-scrim` wrapper for a real modal; `--wide` is 880px (asked for by the back office) | `Dialog`, `ModalDialog` |
-| `dv-copy`, `dv-empty` | new components, not on any screen | `CopyField`, `EmptyState` |
+| `dv-copy`, `dv-empty` | new components, not on any screen. `dv-copy[data-copied="error"]` is the failed-copy look. | `CopyField`, `EmptyState` |
 
 Not carried over, on purpose: `width:1440px` (3) and `position:relative; font-family:...` (2) on the wrapper
 files, which only frame the design canvas; `--x: 0` (2), which has no effect.
@@ -124,10 +138,12 @@ Each line says what the design has, what was built, and whether someone needs to
    `::backdrop`. The close control is a link (dialog as a route, as designed) or a `<form method="dialog">`
    button that works without JavaScript. `.dv-scrim` stays in the CSS, unused.
 4. **Mobile menu.** The header has an "Open menu" button on narrow screens but no menu is designed. Built as a
-   `<details>` with a small panel of the same links (no JavaScript). It does not close when focus leaves it.
-   Needs a design.
+   `<details>` with a small panel of the same links, which works without JavaScript. With JavaScript a small
+   client part (`SiteHeaderMenu`) closes it on Escape (focus goes back to the button), on a press outside and
+   after a link is followed. The panel's look still needs a design.
 5. **Assist panel and `CopyField`.** No screen shows the assist panel. `CopyField` (label, value in mono,
-   Copy button, "Copied" announced through a status region) is our own layout, following the `dv-kv` row. The
+   Copy button, "Copied" announced through a status region; when the clipboard refuses, a visible and announced
+   failure text, with the value left selectable for a manual copy) is our own layout, following the `dv-kv` row. The
    `copy` icon is new, drawn to the same grid.
 6. **Empty state.** The only designed empty state is the table's. `EmptyState` is our own (centred icon, title,
    text, action).
@@ -135,13 +151,16 @@ Each line says what the design has, what was built, and whether someone needs to
    from the existing `--info` tokens.
 8. **Back office header.** The design has a side navigation and no top header. `BackofficeNav` is that side
    navigation; `BackofficeHeader` is the page's title row (breadcrumb, `h1`, status, meta, actions).
-9. **Upload progress.** `.dv-progress__bar` reads `--value` from an inline style. No uploading state was built
-   (the brief asks for empty, done, error). When it is needed, use a native `<progress>` or set the property
-   with the CSSOM, which a strict policy allows. Same for the stagger index `--i` of `.dv-reveal`.
+9. **Upload states.** The design draws empty, done and error. Built as well, at the traveler site's request:
+   checking, uploading, processing (a spinner or progress bar with announced text and `aria-busy`), failed
+   (the upload itself failed: "Try again") and requested (the agent asked for a new file). None of these is
+   designed. Progress is a native `<progress>` styled like the design's `.dv-progress`, so nothing reads an
+   inline `--value`. The stagger index `--i` of `.dv-reveal` is still set by the app, from a stylesheet or
+   the CSSOM. Needs a look from design.
 10. **Destination gallery.** The home page gallery (`dv-gallery`) is styled by the bundle and needs scroll and
     search behaviour; it is a page-level client component for `apps/site`, not built here.
-11. **Check column inside a `<dl>`.** In `dv-kv` rows the design puts a `<span>` next to `dt` and `dd`. Kept
-    as designed; a stricter reading of HTML wants it inside the `dd`. Low risk, noted for the accessibility pass.
+11. **Check column inside a `<dl>`.** In `dv-kv` rows the design puts a `<span>` next to `dt` and `dd`. It is
+    now a second `dd` (`dv-kv__check`) with the same look, so the row is valid `dl` content.
 12. **Line lengths.** The design uses 44, 52, 56, 60 and 64ch for different paragraphs. One `dv-measure` (60ch)
     replaces them, except the FAQ answer which keeps 64ch.
 13. **Dark theme.** Follows the device unless `data-theme` is set on `<html>` (plan default). If dark is not
@@ -151,3 +170,9 @@ Each line says what the design has, what was built, and whether someone needs to
     and will not mirror in Hebrew.
 15. **Stepper with one traveler-facing difference.** Finished steps are links only when an `href` is passed;
     the design always links them.
+16. **Tap targets.** Three controls in the design are smaller than 44px: the done-step link of the compact
+   stepper (32px), the FAQ question row (28px) and the header brand link. Their hit area is now at least 44px;
+   the drawn size is unchanged (the stepper link grows with a negative margin, the others with padding), so
+   FAQ rows are slightly taller than drawn.
+17. **Traveler-facing status wording.** `StatusBadge` defaults to the back-office names. The traveler site
+   passes its own words through `labels`; the words themselves live in the site's messages module.

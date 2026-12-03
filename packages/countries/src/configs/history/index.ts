@@ -1,0 +1,36 @@
+/**
+ * Superseded config versions. Orders keep the version they were paid under, so an old version is never
+ * deleted: `getCountryVersion(code, version)` serves it from here.
+ *
+ * To bump a country (say LK from v1 to v2):
+ *  1. Copy `configs/lk.ts` to `configs/history/lk.v1.ts`, rename its export to `lkV1`, fix its relative
+ *     imports (`../../shared-fields` ...), and add `lkV1` to `HISTORY` below.
+ *  2. Edit `configs/lk.ts` and set `version: 2`.
+ *  3. Run `pnpm --filter @evisa/countries publish-hashes`.
+ *
+ * The hash guard covers every file here. If a later change to a shared module (shared fields, service
+ * declarations, common content) would alter an old version, the guard fails: write the old value out in
+ * full inside the history file so that it stays as it was published.
+ *
+ * LK v1 and VN v1: superseded on 2026-11-30 when the COVID-19 and religion questions were marked
+ * `specialCategory` (Tal's decision: collect them with explicit, recorded consent).
+ * LK v2 and MA v1: superseded on 2026-12-01 (pricing: government urgent track on MA, government child band
+ * on LK).
+ * LK v3, MA v2 and VN v2: superseded on 2026-12-01 (pricing round 3: the government's stated processing time on
+ * each product, child prices researched on official pages, `childPricing` recorded per government fee).
+ * LK v4, MA v3 and VN v3: superseded on 2026-12-03 (traveler-facing copy reworded so the site reads as an
+ * independent service: summaries, FAQs and hints no longer describe what the government requires or does).
+ */
+import type { CountryConfigInput } from '../../types';
+import { lkV1 } from './lk.v1';
+import { lkV2 } from './lk.v2';
+import { maV1 } from './ma.v1';
+import { lkV3 } from './lk.v3';
+import { maV2 } from './ma.v2';
+import { vnV1 } from './vn.v1';
+import { vnV2 } from './vn.v2';
+import { lkV4 } from './lk.v4';
+import { maV3 } from './ma.v3';
+import { vnV3 } from './vn.v3';
+
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3];

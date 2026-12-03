@@ -11,14 +11,16 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run --passWithNoTests",
-    "gallery": "tsx gallery/build.tsx"
+    "test": "vitest run",
+    "gallery": "tsx gallery/build.tsx",
+    "test:gallery": "tsx gallery/build.tsx && node --test gallery/browser-check.mjs"
   },
-  "dependencies": {},
   "devDependencies": {
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
+    "@axe-core/playwright": "4.14.1",
     "@types/react": "^19",
-    "@types/react-dom": "^19"
+    "@types/react-dom": "^19",
+    "esbuild": "0.25.12",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   }
 }

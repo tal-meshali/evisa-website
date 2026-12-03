@@ -1,0 +1,221 @@
+/*
+ * Site-only classes (DESIGN 1.2, 7.1): the few arrangements the shared design system has no class for.
+ * Tokens and logical properties only; nothing here restyles a dv- component.
+ */
+@layer dv-site {
+  /* Browser surfaces in the palette: selected text and the text caret. */
+  ::selection {
+    background: var(--brand-soft);
+    color: var(--ink);
+  }
+  body {
+    caret-color: var(--brand);
+  }
+  .site-skip {
+    position: absolute;
+    inset-inline-start: var(--space-4);
+    inset-block-start: -100px;
+    z-index: 100;
+    background: var(--surface);
+    color: var(--ink);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+  }
+  .site-skip:focus {
+    inset-block-start: var(--space-4);
+  }
+  .site-crumb {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink-muted);
+  }
+  .site-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+  .site-card-title {
+    margin: 0;
+    font-size: 18px;
+    line-height: 26px;
+    font-weight: 600;
+  }
+  .site-card-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--brand);
+    font-weight: 500;
+  }
+  .site-gallery-card[hidden] {
+    display: none;
+  }
+  .site-person-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding-block: var(--space-3);
+    border-block-start: 1px solid var(--border);
+  }
+  .site-person-row > :first-child {
+    flex: 1 1 160px;
+    font-weight: 500;
+  }
+  .site-message {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .site-center {
+    text-align: center;
+    align-items: center;
+  }
+  .site-decl {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .site-inline-form {
+    display: inline;
+  }
+  .site-readonly {
+    margin: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .site-readonly__note {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink-muted);
+  }
+  /* The line under a radio option, aligned with the option's text (20px control + the dv-check gap). */
+  .site-option-hint {
+    padding-inline-start: calc(20px + var(--space-3));
+  }
+  /* A long button label that may wrap at 390 (dv-btn itself never wraps); the padding keeps two lines clear
+     of the edges, and one line at the control height. */
+  .site-btn-text {
+    white-space: normal;
+    text-align: center;
+    padding-block: var(--space-3);
+  }
+  /* A ghost button on its own line: its label lines up with the text above (the ghost padding is space-3). */
+  .site-ghost-flush {
+    margin-inline-start: calc(var(--space-3) * -1);
+  }
+  .site-field-wide {
+    grid-column: 1 / -1;
+  }
+  .site-radio-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+  /* "Fill in from a passport photo" (PassportScan) and the fields it filled, until the traveler changes them. */
+  .site-scan {
+    padding: var(--space-4);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+  }
+  .site-scan-mark {
+    display: block;
+    color: var(--info);
+    font-weight: 500;
+  }
+  .site-field--scanned :is(input, select) {
+    background: var(--info-bg);
+  }
+  .site-scan-read {
+    margin: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  .site-scan-read dt {
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink-muted);
+  }
+  .site-scan-read dd {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .site-conflict {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+  .site-notice-list {
+    margin: 0;
+    padding-inline-start: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .site-order[id] {
+    scroll-margin-block-start: var(--space-6);
+  }
+  dialog.site-confirm::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+}
+
+@layer dv-site {
+  .site-success-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--success-bg);
+    color: var(--success);
+  }
+}
+
+/* The agent's message on the fix page: plain text with its line breaks kept. */
+@layer dv-site {
+  .site-preline { white-space: pre-line; overflow-wrap: anywhere; }
+  /* Public price lists (pricing and country pages): a plain two-column table that wraps to the width. */
+  .site-price-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    background: var(--surface);
+  }
+  .site-price-table caption {
+    padding-block-end: var(--space-2);
+    text-align: start;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .site-price-table th,
+  .site-price-table td {
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--border);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .site-price-table thead th {
+    background: var(--surface-tint);
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+  }
+  .site-price-table tbody th {
+    font-weight: 400;
+    color: var(--ink);
+  }
+  .site-price-table td {
+    inline-size: 45%;
+  }
+}

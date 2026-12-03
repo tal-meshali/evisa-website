@@ -16,14 +16,17 @@ Three labels are used below.
 | Item | Value | Status |
 |---|---|---|
 | Service fee | ILS 99.00 per traveler, `placeholder: true` | Placeholder (decision 4). The design shows US$29; this is a stand-in in shekels, not a conversion |
-| Filing promise | 16 working hours after payment | Unverified: the plan names a promise but no number. Needs Tal |
-| Latest apply day | 7 days before arrival | Unverified, illustrative |
+| Filing promise | 16 working hours after payment | Unverified: the plan names a promise but no number. Needs Tal. Listed in `timing.illustrative` |
+| Latest apply day | 7 days before arrival | Unverified. Listed in `timing.illustrative`, which the site receives and must show as unconfirmed |
 | Nationalities | `ISR` only | Plan decision 6 |
-| Traveler `email` | No official mapping | Plan decision 3 (pending): the agency mailbox is typed on government forms, not the traveler's address. If Tal decides otherwise, map `email` in each config |
+| Traveler `email` | No official mapping; `needsMailbox: true` in all three | Plan decision 3 (default): the agency mailbox is typed on government forms, not the traveler's address. The `agencyMailbox` service declaration tells the traveler. If Tal decides otherwise, map `email`, drop the declaration and reset the flag for Sri Lanka and Vietnam |
 | Sex options | F and M only | The fillers' Morocco and Vietnam templates offer F or M; Sri Lanka's live form lists Male and Female. X is not offered |
 | Passport type | One option, "ordinary" | The fillers refuse or warn on other types |
 | Shared home address | Structured (`home.*`) plus one line (`homeAddress`) | Sri Lanka's live form wants the parts; Vietnam's wants one line; the design has "Address in English letters". `home.state` is required for everyone because Sri Lanka's live form requires it |
-| Service declarations | Five statements | Draft wording for the lawyer (decision 1) |
+| Service declarations | Six statements, including the agency mailbox | Draft wording for the lawyer (decision 1) |
+| Capitals | Names and passport numbers are sent with `upper` | Our choice, as passports print them. The fillers send values as typed |
+| Renamed filler keys | `homeAddress` and `home.country` | Vietnam's filler calls the one-line address `residentialAddress`; Morocco's calls the residence country `residence`. The filler squad should map both |
+| Page text | No retention period or data feature is promised | Decision 5 is pending; the FAQ points to the privacy page |
 | Hebrew | Not written | English only at launch (decision 8) |
 | Labels in `official.name` | Our wording plus the form's id in [brackets] | Unverified: visible labels were not recorded for any portal |
 
@@ -44,20 +47,20 @@ From the live map (`targets/live.js`, application page read on 2026-11-27, nothi
 Unverified:
 - Visible labels and field order (order follows the list in `live.js`).
 - Option texts for title, gender and the country lists (we send ISO-3 codes for countries, which are the option values).
-- The exact wording of the three questions (recorded only as "residence visa / already in Sri Lanka / multiple-entry visa") and of the "I confirm" statement. Because the wording is unknown, "I confirm" is a by-hand step and not a government declaration shown to the traveler. It should become one after a watched filing.
+- The exact wording of the three questions (recorded only as "residence visa / already in Sri Lanka / multiple-entry visa") and of the "I confirm" statement. The traveler is shown a government declaration (`lkConfirm`) that says the wording is not recorded and states the substance (the details are true and correct). The portal's own words must replace it after a watched filing.
 - The COVID-19 question: only its existence is recorded. We ask the traveler so the agent does not answer for them.
 - Whether departure city and airline are optional (only the flight number is recorded as optional).
 - The whole group form, and every page after Next: where the CAPTCHA falls, review, submit, acknowledgement.
 - Typical decision time (2 days) is illustrative.
 - The portal's terms were accepted to read the form but not reviewed: `termsCheckedAt` is null.
 
-Left out on purpose: purposes "holiday" (same code as sightseeing) and "yoga_ayurveda" (option text not recorded); titles MX (mock only) and MASTER, REV (live only); business and transit ETAs. The mock's single-line `homeAddress` has no official mapping here because the live form takes the address in parts.
+Left out on purpose: purposes "holiday" (same code as sightseeing) and "yoga_ayurveda" (option text not recorded); titles MX (mock only) and REV (live only); business and transit ETAs. MASTER is offered for boys although the mock does not accept it. The visible text of the title options is not recorded, only their values (01 to 07). The mock's single-line `homeAddress` has no official mapping here because the live form takes the address in parts.
 
 ## Morocco (MA): eVisa, family filing, needs the mailbox
 
 From the mock (`morocco-evisa-mock`, `targets/mock.js`):
 - Sex, passport issuing authority (free text), address in Morocco, mobile, occupation as free text.
-- Up to 5 companions per file (`maxGroup: 6`), arrival at least 4 days ahead, at most 180 days ahead.
+- Up to 5 companions per file (the mock's own choice; the config sets no `maxGroup` because the live limit is unknown), arrival at least 4 days ahead, at most 180 days ahead.
 - CAPTCHA on the email step; declaration and fee shown before validation; card payment with 3-D Secure.
 
 From the live map (`targets/live.js`, Tal's own application on 2026-11-27; notes `reference-morocco-evisa-portal`, `reference-morocco-evisa-mock`; filler README):
@@ -72,13 +75,16 @@ From the live map (`targets/live.js`, Tal's own application on 2026-11-27; notes
 Unverified:
 - Visible labels and order. Which page holds the passport block.
 - Sex and the address in Morocco were not seen on the live form (mock only). The plan lists sex as needed.
-- Country of issue is a country list on the live form but we collect a free-text issuing authority; the agent chooses the passport's country.
+- Country of issue is a country list on the live form, so Morocco asks for `passport.issuingCountry` (only ISR to ISRAEL is mapped). The shared free-text issuing authority is used by the mock only.
 - Profession: we collect free text; only "Employee" is known to exist in the live list.
 - `home.country` is sent as "country of residence" in the home-page check (the filler has a separate `residence` value). Only ISR to ISRAEL is mapped.
-- The passport rule is stored as 90 days from arrival, which is stricter than the official rule and safe.
-- The seven conditions are not copied from the live page. One says "I am traveling for tourism purposes", so only tourism is offered; business (which needs an invitation upload) is left out.
+- The passport rule. Official: valid 90 days or more from the application day, and past departure. The schema counts only from arrival or exit, so the config stores "valid on exit" (0 days from exit), which refuses nobody the government accepts, marks it illustrative, and tells the agent to check the 90 days in the review step. A passport that is valid on exit but for less than 90 days from the application day passes our automatic check; only the agent's check catches it.
+- The decision time (3 days) is the standard product's. Express is about 1 business day; the schema has one number per country, so the product names carry the speeds.
+- The Eligibility step repeats nationality, residence and passport type and is where the date of birth is typed first (mapped with `also`).
+- The telephone is sent as `+972...`; the live widget wants the country picked and the national number typed.
+- The seven conditions are copied word for word from the filler's `fill.js`, not from the live page. The mock also has a declaration box on the review page; the live review page is unseen. One says "I am traveling for tourism purposes", so only tourism is offered; business (which needs an invitation upload) is left out.
 - How family members are added, the Attachments page for each person, review, validation and payment. Whether a CAPTCHA appears on the live email step.
-- Live family-size limit. Earliest apply day (150 days before arrival) and typical decision time are illustrative.
+- Live family-size limit (none is set). Earliest apply day (150 days before arrival) is illustrative.
 - `trip.entryPoint` and `trip.flightNumbers` are in the filler template and the design, but neither the mock nor the live map has a field for them: collected as optional, not mapped.
 
 ## Vietnam (VN): e-visa, one application per person
@@ -94,24 +100,28 @@ From the live map (`targets/live.js`, public pages and label keys read on 2026-1
 - Sections and label keys: personal, requested information, passport, contact (permanent address, contact address, phone, emergency contact), occupation (employer name, position, address, phone), trip, trip expenses. Dates dd/mm/yyyy.
 - Photo: 4 x 6 cm (472 x 709 px), JPG under 2 MB, white background, no glasses.
 - The live-form extras the plan names are included: emergency contact, employer, intended expenses.
-- The six-statement declaration, worded as `fill.js` records it.
+- The six-statement declaration, copied word for word from `fill.js`.
+- A "commitment to declare temporary residence" in the trip section. Its wording is not recorded, so the traveler is shown a seventh government declaration (`vnDeclareResidence`) that says so and states the substance.
 
 Unverified:
 - Every label and the field order; which section a field sits in; option texts for sex, nationality, passport type and purpose.
 - The real border-gate, province and ward lists. The mock's subset will not cover every traveler.
 - Whether employer fields are optional (we made them optional for children and people who do not work). The unit and format of "intended expenses". We ask one number per order and send it on each person's form.
-- Live questions the config does **not** ask yet: ID card number, other passports used to enter Vietnam, multiple nationalities, violations of Vietnamese law, other valid passports, contact in Vietnam, Vietnamese phone, visits in the last year, relatives in Vietnam, children under 14 on the same passport, insurance, who covers the expenses and the payment method. They must be added before a watched filing.
+- Live questions the config does **not** ask yet: ID card number, other passports used to enter Vietnam, multiple nationalities, violations of Vietnamese law, other valid passports, contact in Vietnam, intended length of stay (asked apart from the validity dates), ward, Vietnamese phone, visits in the last year, relatives in Vietnam, children under 14 on the same passport, insurance, who covers the expenses and the payment method. They must be added before a watched filing.
+- The stay limit is 89 days after the entry date (90 counting both days, as the filler counts; the mock allows one more).
+- The mock has a declaration box on the review page; the live review page is unseen.
 - Earliest apply day (90) is illustrative. `termsCheckedAt` is null: the portal's terms were not read and recorded.
 
 ## Tanzania (TZ) and India (IN): coming soon
 
 - **Tanzania**: the project notes record no official link. `officialUrl` is a marked placeholder
-  (`https://placeholder.invalid/...`, flag `TZ_OFFICIAL_URL_IS_PLACEHOLDER`). The page must not be published until someone reads the official site in a normal browser and replaces it.
+  (`https://placeholder.invalid/...`) and the config carries `officialUrlPlaceholder: true`, which the public projection passes on so the page shows no link. The link must not be published until someone reads the official site in a normal browser and replaces it.
 - **India**: the notes name the live host `indianvisaonline.gov.in` (note `reference-india-evisa-mock`) but no full link. `officialUrl` is that host's root; the exact landing page is unchecked.
 
 ## Needs Tal
 
 1. Service fee per country (decision 4) and the filing promise in working hours.
-2. Decision 3 (agency mailbox). The configs assume it for all three countries.
+2. Decision 3 (agency mailbox). The configs assume it for all three countries and tell the traveler in a service declaration.
+5. For the lawyer: may we collect and store religion (Vietnam) and COVID-19 vaccination status (Sri Lanka), and under what notice? Both are marked sensitive.
 3. The official Tanzania link, and confirmation of the India link.
 4. One watched real filing per country before any goes Live.

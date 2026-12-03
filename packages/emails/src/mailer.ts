@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { EmailKind, RenderedEmail } from './types';
+import { EMAIL_KINDS, type EmailKind, type RenderedEmail } from './types';
 
 export interface OutgoingEmail extends RenderedEmail {
   to: string;
@@ -62,6 +62,26 @@ export function toEml(message: OutgoingEmail, id: string, date: Date): string {
   ].join('\r\n');
 }
 
+export interface DevTransportOptions {
+  /** The runtime environment name. Default `process.env.NODE_ENV`. Dev transports run only in `development` or `test`. */
+  nodeEnv?: string;
+  /** Explicit override (`MAIL_ALLOW_DEV_TRANSPORT=1`). With it, no email is delivered to anyone: use it for a staging demo only. */
+  allowOutsideDevelopment?: boolean;
+}
+
+/**
+ * Fail closed: a dev transport delivers nothing and keeps sign-in codes and links in clear text, so it is
+ * allowed only when the environment is exactly `development` or `test`, or on explicit override.
+ */
+export function assertDevTransportAllowed(transport: string, options: DevTransportOptions = {}): void {
+  const nodeEnv = 'nodeEnv' in options ? options.nodeEnv : process.env.NODE_ENV;
+  if (nodeEnv === 'development' || nodeEnv === 'test' || options.allowOutsideDevelopment === true) return;
+  throw new Error(
+    `The "${transport}" mail transport is refused: NODE_ENV is ${nodeEnv === undefined ? 'not set' : `"${nodeEnv}"`}, and dev transports run only when it is exactly "development" or "test". ` +
+      'They deliver no email and store sign-in codes in clear text. Set MAIL_ALLOW_DEV_TRANSPORT=1 only for a staging demo.',
+  );
+}
+
 /** Keeps sent mail in memory. For tests. */
 export class MemoryMailer implements Mailer {
   readonly sent: (OutgoingEmail & { id: string })[] = [];
@@ -85,16 +105,21 @@ export class MemoryMailer implements Mailer {
  */
 export class FileMailer implements Mailer {
   private seq = 0;
+  private readonly now: () => Date;
   constructor(
     private readonly dir: string,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
+    options: DevTransportOptions & { now?: () => Date } = {},
+  ) {
+    assertDevTransportAllowed('file', options);
+    this.now = options.now ?? (() => new Date());
+  }
   async send(message: OutgoingEmail): Promise<SendResult> {
     checkAddressing(message);
     const at = this.now();
     this.seq += 1;
     const stamp = at.toISOString().replace(/[-:.]/g, '');
-    const id = `${stamp}-${process.pid}-${String(this.seq).padStart(4, '0')}-${message.kind ?? 'email'}`;
+    const kind = message.kind && EMAIL_KINDS.includes(message.kind) ? message.kind : 'email';
+    const id = `${stamp}-${process.pid}-${String(this.seq).padStart(4, '0')}-${kind}`;
     await mkdir(this.dir, { recursive: true });
     await writeFile(join(this.dir, `${id}.eml`), toEml(message, id, at), 'utf8');
     await writeFile(join(this.dir, `${id}.json`), JSON.stringify({ id, sentAt: at.toISOString(), ...message }, null, 2), 'utf8');
@@ -105,7 +130,11 @@ export class FileMailer implements Mailer {
 /** Dev transport: prints the text version. Development only: it prints sign-in codes and links. */
 export class ConsoleMailer implements Mailer {
   private seq = 0;
-  constructor(private readonly log: (line: string) => void = (line) => console.log(line)) {}
+  private readonly log: (line: string) => void;
+  constructor(options: DevTransportOptions & { log?: (line: string) => void } = {}) {
+    assertDevTransportAllowed('console', options);
+    this.log = options.log ?? ((line) => console.log(line));
+  }
   async send(message: OutgoingEmail): Promise<SendResult> {
     checkAddressing(message);
     this.seq += 1;
@@ -122,15 +151,26 @@ export interface MailerEnv {
   MAIL_TRANSPORT?: string;
   /** Outbox directory for the file transport. Default `.data/outbox`. */
   MAIL_OUTBOX_DIR?: string;
+  /** Must be `development` or `test` for any of the dev transports. */
   NODE_ENV?: string;
+  /** `1` allows a dev transport in any other environment. No email is delivered: staging demo only. */
+  MAIL_ALLOW_DEV_TRANSPORT?: string;
   [key: string]: string | undefined;
 }
 
-/** Builds the dev mailer named by `MAIL_TRANSPORT`. There is no production transport: the provider is not chosen. */
+/**
+ * Builds the dev mailer named by `MAIL_TRANSPORT`. There is no production transport: the provider is not
+ * chosen. Fails closed: throws unless `NODE_ENV` is exactly `development` or `test`, or
+ * `MAIL_ALLOW_DEV_TRANSPORT=1`.
+ */
 export function createMailer(env: MailerEnv): Mailer {
   const transport = (env.MAIL_TRANSPORT ?? 'file').trim().toLowerCase();
-  if (transport === 'file') return new FileMailer(env.MAIL_OUTBOX_DIR ?? '.data/outbox');
-  if (transport === 'console') return new ConsoleMailer();
-  if (transport === 'memory') return new MemoryMailer();
-  throw new Error(`Mail transport "${transport}" is not configured: the email provider is not chosen. Use file, console or memory.`);
+  const guard: DevTransportOptions = { nodeEnv: env.NODE_ENV, allowOutsideDevelopment: env.MAIL_ALLOW_DEV_TRANSPORT === '1' };
+  if (transport !== 'file' && transport !== 'console' && transport !== 'memory') {
+    throw new Error(`Mail transport "${transport}" is not configured: the email provider is not chosen. Use file, console or memory.`);
+  }
+  assertDevTransportAllowed(transport, guard);
+  if (transport === 'file') return new FileMailer(env.MAIL_OUTBOX_DIR ?? '.data/outbox', guard);
+  if (transport === 'console') return new ConsoleMailer(guard);
+  return new MemoryMailer();
 }

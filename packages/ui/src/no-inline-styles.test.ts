@@ -28,7 +28,8 @@ const banned: Array<[string, RegExp]> = [
 ];
 
 describe('no inline styles in src/', () => {
-  const files = walk(srcDir).filter((file) => /\.(tsx?|jsx?|mjs|html)$/.test(file) && file !== self);
+  // Shipped code only: test files hold the probes that prove a style prop is refused (no-style-prop.test.tsx)
+  const files = walk(srcDir).filter((file) => /\.(tsx?|jsx?|mjs|html)$/.test(file) && !/\.test\.tsx?$/.test(file) && file !== self);
 
   it('finds the source files', () => {
     expect(files.length).toBeGreaterThan(20);

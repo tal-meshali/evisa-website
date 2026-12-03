@@ -94,8 +94,29 @@ describe('FeeSummary', () => {
     expect(() => render({ governmentFee, serviceFee: alsoWrong })).toThrow(FeeSummaryError);
   });
 
-  it('refuses float amounts', () => {
-    expect(() => render({ governmentFee: { ...governmentFee, amountMinor: 560.5 }, serviceFee })).toThrow(RangeError);
+  it('refuses float amounts with FeeSummaryError', () => {
+    expect(() => render({ governmentFee: { ...governmentFee, amountMinor: 560.5 }, serviceFee })).toThrow(FeeSummaryError);
+    expect(() => render({ governmentFee, serviceFee: { ...serviceFee, amountMinor: Number.NaN } })).toThrow(FeeSummaryError);
+    expect(() => render({ governmentFee: { ...governmentFee, original: { amountMinor: 1.5, currency: 'USD' } }, serviceFee })).toThrow(FeeSummaryError);
+  });
+
+  it('refuses negative lines: a discount or net-off cannot be folded into a fee', () => {
+    // The sums below are consistent, so only the sign check can stop them
+    expect(() => render({ governmentFee, serviceFee: { ...serviceFee, amountMinor: -100 }, total: { amountMinor: 55900, currency: 'ILS' } })).toThrow(FeeSummaryError);
+    expect(() => render({ governmentFee: { ...governmentFee, amountMinor: -56000 }, serviceFee, total: { amountMinor: -35000, currency: 'ILS' } })).toThrow(FeeSummaryError);
+    expect(() => render({ governmentFee: { ...governmentFee, original: { amountMinor: -1, currency: 'USD' } }, serviceFee })).toThrow(FeeSummaryError);
+    expect(() => render({ governmentFee: { ...governmentFee, amountMinor: 0 }, serviceFee: { ...serviceFee, amountMinor: 0 }, total: { amountMinor: -0, currency: 'ILS' } })).not.toThrow();
+  });
+
+  it('refuses a bad currency code with FeeSummaryError', () => {
+    expect(() => render({ governmentFee: { ...governmentFee, currency: 'ils' }, serviceFee: { ...serviceFee, currency: 'ils' } })).toThrow(FeeSummaryError);
+  });
+
+  it('has a footnote slot under the rows that adds no row', () => {
+    const html = render({ governmentFee, serviceFee, total, footnote: 'Converted at the rate of 3 May 2027.', className: 'x' });
+    expect(html).toMatch(/^<div class="dv-fees-block x"><dl class="dv-fees">/);
+    expect(html).toMatch(/<\/dl><p class="dv-fees__sub dv-fees__footnote">Converted at the rate of 3 May 2027.<\/p><\/div>$/);
+    expect(rows(html).map((r) => r.fee)).toEqual(['government_fee', 'service_fee', 'total']);
   });
 
   it('the type has no way to pass one combined fee', () => {

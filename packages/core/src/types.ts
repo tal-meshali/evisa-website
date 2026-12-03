@@ -27,7 +27,7 @@ export const APPLICATION_STATUSES = [
 ] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
-export const COMMANDS = ['requestInfo', 'travelerResolved', 'markReady', 'markSubmitted', 'recordDecision'] as const;
+export const COMMANDS = ['requestInfo', 'travelerResolved', 'markReady', 'returnToDraft', 'markSubmitted', 'recordDecision'] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export type DecisionOutcome = 'approved' | 'rejected';

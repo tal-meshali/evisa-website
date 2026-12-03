@@ -41,6 +41,11 @@ export interface FeeSummaryProps {
   total?: FeeTotal;
   /** 'sm' is the compact form on destination cards. */
   size?: 'md' | 'sm';
+  /**
+   * Small print directly under the rows: the exchange-rate note, the VAT line. It can only add text;
+   * it is not a row and cannot carry an amount column.
+   */
+  footnote?: ReactNode;
   /** Locale for number formatting. Default 'en-IL'. */
   locale?: string;
   className?: string;
@@ -48,8 +53,22 @@ export interface FeeSummaryProps {
 
 export class FeeSummaryError extends Error {}
 
+function checkAmount(name: string, amount: MoneyAmount | undefined): void {
+  if (!amount) return;
+  if (!Number.isSafeInteger(amount.amountMinor) || amount.amountMinor < 0) {
+    throw new FeeSummaryError(`FeeSummary: ${name} must be a whole, non-negative number of minor units. Discounts and refunds are not fee lines.`);
+  }
+  if (!/^[A-Z]{3}$/.test(amount.currency)) {
+    throw new FeeSummaryError(`FeeSummary: ${name} needs a three-letter upper-case ISO currency.`);
+  }
+}
+
 function check(props: FeeSummaryProps): void {
   const { governmentFee, serviceFee, total } = props;
+  checkAmount('governmentFee', governmentFee);
+  checkAmount('governmentFee.original', governmentFee.original);
+  checkAmount('serviceFee', serviceFee);
+  checkAmount('total', total);
   if (governmentFee.kind !== 'government_fee' || serviceFee.kind !== 'service_fee') {
     throw new FeeSummaryError('FeeSummary needs governmentFee (kind "government_fee") and serviceFee (kind "service_fee") as two separate lines.');
   }
@@ -68,10 +87,10 @@ function check(props: FeeSummaryProps): void {
 
 export function FeeSummary(props: FeeSummaryProps) {
   check(props);
-  const { governmentFee, serviceFee, total, size = 'md', locale, className } = props;
+  const { governmentFee, serviceFee, total, size = 'md', footnote, locale, className } = props;
   const money = (amount: MoneyAmount) => formatMoney(amount.amountMinor, amount.currency, { locale });
-  return (
-    <dl className={cx('dv-fees', size === 'sm' && 'dv-fees--sm', className)}>
+  const list = (
+    <dl className={cx('dv-fees', size === 'sm' && 'dv-fees--sm', footnote ? undefined : className)}>
       <div className="dv-fees__row" data-fee="government_fee">
         <dt>
           {governmentFee.label ?? 'Government fee'}
@@ -105,5 +124,12 @@ export function FeeSummary(props: FeeSummaryProps) {
         </div>
       ) : null}
     </dl>
+  );
+  if (!footnote) return list;
+  return (
+    <div className={cx('dv-fees-block', className)}>
+      {list}
+      <p className="dv-fees__sub dv-fees__footnote">{footnote}</p>
+    </div>
   );
 }

@@ -6,11 +6,16 @@
  *    pages on 2026-11-27 (nothing typed). The form itself has never been seen filled.
  *  - vietnam-evisa-family/fill.js: the six-statement declaration as recorded there.
  *  - vietnam-evisa-mock: the local mock (simpler: no emergency contact, employer or expenses).
+ *  - Read by public browsing on 2026-12-01 (evisa.gov.vn itself is script-only, no readable text):
+ *    Circular 28/2026/TT-BTC (in force 2026-04-01; Government news portal en.baochinhphu.vn, tariff rows on
+ *    english.luatvietnam.vn): single-entry visa USD 25; multiple-entry up to 90 days USD 50; "for under-14 persons
+ *    (regardless of validity)" USD 25. Ministry of Public Security public-services portal: e-visa "within 03
+ *    working days from the date of receiving application for electronic visa and visa fee", USD 25 / USD 50.
  *
  * NOT verified: every label, the field order, the option lists (ports, provinces, wards) and the live
  * questions listed in the assumptions file that this config does not ask yet.
  */
-import { commonFaqs, commonInfoRequestTemplates, photoRetakeTemplate } from '../common-content';
+import { commonInfoRequestTemplates, independentFaqs, photoRetakeTemplateIndependent } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
 import { occupation, placeOfBirth, sharedFields } from '../shared-fields';
 import type { DeclarationInput, FieldInput, OfferedCountryInput } from '../types';
@@ -61,13 +66,16 @@ function text(
   };
 }
 
-/** The portal's declaration, worded as the family filler recorded it. Shown to the traveler. */
+/**
+ * The portal's declaration, copied word for word from the family filler's fill.js (not from the live page),
+ * plus the trip section's residence commitment, whose exact wording was never recorded. Shown to the traveler.
+ */
 const governmentDeclaration: DeclarationInput[] = [
   {
     key: 'vnInformationTrue',
     version: 1,
     source: 'government',
-    text: en('All information is true, complete and in English (dishonest information means refusal).'),
+    text: en('All information is true, complete and in English (dishonest information = refusal).'),
   },
   { key: 'vnOutsideVietnam', version: 1, source: 'government', text: en('I am currently outside Viet Nam.') },
   {
@@ -80,25 +88,37 @@ const governmentDeclaration: DeclarationInput[] = [
     key: 'vnNotArticle8',
     version: 1,
     source: 'government',
-    text: en('I am not in Article 8 clauses 1-4 (official delegations, diplomatic missions and their staff or visitors).'),
+    text: en('I am not in Article 8 clauses 1-4 (official delegations, diplomatic missions and their staff/visitors).'),
   },
   { key: 'vnComplyWithLaw', version: 1, source: 'government', text: en('I will comply with Vietnamese law upon entry.') },
   { key: 'vnReadInstructions', version: 1, source: 'government', text: en('I have read the instructions carefully.') },
+  {
+    key: 'vnDeclareResidence',
+    version: 1,
+    source: 'government',
+    text: en(
+      'The Vietnamese form includes a commitment to declare temporary residence in Viet Nam, which we tick for each traveler. We have not yet recorded its exact words. By accepting, I commit to declare my temporary residence in Viet Nam as Vietnamese law requires.',
+    ),
+  },
 ];
 
 export const vn: OfferedCountryInput = {
   code: 'VN',
-  version: 1,
+  // v2 (2026-11-30): religion marked specialCategory. v1 is in history/vn.v1.ts.
+  // v3 (2026-12-01): government stated processing time, fees re-checked on official pages, under-14 band on the
+  // multiple-entry e-visa (Circular 28/2026/TT-BTC). v2 is in history/vn.v2.ts.
+  // v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/vn.v3.ts.
+  version: 4,
   availability: 'offered',
   content: {
     name: en('Vietnam'),
     slug: 'vietnam',
     adjective: en('Vietnamese'),
     summary: en(
-      'An electronic visa issued by the Vietnamese government for stays of up to 90 days. Each traveler gets their own application. We check it and file it for you.',
+      'An electronic visa for stays of up to 90 days in Vietnam. Each traveler gets their own application. We check it and file it for you.',
     ),
-    faqs: commonFaqs('the Vietnamese government', 'the e-visa'),
-    infoRequestTemplates: [...commonInfoRequestTemplates(), photoRetakeTemplate],
+    faqs: independentFaqs('the e-visa'),
+    infoRequestTemplates: [...commonInfoRequestTemplates(), photoRetakeTemplateIndependent],
   },
   products: [
     {
@@ -108,6 +128,13 @@ export const vn: OfferedCountryInput = {
       validityDays: 90,
       stayDays: 90,
       nationalities: ['ISR'],
+      governmentProcessing: {
+        amount: 3,
+        unit: 'workingDays',
+        sourceUrl: 'https://e-services.mps.gov.vn/bocongan/bothutuc/tthc?matt=26277',
+        checkedAt: '2026-12-01',
+        note: 'Ministry of Public Security, procedure "Issuing electronic visas at the request of foreigners": "Within 03 working days from the date of receiving application for electronic visa and visa fee".',
+      },
     },
     {
       code: 'evisa-multiple',
@@ -116,6 +143,13 @@ export const vn: OfferedCountryInput = {
       validityDays: 90,
       stayDays: 90,
       nationalities: ['ISR'],
+      governmentProcessing: {
+        amount: 3,
+        unit: 'workingDays',
+        sourceUrl: 'https://e-services.mps.gov.vn/bocongan/bothutuc/tthc?matt=26277',
+        checkedAt: '2026-12-01',
+        note: 'Ministry of Public Security, procedure "Issuing electronic visas at the request of foreigners": "Within 03 working days from the date of receiving application for electronic visa and visa fee".',
+      },
     },
   ],
   fees: {
@@ -127,8 +161,15 @@ export const vn: OfferedCountryInput = {
         amount: 2500,
         currency: 'USD',
         per: 'traveler',
-        sourceUrl: 'https://evisa.gov.vn/',
-        checkedAt: '2026-11-27',
+        /** Circular 28/2026/TT-BTC, tariff item 1: single-entry visa USD 25. Same on the MPS e-visa procedure page. */
+        sourceUrl: 'https://en.baochinhphu.vn/renewed-fees-on-entry-exit-transit-residence-in-viet-nam-111260401112530125.htm',
+        checkedAt: '2026-12-01',
+        childPricing: {
+          finding: 'none',
+          sourceUrl: 'https://en.baochinhphu.vn/renewed-fees-on-entry-exit-transit-residence-in-viet-nam-111260401112530125.htm',
+          checkedAt: '2026-12-01',
+          note: 'No child discount on the single-entry visa: the under-14 rate (USD 25, item 2g) equals the single-entry rate (USD 25).',
+        },
       },
       {
         product: 'evisa-multiple',
@@ -136,8 +177,17 @@ export const vn: OfferedCountryInput = {
         amount: 5000,
         currency: 'USD',
         per: 'traveler',
-        sourceUrl: 'https://evisa.gov.vn/',
-        checkedAt: '2026-11-27',
+        /** Circular 28/2026/TT-BTC, tariff item 2a: multiple-entry visa valid up to 90 days USD 50. */
+        sourceUrl: 'https://en.baochinhphu.vn/renewed-fees-on-entry-exit-transit-residence-in-viet-nam-111260401112530125.htm',
+        checkedAt: '2026-12-01',
+        /** Item 2g: "for under-14 persons (regardless of validity)" USD 25. */
+        ageBands: [{ underAge: 14, amount: 2500 }],
+        childPricing: {
+          finding: 'bands',
+          sourceUrl: 'https://english.luatvietnam.vn/circular-no-28-2026-tt-btc-dated-march-27-2026-of-the-ministry-of-finance-providing-the-rates-and-the-collection-and-remittance-of-charges-and-fees-430424-doc1.html',
+          checkedAt: '2026-12-01',
+          note: 'Circular 28/2026/TT-BTC tariff item 2g (multiple-entry visas): "For under-14 persons (regardless of validity)" USD 25/visa; also on the Government news portal (en.baochinhphu.vn, 2026-04-01). The e-visa procedure page of the Ministry of Public Security lists only USD 25 / USD 50 without age rules, and evisa.gov.vn could not be read: confirm the portal charges USD 25 for a child at the first real multiple-entry filing.',
+        },
       },
     ],
   },
@@ -148,6 +198,7 @@ export const vn: OfferedCountryInput = {
     passportValidFrom: 'exit',
     typicalDecisionDays: 3,
     filingPromiseHours: 16,
+    illustrative: ['earliestDaysBeforeArrival', 'latestDaysBeforeArrival', 'passportValidDays', 'filingPromiseHours'],
   },
   fields: [
     ...sharedFields({
@@ -161,7 +212,13 @@ export const vn: OfferedCountryInput = {
       'passport.issuingAuthority': { page: PASSPORT, name: 'Place of issue', order: 3, transform: 'none' },
       'passport.issueDate': { page: PASSPORT, name: 'Date of issue (dd/mm/yyyy)', order: 4, transform: 'dateDMYSlash' },
       'passport.expiryDate': { page: PASSPORT, name: 'Expiry date (dd/mm/yyyy)', order: 5, transform: 'dateDMYSlash' },
-      homeAddress: { page: CONTACT, name: 'Permanent residential address (repeat it under Contact address)', order: 1, transform: 'none' },
+      homeAddress: {
+        page: CONTACT,
+        name: 'Permanent residential address',
+        order: 1,
+        transform: 'none',
+        also: [{ page: CONTACT, name: 'Contact address', order: 2 }],
+      },
       mobile: { page: CONTACT, name: 'Phone', order: 3, transform: 'e164' },
       // email: deliberately unmapped. The address typed on the portal (twice) is the order's agency
       // mailbox (plan decision 3), named in the portal step below.
@@ -169,15 +226,20 @@ export const vn: OfferedCountryInput = {
     }),
     placeOfBirth({ page: PERSONAL, name: 'Place of birth', order: 8, transform: 'none' }),
     text('religion', 'Religion', true, { page: PERSONAL, name: 'Religion', order: 9, transform: 'none' }, {
-      hint: en('Write "None" if you have none. The government form asks this of every applicant.'),
+      hint: en('Write "None" if you have none.'),
+      sensitive: true,
+      // The portal's religion box is required (the existing filler and the mock always send a value; "None"
+      // is accepted as an answer). No "prefer not to say" is known, so the only alternative is not to apply.
+      specialCategory: { category: 'religion', reason: 'required_by_destination_government', officialOptional: false },
+    }),
+    text('emergencyContact.fullName', 'Emergency contact: full name', true, { page: CONTACT, name: 'Emergency contact: full name', order: 4, transform: 'none' }, {
+      hint: en('Someone who is not traveling with you.'),
       sensitive: true,
     }),
-    text('emergencyContact.fullName', 'Emergency contact: full name', true, { page: CONTACT, name: 'Emergency contact: full name', order: 4, transform: 'upper' }, {
-      hint: en('Someone who is not traveling with you.'),
-    }),
-    text('emergencyContact.address', 'Emergency contact: address', true, { page: CONTACT, name: 'Emergency contact: address', order: 5, transform: 'none' }),
+    text('emergencyContact.address', 'Emergency contact: address', true, { page: CONTACT, name: 'Emergency contact: address', order: 5, transform: 'none' }, { sensitive: true }),
     {
       key: 'emergencyContact.phone',
+      sensitive: true,
       label: en('Emergency contact: phone'),
       scope: 'country',
       level: 'traveler',
@@ -187,15 +249,18 @@ export const vn: OfferedCountryInput = {
     },
     text('emergencyContact.relationship', 'Emergency contact: relationship to you', true, { page: CONTACT, name: 'Emergency contact: relationship', order: 7, transform: 'none' }, {
       hint: en('For example: parent, sibling, friend.'),
+      sensitive: true,
     }),
     occupation({ page: OCCUPATION, name: 'Occupation', order: 1, transform: 'none' }),
     text('company.name', 'Employer or school: name (optional)', false, { page: OCCUPATION, name: 'Name of company / agency / school', order: 2, transform: 'none' }, {
       hint: en('Leave empty if you do not work or study.'),
+      sensitive: true,
     }),
-    text('company.position', 'Employer: your position (optional)', false, { page: OCCUPATION, name: 'Position', order: 3, transform: 'none' }),
-    text('company.address', 'Employer or school: address (optional)', false, { page: OCCUPATION, name: 'Address', order: 4, transform: 'none' }),
+    text('company.position', 'Employer: your position (optional)', false, { page: OCCUPATION, name: 'Position', order: 3, transform: 'none' }, { sensitive: true }),
+    text('company.address', 'Employer or school: address (optional)', false, { page: OCCUPATION, name: 'Address', order: 4, transform: 'none' }, { sensitive: true }),
     {
       key: 'company.phone',
+      sensitive: true,
       label: en('Employer or school: phone (optional)'),
       scope: 'country',
       level: 'traveler',
@@ -214,22 +279,23 @@ export const vn: OfferedCountryInput = {
       rules: [{ name: 'notPast' }],
       official: {
         page: REQUESTED,
-        name: 'Grant e-Visa valid from (dd/mm/yyyy; also "Intended date of entry" under Trip)',
+        name: 'Grant e-Visa valid from (dd/mm/yyyy)',
         order: 2,
         transform: 'dateDMYSlash',
+        also: [{ page: TRIP, name: 'Intended date of entry (dd/mm/yyyy)', order: 3 }],
       },
     },
     {
       key: 'trip.validTo',
       label: en('Date you will leave Vietnam'),
-      hint: en('At most 90 days after you enter.'),
+      hint: en('The e-visa can cover 90 days at most, counting the day you enter.'),
       scope: 'country',
       level: 'trip',
       type: 'date',
       required: true,
       rules: [
         { name: 'notBeforeField', params: { field: 'trip.validFrom' } },
-        { name: 'maxDaysAfter', params: { days: 90, on: 'arrival' } },
+        { name: 'maxDaysAfter', params: { days: 89, on: 'arrival' } },
       ],
       official: { page: REQUESTED, name: 'To (dd/mm/yyyy)', order: 3, transform: 'dateDMYSlash' },
     },
@@ -288,7 +354,7 @@ export const vn: OfferedCountryInput = {
     {
       key: 'trip.intendedExpensesUsd',
       label: en('Money you plan to spend on the trip, in US dollars'),
-      hint: en('A rough whole number per traveler. The government form asks for it.'),
+      hint: en('A rough whole number for one person. We put the same figure on each traveler\u2019s form.'),
       scope: 'country',
       level: 'trip',
       type: 'number',
@@ -315,7 +381,7 @@ export const vn: OfferedCountryInput = {
     {
       kind: 'passportPage',
       label: en('Passport photo page'),
-      hint: en('A photo of the whole photo page. The government site reads it, so it must be sharp and flat.'),
+      hint: en('A photo of the whole photo page, sharp and flat.'),
       required: true,
       accept: ['image/jpeg', 'image/png', 'image/heic'],
       maxBytes: 10 * MB,
@@ -368,8 +434,10 @@ export const vn: OfferedCountryInput = {
       },
       { key: 'paymentCode', label: en('Type the bank’s one-time code for the card payment'), kind: 'otp', byHand: true },
     ],
+    pages: [PERSONAL, REQUESTED, PASSPORT, CONTACT, OCCUPATION, TRIP, EXPENSES],
     termsCheckedAt: null,
-    needsMailbox: false,
+    /** True while plan decision 3's default stands: the agent types the order's agency mailbox on the form. */
+    needsMailbox: true,
   },
   verification: {
     fieldsVerified: false,
@@ -377,8 +445,9 @@ export const vn: OfferedCountryInput = {
     notes: [
       'Drafted from the family filler’s live map (public pages and label keys read on 2026-11-27, nothing typed) and the local mock. No real form page has been seen filled and no filing has been watched.',
       'Unverified: every label and the field order; the page a field sits on; option texts for sex, nationality, passport type and purpose; the border-gate and province lists (the six gates and seven provinces are the mock’s illustrative subset) and the ward list; whether employer fields are optional; the unit and format of intended expenses.',
-      'Known live questions this config does not ask yet: ID card number, other passports used to enter Vietnam, multiple nationalities, violations of Vietnamese law, other valid passports, contact in Vietnam, Vietnamese phone, visits in the last year, relatives in Vietnam, children under 14 on the same passport, insurance, who covers the expenses and how. They must be added before a watched filing can pass.',
-      'The six declaration statements are worded as the filler recorded them, not copied from the live page.',
+      'Known live questions this config does not ask yet: ID card number, other passports used to enter Vietnam, multiple nationalities, violations of Vietnamese law, other valid passports, contact in Vietnam, intended length of stay (asked apart from the validity dates), ward, Vietnamese phone, visits in the last year, relatives in Vietnam, children under 14 on the same passport, insurance, who covers the expenses, payment method. They must be added before a watched filing can pass.',
+      'The six declaration statements are copied word for word from the filler, not from the live page. The seventh ("vnDeclareResidence") stands for the trip section\u2019s commitment to declare temporary residence, whose wording is not recorded. Conditions for fieldsVerified: replace it with the portal\u2019s exact words, compare the other six with the live page, and record any declaration box on the review page (the mock has one).',
+      'The stay is limited to 89 days after the entry date (90 counting both days, as the filler counts; the mock allows one more). The entry date may be today in the field rule, while the filler wants a future date; the 7-day apply window covers it. Names and passport numbers are sent in capitals: our choice.',
       'Fees (US$25 single, US$50 multiple) were read on evisa.gov.vn on 2026-11-27. The passport rule (30 days past the visa end) is the mock’s assumption; airlines often want 6 months at entry. Earliest and latest apply days and the filing promise are illustrative.',
       'Portal terms of use have not been read and recorded (termsCheckedAt is null).',
     ].join(' '),

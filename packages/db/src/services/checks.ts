@@ -4,7 +4,7 @@ import type { Db } from '../client';
 import { refuse } from '../errors';
 import { checkResults, checkRuns, documents } from '../schema';
 import {
-  configFor, dataKey, inTx, knownSensitive, latestRun, loadApplication, logActivity, readAnswers, readTripAnswers, refuseSensitiveText,
+  configFor, dataKey, inTx, knownSensitive, latestRun, loadApplication, logActivity, needUuid, readAnswers, readTripAnswers, refuseSensitiveText,
   requireOwner, requireStaff, today, type ApplicationRow, type Ctx, type OrderRow,
 } from './internal';
 
@@ -35,7 +35,7 @@ export const toResultView = (r: typeof checkResults.$inferSelect): CheckResultVi
 
 /** Run and store the checks for one application inside the caller's transaction. */
 export async function runChecksIn(ctx: Ctx, actor: Actor, order: OrderRow, app: ApplicationRow, trigger: CheckRunView['trigger']): Promise<CheckRunView> {
-  const config = configFor(ctx, order.countryCode);
+  const config = configFor(ctx, order);
   const key = await dataKey(ctx, order);
   const docs = await ctx.tx.select({ id: documents.id, kind: documents.kind }).from(documents)
     .where(and(eq(documents.applicationId, app.id), eq(documents.source, 'traveler'), isNull(documents.supersededAt), isNull(documents.deletedAt)));
@@ -49,7 +49,7 @@ export async function runChecksIn(ctx: Ctx, actor: Actor, order: OrderRow, app: 
     documents: docs,
   });
   const [run] = await ctx.tx.insert(checkRuns).values({
-    applicationId: app.id, trigger, answersVersion: app.answersVersion, createdByKind: actor.kind, createdById: actor.id, createdAt: ctx.now,
+    applicationId: app.id, trigger, answersVersion: app.answersVersion, tripAnswersVersion: order.tripAnswersVersion, createdByKind: actor.kind, createdById: actor.id, createdAt: ctx.now,
   }).returning();
   const rows = results.length
     ? await ctx.tx.insert(checkResults).values(results.map((r) => ({
@@ -73,7 +73,9 @@ export function runChecks(db: Db, actor: Actor, input: { applicationId: string; 
     const { app, order } = await loadApplication(ctx, input.applicationId);
     if (actor.kind === 'staff') await requireStaff(ctx, actor);
     else if (actor.kind === 'traveler') requireOwner(actor, order);
-    return runChecksIn(ctx, actor, order, app, input.trigger ?? (actor.kind === 'staff' ? 'staff' : actor.kind === 'traveler' ? 'traveler_edit' : 'payment'));
+    // The trigger says who asked; only the system may name another one (review N4).
+    const own = actor.kind === 'staff' ? 'staff' : actor.kind === 'traveler' ? 'traveler_edit' : 'payment';
+    return runChecksIn(ctx, actor, order, app, actor.kind === 'system' ? (input.trigger ?? own) : own);
   });
 }
 
@@ -87,7 +89,7 @@ export function overrideCheck(db: Db, actor: Actor, input: { checkResultId: stri
     const admin = await requireStaff(ctx, actor, 'admin');
     const reason = (input.reason ?? '').trim();
     if (reason.length < 3 || reason.length > 500) refuse('invalid_input', { field: 'reason' });
-    const [row] = await ctx.tx.select({ r: checkResults, run: checkRuns }).from(checkResults).innerJoin(checkRuns, eq(checkRuns.id, checkResults.runId)).where(eq(checkResults.id, input.checkResultId));
+    const [row] = await ctx.tx.select({ r: checkResults, run: checkRuns }).from(checkResults).innerJoin(checkRuns, eq(checkRuns.id, checkResults.runId)).where(eq(checkResults.id, needUuid(input.checkResultId, 'checkResultId')));
     if (!row) return refuse('not_found', { what: 'check_result' });
     const { app, order } = await loadApplication(ctx, row.run.applicationId);
     const latest = await latestRun(ctx, app.id);

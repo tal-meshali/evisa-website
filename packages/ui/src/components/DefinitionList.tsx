@@ -57,7 +57,9 @@ export function KeyValueList({ items, plain, className }: KeyValueListProps) {
             {item.detail ? <span className="dv-kv__sub">{item.detail}</span> : null}
           </dd>
           {item.check ? (
-            <InlineStatus tone={item.check.result === 'pass' ? 'ok' : item.check.result === 'fail' ? 'error' : 'muted'}>{item.check.text}</InlineStatus>
+            <dd className="dv-kv__check">
+              <InlineStatus tone={item.check.result === 'pass' ? 'ok' : item.check.result === 'fail' ? 'error' : 'muted'}>{item.check.text}</InlineStatus>
+            </dd>
           ) : null}
         </div>
       ))}

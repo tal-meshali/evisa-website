@@ -1,4 +1,4 @@
-import type { EmailBrand, EmailPayloads } from './types';
+import type { EmailBrand, EmailContext, EmailPayloads } from './types';
 
 /** Fake brand for tests and previews. Mirrors the placeholders in `POLICY.brand`. */
 export const FIXTURE_BRAND: EmailBrand = {
@@ -9,6 +9,13 @@ export const FIXTURE_BRAND: EmailBrand = {
   address: '[REGISTERED ADDRESS]',
   supportEmail: 'support@example.test',
   domain: 'example.test',
+};
+
+/** Fake allow-lists for tests and previews. In the apps these come from the site origin and the country configs. */
+export const FIXTURE_CONTEXT: EmailContext = {
+  allowedOrigins: ['https://example.test'],
+  destinationNames: ['Morocco', 'Sri Lanka', 'Vietnam'],
+  fieldLabels: ['Passport photo page', 'Passport issue date', 'Arrival date', 'Date of birth', 'Mobile number'],
 };
 
 /** One fake payload per email kind. Used by the guard test and handy for a dev preview page. */
@@ -44,7 +51,7 @@ export const EMAIL_FIXTURES: EmailPayloads = {
     orderPublicNo: 'DV-10482',
     destinationName: 'Morocco',
     filedOn: '2026-12-02',
-    governmentReferences: ['MA-EV-55120'],
+    governmentReferences: [{ reference: 'MA-EV-55120', checkedNotPassportNumber: true }],
     travelerCount: 2,
     orderUrl: 'https://example.test/trips/DV-10482',
   },

@@ -4,6 +4,7 @@ import { Icon, type IconName } from './Icon';
 
 export interface EmptyStateProps {
   title: ReactNode;
+  /** Text and inline elements only (it renders inside one <p>). */
   children?: ReactNode;
   icon?: IconName;
   /** A button or link: the way out of the empty state. */

@@ -1,5 +1,6 @@
 import type { ElementType, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type LinkExtraProps } from '../props';
 import type { LinkComponent } from './Button';
 import { Icon, type IconName } from './Icon';
 
@@ -19,10 +20,12 @@ export interface BackofficeNavProps {
   user?: ReactNode;
   label?: string;
   linkAs?: LinkComponent;
+  /** Extra props for the linkAs component (next/link: prefetch, replace, scroll). */
+  linkProps?: LinkExtraProps;
 }
 
 /** The side navigation the design gives the back office. */
-export function BackofficeNav({ brand, product, items, user, label = 'Back office', linkAs }: BackofficeNavProps) {
+export function BackofficeNav({ brand, product, items, user, label = 'Back office', linkAs, linkProps }: BackofficeNavProps) {
   const Link: ElementType = linkAs ?? 'a';
   return (
     <nav className="dv-sidenav" aria-label={label}>
@@ -30,8 +33,8 @@ export function BackofficeNav({ brand, product, items, user, label = 'Back offic
         {brand}
         <span>{product}</span>
       </p>
-      {items.map((item) => (
-        <Link key={item.href + String(item.label)} href={item.href} aria-current={item.current ? 'page' : undefined}>
+      {items.map((item, index) => (
+        <Link key={index} href={item.href} aria-current={item.current ? 'page' : undefined} {...noStyle(linkProps)}>
           <Icon name={item.icon} />
           {item.label}
         </Link>
@@ -49,7 +52,11 @@ export interface BackofficeShellProps {
   className?: string;
 }
 
-/** .dv-app: side navigation plus main column. data-product="backoffice" turns screen transitions off. */
+/**
+ * .dv-app: side navigation plus main column. Screen transitions are switched off for any page that
+ * contains this shell (CSS :has()); the back office's root layout should also render
+ * <html data-product="backoffice">, which does the same in browsers without :has().
+ */
 export function BackofficeShell({ nav, children, theme, className }: BackofficeShellProps) {
   return (
     <div className={cx('dv-app', className)} data-product="backoffice" data-theme={theme}>

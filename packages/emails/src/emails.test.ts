@@ -8,6 +8,10 @@ import {
   EMAIL_FIXTURES,
   EMAIL_KINDS,
   FIXTURE_BRAND,
+  FIXTURE_CONTEXT,
+  EmailContentNotAllowedError,
+  isEmailSafeGovernmentReference,
+  linkProblem,
   FileMailer,
   MRZ_SHAPE,
   MemoryMailer,
@@ -23,9 +27,10 @@ import {
 } from './index';
 
 const brand = FIXTURE_BRAND;
+const ctx = FIXTURE_CONTEXT;
 
 function render<K extends EmailKind>(kind: K, overrides: Partial<EmailPayload<K>> = {}): RenderedEmail {
-  return renderEmail(kind, { ...EMAIL_FIXTURES[kind], ...overrides } as EmailPayload<K>, brand);
+  return renderEmail(kind, { ...EMAIL_FIXTURES[kind], ...overrides } as EmailPayload<K>, brand, ctx);
 }
 
 /** What a reader sees: tags removed, entities decoded. */
@@ -74,11 +79,13 @@ describe('every email', () => {
 
   it('takes company details from the brand parameter', () => {
     const other = { name: 'Other Name', legalName: 'Other Legal Ltd', companyNumber: 'C-1', address: '1 Test Street', supportEmail: 'help@other.test' };
-    const email = renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, other);
+    const email = renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, other, ctx);
     expect(email.text).toContain('Other Name is a private service');
     expect(email.text).toContain('Other Legal Ltd, company number C-1, 1 Test Street');
     expect(email.text).not.toContain('Discovery Visas');
-    expect(() => renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, undefined as never)).toThrow(/brand/);
+    expect(() => renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, undefined as never, ctx)).toThrow(/brand/);
+    expect(() => renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, brand, undefined as never)).toThrow(/context/);
+    expect(() => renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, brand, { ...ctx, allowedOrigins: [] })).toThrow(/context/);
   });
 
   it('text and HTML carry the same sentences', () => {
@@ -106,13 +113,14 @@ describe('passport data guard', () => {
     for (const sample of ['12345678', 'AB1234567', 'passport 9876543 here', 'N1234567']) {
       expect(PASSPORT_NUMBER_SHAPE.test(sample), sample).toBe(true);
     }
-    for (const sample of ['DV-10482', '₪1,234,567.89', '2026-12-03', '482913', 'MA-EV-55120']) {
+    for (const sample of ['DV-10482', '₪1,234,567.89', '482913', 'MA-EV-55120', 'order DV-1048212', 'DV-104821234', 'rate 3.7512345']) {
       expect(PASSPORT_NUMBER_SHAPE.test(sample), sample).toBe(false);
     }
     expect(MRZ_SHAPE.test('P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<')).toBe(true);
     expect(MRZ_SHAPE.test('L898902C36UTO7408122F1204159ZE184226B<<<<<10')).toBe(true);
     expect(MRZ_SHAPE.test('P<UTOERIKSSON<<ANNA')).toBe(true);
     expect(MRZ_SHAPE.test('GOVERNMENT FEE and SERVICE FEE for ACCOUNTANT')).toBe(false);
+    expect(findPassportData('GOVERNMENT FEE and SERVICE FEE for ACCOUNTANT', 'x')).toEqual([]);
     for (const sample of ['Date of birth: 12/08/1974', 'DOB 1974-08-12', 'born on 12 Aug 1974', 'Birth date = unknown']) {
       expect(findPassportData(sample, 'x').map((f) => f.kind), sample).toContain('date_of_birth');
     }
@@ -125,29 +133,7 @@ describe('passport data guard', () => {
     expect(found).toEqual(['passport_number', 'mrz', 'date_of_birth']);
   });
 
-  it('refuses free-text payload fields that look like passport data, without echoing them', () => {
-    const attempts: (() => unknown)[] = [
-      () => render('action_needed', { items: [{ fieldLabel: 'Passport number 12345678' }] }),
-      () => render('action_needed', { items: [{ fieldLabel: 'Date of birth: 12 Aug 1974' }] }),
-      () => render('action_needed', { items: [{ fieldLabel: 'Date of birth 12/08/74' }] }),
-      () => render('action_needed', { items: [{ fieldLabel: 'P<UTOERIKSSON<<ANNA' }] }),
-      () => render('decision_ready', { destinationName: 'Morocco 12345678' }),
-      () => render('filed', { destinationName: 'P<UTOERIKSSON<<ANNA' }),
-    ];
-    for (const attempt of attempts) {
-      let error: unknown;
-      try {
-        attempt();
-      } catch (e) {
-        error = e;
-      }
-      expect(error).toBeInstanceOf(Error);
-      expect(String((error as Error).message)).not.toMatch(/12345678|ERIKSSON|1974|12\/08/);
-    }
-    expect(() => render('decision_ready', { destinationName: 'Morocco 12345678' })).toThrow(PassportDataInEmailError);
-  });
-
-  it('allows a bare field label, which reveals nothing', () => {
+  it('allows a bare allow-listed field label, which reveals nothing', () => {
     const email = render('action_needed', { items: [{ travelerNo: 2, fieldLabel: 'Date of birth' }] });
     expect(email.text).toContain('- Traveler 2: Date of birth');
     expect(findPassportData(email.text, 'text')).toEqual([]);
@@ -166,8 +152,9 @@ describe('passport data guard', () => {
     for (const kind of EMAIL_KINDS) {
       const keys = keysOf(emailSchemas[kind]);
       expect(keys.length, kind).toBeGreaterThan(0);
-      for (const key of keys) expect(forbidden.test(key), `${kind}.${key}`).toBe(false);
-      expect(() => renderEmail(kind, { ...EMAIL_FIXTURES[kind], passportNumber: '12345678' } as never, brand), kind).toThrow(/Invalid/);
+      // `checkedNotPassportNumber` is a boolean assertion by the caller, not a passport field.
+      for (const key of keys.filter((k) => k !== 'checkedNotPassportNumber')) expect(forbidden.test(key), `${kind}.${key}`).toBe(false);
+      expect(() => renderEmail(kind, { ...EMAIL_FIXTURES[kind], passportNumber: '12345678' } as never, brand, ctx), kind).toThrow(/Invalid/);
     }
     expect(keysOf(emailSchemas.payment_received)).toEqual(expect.arrayContaining(['governmentFeeLines', 'serviceFeeLines', 'travelerNo', 'fxRate']));
   });
@@ -202,7 +189,7 @@ describe('payment_received', () => {
   it('says what happens next', () => {
     expect(email.text).toContain('What happens next:');
     expect(email.text).toMatch(/1\. We check the details/);
-    expect(email.text).toMatch(/2\. One of our agents files the application by hand on the official Morocco government portal\. We aim to file by 3 December 2026\./);
+    expect(email.text).toMatch(/2\. One of our agents files the application for you by hand\. We aim to file by 3 December 2026\./);
     expect(email.text).toMatch(/3\. We email you when the application is filed/);
     expect(email.text).toContain('https://example.test/trips/DV-10482');
   });
@@ -224,7 +211,7 @@ describe('payment_received', () => {
     expect(() => render('payment_received', { serviceFeeLines: [{ travelerNo: 1, amountMinor: 1.5 }, { travelerNo: 2, amountMinor: 1 }] })).toThrow(/Invalid/);
     expect(() => render('payment_received', { currency: 'USD' as never })).toThrow(/Invalid/);
     const { governmentFeeLines: _gone, ...noGov } = EMAIL_FIXTURES.payment_received;
-    expect(() => renderEmail('payment_received', noGov as never, brand)).toThrow(/Invalid/);
+    expect(() => renderEmail('payment_received', noGov as never, brand, ctx)).toThrow(/Invalid/);
   });
 });
 
@@ -242,7 +229,7 @@ describe('action_needed', () => {
   });
 
   it('refuses labels that carry a value or markup', () => {
-    for (const fieldLabel of ['Passport issue date: 2020-01-01', 'Surname = COHEN', 'Phone 0541234', '<b>Name</b>', '']) {
+    for (const fieldLabel of ['Passport issue date: 2020-01-01', 'Surname = COHEN', 'Phone 0541234', '<b>Name</b>', '', 'Address line 2', 'Arrival\ndate']) {
       expect(() => render('action_needed', { items: [{ fieldLabel }] }), fieldLabel).toThrow();
     }
     expect(() => render('action_needed', { items: [] })).toThrow(/Invalid/);
@@ -251,20 +238,21 @@ describe('action_needed', () => {
 });
 
 describe('filed', () => {
-  it('says it was filed with the government on the date and may show the government reference', () => {
+  it('says it was filed on the date and may show the application reference', () => {
     const email = render('filed');
-    expect(email.text).toContain('We filed your Morocco application for 2 travelers with the government on 2 December 2026 (order DV-10482).');
-    expect(email.text).toContain('Government reference:\n\n- MA-EV-55120');
-    expect(email.text).toContain('The government now reviews the application and makes the decision.');
+    expect(email.text).toContain('We filed your Morocco application for 2 travelers on 2 December 2026 (order DV-10482).');
+    expect(email.text).toContain('Application reference:\n\n- MA-EV-55120');
+    expect(email.text).toContain('The application is now being reviewed.');
   });
 
   it('works without a reference and with several', () => {
+    const ref = (reference: string) => ({ reference, checkedNotPassportNumber: true as const });
     const none = render('filed', { governmentReferences: [], travelerCount: 1 });
-    expect(none.text).not.toContain('Government reference');
-    expect(none.text).toContain('for 1 traveler with');
+    expect(none.text).not.toContain('Application reference');
+    expect(none.text).toContain('for 1 traveler on');
     const { governmentReferences: _gone, ...omitted } = EMAIL_FIXTURES.filed;
-    expect(renderEmail('filed', omitted, brand).text).not.toContain('Government reference');
-    expect(render('filed', { governmentReferences: ['VN-A1', 'VN-A2'] }).text).toContain('Government references:\n\n- VN-A1\n- VN-A2');
+    expect(renderEmail('filed', omitted, brand, ctx).text).not.toContain('Application reference');
+    expect(render('filed', { governmentReferences: [ref('VN-A1'), ref('VN-A2')] }).text).toContain('Application references:\n\n- VN-A1\n- VN-A2');
   });
 });
 
@@ -291,7 +279,7 @@ describe('decision_ready', () => {
     for (const extra of [{ outcome: 'approved' }, { governmentReference: 'X1' }, { fileUrl: 'https://example.test/f.pdf' }, { attachment: 'x' }]) {
       expect(() => render('decision_ready', extra as never), JSON.stringify(extra)).toThrow(/Invalid/);
     }
-    expect(() => render('decision_ready', { signInUrl: 'ftp://example.test/x' })).toThrow(/Invalid/);
+    expect(() => render('decision_ready', { signInUrl: 'ftp://example.test/x' })).toThrow();
   });
 });
 
@@ -311,15 +299,15 @@ describe('sign_in_code and resume_link', () => {
     expect(email.text).toContain('https://example.test/resume/tok_fixture');
     expect(email.text).toContain('The link expires in 72 hours.');
     expect(email.text).toContain('Nothing is filed and nothing is charged until you review and pay.');
-    expect(renderEmail('resume_link', { resumeUrl: 'https://example.test/r/t' }, brand).subject).toBe('Continue your application');
+    expect(renderEmail('resume_link', { resumeUrl: 'https://example.test/r/t' }, brand, ctx).subject).toBe('Continue your application');
   });
 
   it('escapes HTML in every dynamic string', () => {
-    const email = renderEmail('resume_link', { resumeUrl: 'https://example.test/r?a=1&b="2"', destinationName: 'A & <b>B</b>' }, { ...brand, name: 'Brand <x>' });
-    expect(email.html).not.toContain('<b>B</b>');
+    const email = renderEmail('resume_link', { resumeUrl: 'https://example.test/r?a=1&b=2', destinationName: "Côte d'Ivoire" }, { ...brand, name: 'Brand <x> & co' }, { ...ctx, destinationNames: ["Côte d'Ivoire"] });
     expect(email.html).not.toContain('<x>');
-    expect(email.html).toContain('A &amp; &lt;b&gt;B&lt;/b&gt;');
-    expect(email.html).toContain('href="https://example.test/r?a=1&amp;b=&quot;2&quot;"');
+    expect(email.html).toContain('Brand &lt;x&gt; &amp; co');
+    expect(email.html).toContain('Côte d&#39;Ivoire');
+    expect(email.html).toContain('href="https://example.test/r?a=1&amp;b=2"');
   });
 });
 
@@ -339,7 +327,7 @@ describe('mailers', () => {
   it('FileMailer writes an .eml and a .json into the outbox', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'evisa-outbox-'));
     try {
-      const mailer = new FileMailer(join(dir, 'nested', 'outbox'), () => new Date('2026-12-01T10:00:00.000Z'));
+      const mailer = new FileMailer(join(dir, 'nested', 'outbox'), { now: () => new Date('2026-12-01T10:00:00.000Z') });
       const first = await mailer.send(message);
       const second = await mailer.send({ ...message, kind: 'filed' });
       expect(first.id).not.toBe(second.id);
@@ -364,7 +352,7 @@ describe('mailers', () => {
 
   it('ConsoleMailer prints the text version', async () => {
     const lines: string[] = [];
-    await new ConsoleMailer((line) => lines.push(line)).send(message);
+    await new ConsoleMailer({ log: (line) => lines.push(line) }).send(message);
     expect(lines.join('\n')).toContain('Subject: Payment received for order DV-10482');
     expect(lines.join('\n')).toContain('Total paid: ₪663.00');
     expect(lines.join('\n')).not.toContain('<html');
@@ -378,10 +366,180 @@ describe('mailers', () => {
   });
 
   it('createMailer picks the dev transport and refuses anything else', () => {
-    expect(createMailer({})).toBeInstanceOf(FileMailer);
-    expect(createMailer({ MAIL_TRANSPORT: 'file', MAIL_OUTBOX_DIR: '/tmp/x' })).toBeInstanceOf(FileMailer);
-    expect(createMailer({ MAIL_TRANSPORT: 'console' })).toBeInstanceOf(ConsoleMailer);
-    expect(createMailer({ MAIL_TRANSPORT: 'memory' })).toBeInstanceOf(MemoryMailer);
-    expect(() => createMailer({ MAIL_TRANSPORT: 'smtp' })).toThrow(/not configured: the email provider is not chosen/);
+    const NODE_ENV = 'test';
+    expect(createMailer({ NODE_ENV })).toBeInstanceOf(FileMailer);
+    expect(createMailer({ NODE_ENV: 'development', MAIL_TRANSPORT: 'file', MAIL_OUTBOX_DIR: '/tmp/x' })).toBeInstanceOf(FileMailer);
+    expect(createMailer({ NODE_ENV, MAIL_TRANSPORT: 'console' })).toBeInstanceOf(ConsoleMailer);
+    expect(createMailer({ NODE_ENV, MAIL_TRANSPORT: 'memory' })).toBeInstanceOf(MemoryMailer);
+    expect(() => createMailer({ NODE_ENV, MAIL_TRANSPORT: 'smtp' })).toThrow(/not configured: the email provider is not chosen/);
+  });
+
+  it('S2: dev transports fail closed unless NODE_ENV is exactly development or test', () => {
+    // The reviewer's reproduction.
+    expect(() => createMailer({ NODE_ENV: 'production' })).toThrow(/mail transport is refused/);
+    for (const NODE_ENV of [undefined, 'Production', 'prod', 'staging', '', 'TEST']) {
+      for (const MAIL_TRANSPORT of [undefined, 'file', 'console', 'memory']) {
+        expect(() => createMailer({ NODE_ENV, MAIL_TRANSPORT }), `${NODE_ENV} ${MAIL_TRANSPORT}`).toThrow(/refused/);
+      }
+    }
+    expect(() => new FileMailer('/tmp/x', { nodeEnv: 'production' })).toThrow(/refused/);
+    expect(() => new FileMailer('/tmp/x', { nodeEnv: undefined })).toThrow(/NODE_ENV is not set/);
+    expect(() => new ConsoleMailer({ nodeEnv: 'production' })).toThrow(/refused/);
+    expect(createMailer({ NODE_ENV: 'production', MAIL_ALLOW_DEV_TRANSPORT: '1' })).toBeInstanceOf(FileMailer);
+    expect(() => createMailer({ NODE_ENV: 'production', MAIL_ALLOW_DEV_TRANSPORT: 'true' })).toThrow(/refused/);
+  });
+
+  it('nit: a cast kind cannot escape the outbox directory', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'evisa-outbox-'));
+    try {
+      const { id } = await new FileMailer(join(dir, 'outbox')).send({ ...message, kind: '../../escape' as never });
+      expect(id).toMatch(/-email$/);
+      expect(await readdir(dir)).toEqual(['outbox']);
+      expect(await readdir(join(dir, 'outbox'))).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('review B1: the free-text channels are closed', () => {
+  const expectRefused = (attempt: () => unknown, label: string, leak: RegExp) => {
+    let error: unknown;
+    try {
+      attempt();
+    } catch (e) {
+      error = e;
+    }
+    expect(error, label).toBeInstanceOf(Error);
+    expect(String((error as Error).message), label).not.toMatch(leak);
+  };
+  const LEAK = /12 ?34|1234|COHEN|DAVID|1974|12[ ./]08|evil|APPROVED|cohen/;
+
+  it('fieldLabel: every reviewer input is refused, with or without an allow-list entry', () => {
+    const inputs = [
+      'Passport 12 34 56 78', 'Passport no A1 23 45 67', 'Passport N-12-34-56-7',
+      'birth 1 Jan 90', 'Birthday 12 08 74', 'תאריך לידה 12 08 74', 'Passport １２３４５６７８',
+      'Name is DAVID COHEN not DAVD',
+    ];
+    for (const fieldLabel of inputs) {
+      expectRefused(() => render('action_needed', { items: [{ fieldLabel }] }), fieldLabel, LEAK);
+      // Even if someone put the text on the allow-list, anything with a digit is refused by the schema.
+      const listed = { ...ctx, fieldLabels: [...ctx.fieldLabels!, fieldLabel] };
+      if (/\p{N}/u.test(fieldLabel)) expectRefused(() => renderEmail('action_needed', { ...EMAIL_FIXTURES.action_needed, items: [{ fieldLabel }] }, brand, listed), `listed: ${fieldLabel}`, LEAK);
+    }
+    expect(() => render('action_needed', { items: [{ fieldLabel: 'Name is DAVID COHEN not DAVD' }] })).toThrow(EmailContentNotAllowedError);
+    // No allow-list at all: action_needed cannot be rendered.
+    expect(() => renderEmail('action_needed', EMAIL_FIXTURES.action_needed, brand, { ...ctx, fieldLabels: undefined })).toThrow(/fieldLabels is required/);
+    expect(() => renderEmail('action_needed', EMAIL_FIXTURES.action_needed, brand, { ...ctx, fieldLabels: [] })).toThrow(/fieldLabels is required/);
+  });
+
+  it('destinationName: every reviewer input is refused on all four emails', () => {
+    const inputs = [
+      'Morocco 1974-08-12', 'Morocco 12/08/1974',
+      'Morocco ABC1234567', 'Morocco C01X00T47', 'Morocco AB123456', 'Morocco 12 345 678',
+      'Morocco p<isrcohen<<david', 'Morocco L898902C36UTO6908061F',
+      'Morocco (APPROVED)', 'Morocco APPROVED', 'Morocco\r\nBcc: x@evil.test',
+    ];
+    for (const destinationName of inputs) {
+      for (const kind of ['payment_received', 'action_needed', 'filed', 'decision_ready', 'resume_link'] as const) {
+        expectRefused(() => render(kind, { destinationName } as never), `${kind}: ${destinationName}`, LEAK);
+      }
+    }
+    expect(() => render('decision_ready', { destinationName: 'Morocco APPROVED' })).toThrow(EmailContentNotAllowedError);
+    expect(() => render('decision_ready', { destinationName: 'Atlantis' })).toThrow(/not one of context.destinationNames/);
+    expect(render('decision_ready', { destinationName: 'Sri Lanka' }).text).toContain('your Sri Lanka application');
+  });
+
+  it('the shapes themselves now catch the reviewer inputs (second line of defence)', () => {
+    const passport = ['Passport 12 34 56 78', 'Passport no A1 23 45 67', 'Passport N-12-34-56-7', 'Passport １２３４５６７８', 'Morocco ABC1234567', 'Morocco C01X00T47', 'Morocco AB123456', 'Morocco 12 345 678'];
+    for (const sample of passport) expect(findPassportData(sample, 'x').map((f) => f.kind), sample).toContain('passport_number');
+    for (const sample of ['Morocco p<isrcohen<<david', 'Morocco L898902C36UTO6908061F']) expect(findPassportData(sample, 'x').map((f) => f.kind), sample).toContain('mrz');
+    for (const sample of ['birth 1 Jan 90', 'Birthday 12 08 74', 'תאריך לידה 12 08 74', 'DOB 12.08.1974']) expect(findPassportData(sample, 'x').map((f) => f.kind), sample).toContain('date_of_birth');
+  });
+
+  it('governmentReferences: scanned, and the caller must assert the passport-number check', () => {
+    const ref = (reference: string) => ({ reference, checkedNotPassportNumber: true as const });
+    for (const reference of ['12345678', 'DOB 12.08.1974', 'P COHEN DAVID 1974-08-12', 'A1234567', 'DOB12.08.1974', '1974-08-12', '12.08.1974', 'L898902C36UTO6908061F', 'P<UTOERIKSSON<<ANNA', 'REF 1', 'x'.repeat(41), '12-34-56-78']) {
+      expectRefused(() => render('filed', { governmentReferences: [ref(reference)] }), reference, LEAK);
+      expect(isEmailSafeGovernmentReference(reference), reference).toBe(false);
+    }
+    // The reviewer's exact payload shape (plain strings) is no longer accepted either.
+    expectRefused(() => render('filed', { governmentReferences: ['12345678', 'DOB 12.08.1974', 'P COHEN DAVID 1974-08-12'] as never }), 'strings', LEAK);
+    expect(() => render('filed', { governmentReferences: [{ reference: 'MA-EV-55120' } as never] })).toThrow(/Invalid/);
+    expect(() => render('filed', { governmentReferences: [{ reference: 'MA-EV-55120', checkedNotPassportNumber: false } as never] })).toThrow(/Invalid/);
+    expect(() => render('filed', { governmentReferences: [ref('12345678')] })).toThrow(PassportDataInEmailError);
+    for (const reference of ['MA-EV-55120', 'VN-A1', 'ETA/2026/00412', 'LK.55120.B']) expect(isEmailSafeGovernmentReference(reference), reference).toBe(true);
+    expect(render('filed', { governmentReferences: [ref('ETA/2026/00412')] }).text).toContain('- ETA/2026/00412');
+  });
+
+  it('links: https on an allowed origin only, no user part, no personal data in the query', () => {
+    const fields = [['payment_received', 'orderUrl'], ['action_needed', 'fixUrl'], ['filed', 'orderUrl'], ['decision_ready', 'signInUrl'], ['resume_link', 'resumeUrl']] as const;
+    const bad = [
+      'http://evil.test/x?passport=12345678&dob=1974-08-12', // the reviewer's reproduction
+      'https://example.test@evil.test/',                      // the reviewer's reproduction
+      'https://evil.test/trips/DV-10482',
+      'http://example.test/trips/DV-10482',
+      'https://user:pw@example.test/x',
+      'https://example.test.evil.test/x',
+      'https://example.test:8443/x',
+      'https://example.test/x?passport=AB',
+      'https://example.test/x?dob=x',
+      'https://example.test/x?d=1974-08-12',
+      'https://example.test/x?p=12345678',
+      'https://example.test/x#dob=1974-08-12',
+      'javascript:alert(1)',
+      '//example.test/x',
+    ];
+    for (const [kind, field] of fields) {
+      for (const url of bad) expectRefused(() => render(kind, { [field]: url } as never), `${kind}.${field} ${url}`, /evil|12345678|1974/);
+    }
+    expect(() => render('decision_ready', { signInUrl: 'https://example.test@evil.test/' })).toThrow(EmailContentNotAllowedError);
+    expect(linkProblem('https://example.test/sign-in?next=%2Ftrips%2FDV-10482', ['https://example.test'])).toBeNull();
+    expect(linkProblem('https://example.test/resume/3q2-7wEAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRo', ['https://example.test'])).toBeNull();
+    expect(linkProblem('https://example.test/r?token=3q2-7wEAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRo', ['https://example.test'])).toBeNull();
+  });
+
+  it('links: http is accepted for localhost only, and only when that origin is allowed', () => {
+    const dev = { ...ctx, allowedOrigins: ['http://localhost:3000'] };
+    expect(renderEmail('decision_ready', { ...EMAIL_FIXTURES.decision_ready, signInUrl: 'http://localhost:3000/sign-in' }, brand, dev).text).toContain('http://localhost:3000/sign-in');
+    expect(() => renderEmail('decision_ready', { ...EMAIL_FIXTURES.decision_ready, signInUrl: 'http://localhost:3001/sign-in' }, brand, dev)).toThrow(/allowed origin/);
+    expect(() => render('decision_ready', { signInUrl: 'http://localhost:3000/sign-in' })).toThrow(/allowed origin/);
+    for (const origin of ['http://example.test', 'https://example.test/path', 'https://u@example.test', 'example.test', '*']) {
+      expect(() => renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, brand, { ...ctx, allowedOrigins: [origin] }), origin).toThrow(/allowedOrigins/);
+    }
+  });
+
+  it('nits: control characters are refused in the brand, and the brand schema is strict', () => {
+    expect(() => renderEmail('sign_in_code', EMAIL_FIXTURES.sign_in_code, { ...brand, name: 'Brand\r\nBcc: x@evil.test' }, ctx)).toThrow(/brand/);
+    expect(() => renderEmail('resume_link', EMAIL_FIXTURES.resume_link, { ...brand, legalName: 'A\nB' }, ctx)).toThrow(/brand/);
+    expect(() => renderEmail('resume_link', EMAIL_FIXTURES.resume_link, { ...brand, extra: 'x' } as never, ctx)).toThrow(/brand/);
+    for (const kind of EMAIL_KINDS) expect(render(kind).subject, kind).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe('review S12: the guard does not trip on legitimate content', () => {
+  it('order numbers with 7 to 9 digits and long exchange rates are not findings', () => {
+    expect(findPassportData('Thank you. We received your payment for order DV-1048212 (Morocco).', 'x')).toEqual([]);
+    expect(findPassportData('order DV-104821234', 'x')).toEqual([]);
+    expect(findPassportData('converted at 3.7512345 on 30 November 2026', 'x')).toEqual([]);
+    expect(findPassportData('https://example.test/resume/AB1234567?t=12345678', 'x')).toEqual([]);
+    expect(findPassportData('order 1048212', 'x').map((f) => f.kind)).toEqual(['passport_number']);
+  });
+
+  it('a seven-digit order number renders in every email, and fxRate is capped at 6 decimals', () => {
+    for (const kind of ['payment_received', 'action_needed', 'filed', 'decision_ready'] as const) {
+      const email = render(kind, { orderPublicNo: 'DV-1048212' } as never);
+      expect(email.text).toContain('DV-1048212');
+      expect(findPassportData(email.text, kind)).toEqual([]);
+    }
+    const line = (fxRate: string) => [{ travelerNo: 1, amountMinor: 18250, original: { amountMinor: 5000, currency: 'USD', fxRate, fxDate: '2026-11-30' } }, { travelerNo: 2, amountMinor: 18250 }];
+    expect(() => render('payment_received', { governmentFeeLines: line('3.7512345') })).toThrow(/Invalid/);
+    expect(render('payment_received', { governmentFeeLines: line('3.751234') }).text).toContain('converted at 3.751234');
+  });
+
+  it('nit: a negative amount keeps its minus sign', async () => {
+    const { formatMinor } = await import('./index');
+    expect(formatMinor(-14900, 'ILS')).toBe('-₪149.00');
+    expect(formatMinor(-5000, 'USD')).toBe('-USD 50.00');
   });
 });

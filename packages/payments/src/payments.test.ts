@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ChargeValidationError,
   FileChargeStore,
+  MemoryChargeStore,
   GatewayNotConfiguredError,
   PENDING_GATEWAYS,
   STUB_CHECKOUT_LABEL,
@@ -20,6 +21,7 @@ import {
   formatMinor,
   parseChargeRequest,
   paymentEventSchema,
+  refundEventId,
   refundProblems,
   refundRecordSchema,
   refundRecordedEvent,
@@ -267,14 +269,21 @@ describe('webhook signature', () => {
     expect((await g.verifyWebhook(delivery.rawBody, delivery.headers)).type).toBe('payment.succeeded');
   });
 
-  it('rejects a replayed webhook, including a re-signed copy of the same event', async () => {
+  it('B3: a retry after a downstream failure verifies again (no in-memory replay guard)', async () => {
     const { g, c, providerRef, delivery } = await paid();
-    await g.verifyWebhook(delivery.rawBody, delivery.headers);
-    await expectCode(g.verifyWebhook(delivery.rawBody, delivery.headers), 'replayed');
+    const first = await g.verifyWebhook(delivery.rawBody, delivery.headers); // the app's markPaid() then throws, route answers 500
+    const retry = await g.verifyWebhook(delivery.rawBody, delivery.headers); // the sender retries the same delivery
+    expect(retry).toEqual(first);
     c.advance(60);
-    const again = await g.completeStubCharge(providerRef, 'pay');
-    expect(again.headers[STUB_SIGNATURE_HEADER]).not.toBe(delivery.headers[STUB_SIGNATURE_HEADER]);
-    await expectCode(g.verifyWebhook(again.rawBody, again.headers), 'replayed');
+    const resent = await g.completeStubCharge(providerRef, 'pay'); // a re-signed copy of the same event
+    const third = await g.verifyWebhook(resent.rawBody, resent.headers);
+    expect(third.id).toBe(first.id); // same event id: the service layer deduplicates on providerRef + id
+    expect(third.providerRef).toBe(first.providerRef);
+  });
+
+  it('B3: the error codes no longer include "replayed"', async () => {
+    const { g, delivery } = await paid();
+    for (let i = 0; i < 3; i += 1) await expect(g.verifyWebhook(delivery.rawBody, delivery.headers)).resolves.toMatchObject({ type: 'payment.succeeded' });
   });
 
   it('rejects a correctly signed payload that is not a valid event', async () => {
@@ -338,7 +347,7 @@ describe('stub checkout page', () => {
 
 describe('createGateway', () => {
   it('builds the stub', () => {
-    const g = createGateway({ PAYMENT_GATEWAY: 'stub', PAYMENT_WEBHOOK_SECRET: SECRET });
+    const g = createGateway({ PAYMENT_GATEWAY: 'stub', PAYMENT_WEBHOOK_SECRET: SECRET, NODE_ENV: 'test' });
     expect(g).toBeInstanceOf(StubGateway);
     expect(g.describe()).toMatchObject({ id: 'stub', live: false, model: 'redirect', pciScope: 'SAQ A', supportsRefundApi: false });
   });
@@ -355,14 +364,54 @@ describe('createGateway', () => {
   it('throws for an unknown or missing gateway and a missing secret', () => {
     expect(() => createGateway({ PAYMENT_GATEWAY: 'stripe', PAYMENT_WEBHOOK_SECRET: SECRET })).toThrow(/Unknown payment gateway "stripe"/);
     expect(() => createGateway({})).toThrow(/PAYMENT_GATEWAY is not set/);
-    expect(() => createGateway({ PAYMENT_GATEWAY: 'stub' })).toThrow(/PAYMENT_WEBHOOK_SECRET/);
+    expect(() => createGateway({ PAYMENT_GATEWAY: 'stub', NODE_ENV: 'test' })).toThrow(/PAYMENT_WEBHOOK_SECRET/);
   });
 
-  it('refuses the stub in production unless explicitly allowed', async () => {
-    const env = { PAYMENT_GATEWAY: 'stub', PAYMENT_WEBHOOK_SECRET: SECRET, NODE_ENV: 'production' };
-    expect(() => createGateway(env)).toThrow(/refused in production/);
-    const g = createStubGateway({ ...env, PAYMENT_STUB_ALLOW_IN_PRODUCTION: '1', SITE_URL: 'https://staging.example.test/' });
+  it('S1: the stub fails closed unless NODE_ENV is exactly development or test', async () => {
+    const base = { PAYMENT_GATEWAY: 'stub', PAYMENT_WEBHOOK_SECRET: 'changeme' };
+    // The reviewer's reproductions: NODE_ENV unset, and "Production" with a capital P.
+    expect(() => createGateway(base)).toThrow(GatewayNotConfiguredError);
+    expect(() => createGateway(base)).toThrow(/NODE_ENV is not set/);
+    for (const NODE_ENV of ['Production', 'production', 'prod', 'staging', '', 'TEST', 'Development', ' development']) {
+      expect(() => createGateway({ ...base, NODE_ENV }), NODE_ENV).toThrow(/stub payment gateway is refused/);
+      expect(() => createStubGateway({ ...base, NODE_ENV }), NODE_ENV).toThrow(GatewayNotConfiguredError);
+    }
+    for (const NODE_ENV of ['development', 'test']) expect(createGateway({ ...base, NODE_ENV })).toBeInstanceOf(StubGateway);
+  });
+
+  it('S1: the constructor has the same check, and the override needs a long secret', async () => {
+    const options = { webhookSecret: SECRET, checkoutUrl: 'http://localhost:3000/pay' };
+    expect(() => new StubGateway({ ...options, nodeEnv: 'production' })).toThrow(GatewayNotConfiguredError);
+    expect(() => new StubGateway({ ...options, nodeEnv: undefined })).toThrow(/NODE_ENV is not set/);
+    expect(() => new StubGateway({ ...options, nodeEnv: 'Production' })).toThrow(/refused/);
+    expect(() => new StubGateway({ ...options, nodeEnv: 'production', allowOutsideDevelopment: true })).toThrow(/32 or more characters/);
+    expect(new StubGateway({ ...options, nodeEnv: 'development' })).toBeInstanceOf(StubGateway);
+    const env = { PAYMENT_GATEWAY: 'stub', NODE_ENV: 'production', PAYMENT_STUB_ALLOW_IN_PRODUCTION: '1', SITE_URL: 'https://staging.example.test/' };
+    expect(() => createStubGateway({ ...env, PAYMENT_WEBHOOK_SECRET: SECRET })).toThrow(/32 or more characters/);
+    expect(() => createStubGateway({ ...env, PAYMENT_STUB_ALLOW_IN_PRODUCTION: 'true', PAYMENT_WEBHOOK_SECRET: 'x'.repeat(40) })).toThrow(/refused/);
+    const g = createStubGateway({ ...env, PAYMENT_WEBHOOK_SECRET: 'x'.repeat(40) }, { store: new MemoryChargeStore() });
     expect((await g.createCharge(request())).redirectUrl).toMatch(/^https:\/\/staging\.example\.test\/stub-gateway\/checkout\?ref=stub_/);
+  });
+
+  it('S3: two gateways built from the same environment see the same charge', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'evisa-stub-'));
+    try {
+      for (const env of [
+        { PAYMENT_WEBHOOK_SECRET: SECRET, NODE_ENV: 'test', PAYMENT_STUB_STORE_DIR: dir },
+        { PAYMENT_WEBHOOK_SECRET: SECRET, NODE_ENV: 'test' }, // no store configured: defaults to files in the OS temp dir
+      ]) {
+        const a = createStubGateway(env);
+        const b = createStubGateway(env);
+        const order = `DV-${Math.floor(10_000_000 + Math.random() * 89_999_999)}`;
+        const { providerRef } = await a.createCharge(request({ orderPublicNo: order }));
+        expect((await b.getCharge(providerRef))?.status).toBe('pending'); // was undefined before the fix
+        expect(await b.renderCheckoutPage(providerRef, { actionUrl: '/stub-gateway/complete' })).toContain(order);
+        const delivery = await b.completeStubCharge(providerRef, 'pay');
+        expect((await a.verifyWebhook(delivery.rawBody, delivery.headers)).orderPublicNo).toBe(order);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -459,6 +508,7 @@ describe('refund records', () => {
     currency: 'ILS',
     reasonCode: 'our_error',
     lines: [{ kind: 'service_fee', travelerRef: 'app-2', amountMinor: 14900 }],
+    refundRef: 'RF-2001',
     recordedBy: 'staff-1',
     recordedAt: '2026-12-02T09:00:00+02:00',
   };
@@ -493,5 +543,181 @@ describe('refund records', () => {
       occurredAt: '2026-12-02T07:00:00.000Z',
     });
     expect(event.lines).toEqual(record.lines);
+  });
+});
+
+describe('review regressions', () => {
+  async function paid(c = clock()) {
+    const g = gateway(c);
+    const { providerRef } = await g.createCharge(request());
+    const delivery = await g.completeStubCharge(providerRef, 'pay');
+    return { g, c, providerRef, delivery };
+  }
+  const signed = (g: StubGateway, body: string) => ({ [STUB_SIGNATURE_HEADER]: signWebhook(SECRET, body, T0) });
+
+  it('B3: the same delivery verifies on a second gateway instance sharing the store (state is in the store only)', async () => {
+    const store = new MemoryChargeStore();
+    const options = { webhookSecret: SECRET, checkoutUrl: 'http://localhost:3000/pay', store, now: () => T0 };
+    const one = new StubGateway(options);
+    const two = new StubGateway(options);
+    const { providerRef } = await one.createCharge(request());
+    const delivery = await one.completeStubCharge(providerRef, 'pay');
+    expect((await one.verifyWebhook(delivery.rawBody, delivery.headers)).id).toBe((await two.verifyWebhook(delivery.rawBody, delivery.headers)).id);
+  });
+
+  it('S4: a signed event that does not match the stored charge is refused', async () => {
+    const { g, providerRef, delivery } = await paid();
+    const event = JSON.parse(delivery.rawBody);
+    // The reviewer's reproduction: another order, an unknown traveler, amountMinor 1.
+    const forged = JSON.stringify({
+      ...event, providerRef: 'stub_unknown', orderPublicNo: 'DV-99999',
+      lines: [{ kind: 'government_fee', travelerRef: 'ghost', amountMinor: 0 }, { kind: 'service_fee', travelerRef: 'ghost', amountMinor: 1 }],
+    });
+    await expectCode(g.verifyWebhook(forged, signed(g, forged)), 'unknown_charge');
+    const otherOrder = JSON.stringify({ ...event, orderPublicNo: 'DV-99999' });
+    await expectCode(g.verifyWebhook(otherOrder, signed(g, otherOrder)), 'charge_mismatch');
+    const cheaper = JSON.stringify({ ...event, lines: event.lines.map((l: { kind: string; amountMinor: number }) => (l.kind === 'service_fee' ? { ...l, amountMinor: 1 } : l)) });
+    await expectCode(g.verifyWebhook(cheaper, signed(g, cheaper)), 'charge_mismatch');
+    const traversal = JSON.stringify({ ...event, providerRef: '../../etc/passwd' });
+    await expectCode(g.verifyWebhook(traversal, signed(g, traversal)), 'unknown_charge');
+    // A refund event for the charge is fine; one for more than was charged is not.
+    const refund = { type: 'refund.recorded', id: 'refund_1', providerRef, orderPublicNo: 'DV-10482', currency: 'ILS', occurredAt: T0.toISOString(), reasonCode: 'goodwill' } as const;
+    const ok = g.signEvent({ ...refund, lines: [{ kind: 'service_fee', travelerRef: 'app-2', amountMinor: 14900 }] });
+    expect((await g.verifyWebhook(ok.rawBody, ok.headers)).type).toBe('refund.recorded');
+    const tooMuch = g.signEvent({ ...refund, lines: [{ kind: 'service_fee', travelerRef: 'app-2', amountMinor: 14901 }] });
+    await expectCode(g.verifyWebhook(tooMuch.rawBody, tooMuch.headers), 'charge_mismatch');
+  });
+
+  it('S5: more than one signature header is refused whatever the order or container', async () => {
+    const { g, delivery } = await paid();
+    const good = delivery.headers[STUB_SIGNATURE_HEADER]!;
+    await expectCode(g.verifyWebhook(delivery.rawBody, { [STUB_SIGNATURE_HEADER]: [good, 'junk'] }), 'malformed_signature');
+    await expectCode(g.verifyWebhook(delivery.rawBody, { [STUB_SIGNATURE_HEADER]: ['junk', good] }), 'malformed_signature');
+    await expectCode(g.verifyWebhook(delivery.rawBody, { [STUB_SIGNATURE_HEADER]: [good, good] }), 'malformed_signature');
+    await expectCode(g.verifyWebhook(delivery.rawBody, { [STUB_SIGNATURE_HEADER]: good, 'X-Evisa-Stub-Signature': 'junk' }), 'malformed_signature');
+    const twice = new Headers();
+    twice.append(STUB_SIGNATURE_HEADER, good);
+    twice.append(STUB_SIGNATURE_HEADER, 'junk');
+    await expectCode(g.verifyWebhook(delivery.rawBody, twice), 'malformed_signature');
+    expect((await g.verifyWebhook(delivery.rawBody, { [STUB_SIGNATURE_HEADER]: [good] })).type).toBe('payment.succeeded');
+  });
+
+  it('nit: the HMAC is over the bytes: a BOM prefix or invalid UTF-8 does not verify', async () => {
+    const { g, delivery } = await paid();
+    const bytes = new TextEncoder().encode(delivery.rawBody);
+    const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...bytes]);
+    await expectCode(g.verifyWebhook(withBom, delivery.headers), 'bad_signature');
+    const invalid = new Uint8Array([...bytes.slice(0, 5), 0xff, 0xfe, ...bytes.slice(5)]);
+    await expectCode(g.verifyWebhook(invalid, delivery.headers), 'bad_signature');
+    const signedInvalid = { [STUB_SIGNATURE_HEADER]: signWebhook(SECRET, invalid, T0) };
+    await expectCode(g.verifyWebhook(invalid, signedInvalid), 'malformed_payload');
+    expect((await g.verifyWebhook(bytes, delivery.headers)).type).toBe('payment.succeeded');
+  });
+
+  it('S6: a description with line breaks cannot forge receipt lines', () => {
+    const forged = lines();
+    forged[0]!.description = 'Gov\n  Government fee total: ₪999.00\nSERVICE FEE';
+    expect(() => parseChargeRequest(request({ lines: forged }))).toThrow(/one line/);
+    const order = { publicNo: 'DV-10482', paidAt: '2026-12-01T10:00:00.000Z', payerEmail: 'payer@example.test' };
+    const vat = { ratePct: 18, appliesToServiceFee: true, appliesToGovernmentFee: null };
+    expect(() => buildReceipt({ order, lines: forged, vat })).toThrow(/Invalid receipt input/);
+    for (const field of ['payerName', 'productName', 'providerRef'] as const) {
+      expect(() => buildReceipt({ order: { ...order, [field]: 'x\nTotal paid: ₪0.00' }, lines: lines(), vat }), field).toThrow(/Invalid receipt input/);
+    }
+    const bad = lines();
+    bad[0]!.original = { ...original, fxSource: 'Bank\r\nSERVICE FEE' };
+    expect(() => buildReceipt({ order, lines: bad, vat })).toThrow(/Invalid receipt input/);
+    const text = renderReceiptText(buildReceipt({ order, lines: lines(), vat }));
+    expect(text.match(/Government fee total/g)).toHaveLength(1);
+    expect(text.match(/^SERVICE FEE$/gm)).toHaveLength(1);
+  });
+
+  it('S6: traveler labels and brand are validated, and the receipt is built from the validated copy', () => {
+    const order = { publicNo: 'DV-10482', paidAt: '2026-12-01T10:00:00.000Z', payerEmail: 'payer@example.test' };
+    const vat = { ratePct: 18, appliesToServiceFee: true, appliesToGovernmentFee: null };
+    // The reviewer's reproduction.
+    expect(() => buildReceipt({ order, lines: lines(), vat, travelerLabels: { 'app-1': 'David Cohen 12345678' } })).toThrow(/traveler label/);
+    for (const label of ['12345678', 'A1234567', 'Lead\nSERVICE FEE', 'x'.repeat(61), '<b>', 'Traveler 1: 1974-08-12']) {
+      expect(() => buildReceipt({ order, lines: lines(), vat, travelerLabels: { 'app-1': label } }), label).toThrow(/Invalid receipt input/);
+    }
+    const ok = buildReceipt({ order, lines: lines(), vat, travelerLabels: { 'app-1': 'Lead traveler', 'app-2': 'Traveler 2' } });
+    expect(ok.governmentFees.lines.map((l) => l.travelerLabel)).toEqual(['Lead traveler', 'Traveler 2']);
+    const brand = { name: 'B', legalName: 'L', companyNumber: 'N', address: 'A\nSERVICE FEE', supportEmail: 's@example.test' };
+    expect(() => buildReceipt({ order, lines: lines(), vat, brand })).toThrow(/Invalid receipt input/);
+    expect(() => buildReceipt({ order, lines: lines(), vat, extra: 1 } as never)).toThrow(/Invalid receipt input/);
+    const trimmed = lines();
+    trimmed[0]!.description = '  Padded  ';
+    expect(buildReceipt({ order, lines: trimmed, vat }).governmentFees.lines[0]!.description).toBe('Padded');
+  });
+
+  it('S7: refund event ids neither collide nor repeat', () => {
+    const uuid = '3f1c9a52-7d44-4e0b-9b1e-2a6f0c8d5e11';
+    const base = {
+      orderPublicNo: 'DV-10482', paymentProviderRef: 'stub_DV10482_abcdef123456', currency: 'ILS' as const, reasonCode: 'goodwill' as const,
+      recordedBy: 'staff-1', recordedAt: '2026-12-02T09:00:00+02:00', idempotencyKey: 'form-1',
+    };
+    const first = { kind: 'government_fee' as const, travelerRef: uuid, amountMinor: 18250 };
+    // The reviewer's reproduction: same timestamp, long first line, second line 100 versus 14900 agorot.
+    const a = refundRecordedEvent({ ...base, lines: [first, { kind: 'service_fee', travelerRef: uuid, amountMinor: 100 }] });
+    const b = refundRecordedEvent({ ...base, lines: [first, { kind: 'service_fee', travelerRef: uuid, amountMinor: 14900 }] });
+    expect(a.id).not.toBe(b.id);
+    expect(a.id).toMatch(/^refund_[0-9a-f]{64}$/);
+    // A double-submitted form (two timestamps, same key) is one refund.
+    const again = refundRecordedEvent({ ...base, recordedAt: '2026-12-02T09:00:07+02:00', lines: [first, { kind: 'service_fee', travelerRef: uuid, amountMinor: 100 }] });
+    expect(again.id).toBe(a.id);
+    // Line order does not matter; a new form (new key) or another gateway reference is another refund.
+    expect(refundRecordedEvent({ ...base, lines: [{ kind: 'service_fee', travelerRef: uuid, amountMinor: 100 }, first] }).id).toBe(a.id);
+    expect(refundRecordedEvent({ ...base, idempotencyKey: 'form-2', lines: [first, { kind: 'service_fee', travelerRef: uuid, amountMinor: 100 }] }).id).not.toBe(a.id);
+    expect(refundEventId({ ...base, refundRef: 'RF-1', lines: [first] })).not.toBe(refundEventId({ ...base, refundRef: 'RF-2', lines: [first] }));
+    // Neither reference nor key: refused, because the id could not tell two equal refunds apart.
+    const { idempotencyKey: _gone, ...noKey } = base;
+    expect(refundRecordSchema.safeParse({ ...noKey, lines: [first] }).success).toBe(false);
+  });
+
+  it('S7: a refund record is limited to 200 lines, and the event always passes the event schema', () => {
+    const base = { orderPublicNo: 'DV-10482', paymentProviderRef: 'stub_x', currency: 'ILS' as const, reasonCode: 'goodwill' as const, recordedBy: 's', recordedAt: '2026-12-02T09:00:00Z', refundRef: 'RF-1' };
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: 'service_fee' as const, travelerRef: `t${i}`, amountMinor: 1 }));
+    expect(refundRecordSchema.safeParse({ ...base, lines: many(201) }).success).toBe(false);
+    expect(() => refundRecordedEvent({ ...base, lines: many(201) })).toThrow();
+    expect(paymentEventSchema.safeParse(refundRecordedEvent({ ...base, lines: many(200) })).success).toBe(true);
+  });
+
+  it('nits: traveler refs, order numbers, original currency, rates and the action URL', async () => {
+    for (const travelerRef of ['A1234567', '12345678', 'AB123456']) {
+      const bad = lines().map((l) => (l.travelerRef === 'app-1' ? { ...l, travelerRef } : l));
+      expect(chargeRequestSchema.safeParse(request({ lines: bad })).success, travelerRef).toBe(false);
+    }
+    const uuidLines = lines().map((l) => ({ ...l, travelerRef: l.travelerRef === 'app-1' ? '3f1c9a52-7d44-4e0b-9b1e-2a6f0c8d5e11' : l.travelerRef }));
+    expect(chargeRequestSchema.safeParse(request({ lines: uuidLines })).success).toBe(true);
+    expect(chargeRequestSchema.safeParse(request({ orderPublicNo: `DV-${'1'.repeat(13)}` })).success).toBe(false);
+    for (const patch of [{ currency: 'ILS' }, { fxRate: '0' }, { fxRate: '0.000000' }, { fxRate: '3.7512345' }]) {
+      const bad = lines();
+      bad[0]!.original = { ...original, ...patch };
+      expect(chargeRequestSchema.safeParse(request({ lines: bad })).success, JSON.stringify(patch)).toBe(false);
+    }
+    const g = gateway();
+    const { providerRef } = await g.createCharge(request());
+    const charge = (await g.getCharge(providerRef))!;
+    for (const actionUrl of ['javascript:alert(1)', '//evil.test/x', 'data:text/html,x', '', 'complete']) {
+      expect(() => renderStubCheckoutPage(charge, { actionUrl }), actionUrl).toThrow(StubChargeError);
+    }
+    expect(renderStubCheckoutPage(charge, { actionUrl: 'http://localhost:3000/stub-gateway/complete' })).toContain('action="http://localhost:3000/stub-gateway/complete"');
+  });
+
+  it('nits: VAT is exact integer arithmetic, a pending service-fee treatment can be expressed, and the paid date is an Israel date', () => {
+    expect(vatIncludedIn(11800, 18)).toBe(1800);
+    expect(vatIncludedIn(1, 18)).toBe(0);
+    expect(vatIncludedIn(3, 18)).toBe(0);
+    expect(vatIncludedIn(4, 18)).toBe(1);
+    expect(vatIncludedIn(9_007_199_254_740_991, 18)).toBe(1_373_979_547_333_372); // exactly .5: half up
+    const order = { publicNo: 'DV-10482', paidAt: '2026-12-01T22:30:00.000Z', payerEmail: 'payer@example.test' };
+    expect(() => buildReceipt({ order, lines: lines(), vat: { ratePct: 17.999, appliesToServiceFee: true, appliesToGovernmentFee: null } })).toThrow(/two decimals/);
+    const receipt = buildReceipt({ order, lines: lines(), vat: { ratePct: 18, appliesToServiceFee: null, appliesToGovernmentFee: null } });
+    expect(receipt.serviceFees.vat).toMatchObject({ treatment: 'pending_accountant', pendingAccountant: true, vatMinor: null });
+    expect(receipt.notices.filter((n) => /pending the accountant/.test(n))).toHaveLength(2);
+    const text = renderReceiptText(receipt);
+    expect(text).toContain('Paid: 2 December 2026 (Israel time)'); // 22:30 UTC is already the next day in Israel
+    expect(text).not.toContain('2026-12-01T');
+    expect(renderReceiptHtml(receipt)).toContain('<time datetime="2026-12-01T22:30:00.000Z">2 December 2026</time> (Israel time)');
   });
 });

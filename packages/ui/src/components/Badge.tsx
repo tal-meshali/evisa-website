@@ -1,10 +1,11 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
+import { noStyle, type Attrs } from '../props';
 import { Icon, type IconName } from './Icon';
 
 export type BadgeTone = 'neutral' | 'needs-info' | 'ready' | 'submitted' | 'approved' | 'rejected';
 
-export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
+export interface BadgeProps extends Attrs<HTMLAttributes<HTMLSpanElement>> {
   tone?: BadgeTone;
   icon?: IconName;
   children: ReactNode;
@@ -12,7 +13,7 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 
 export function Badge({ tone = 'neutral', icon, className, children, ...rest }: BadgeProps) {
   return (
-    <span className={cx('dv-badge', tone !== 'neutral' && `dv-badge--${tone}`, className)} {...rest}>
+    <span className={cx('dv-badge', tone !== 'neutral' && `dv-badge--${tone}`, className)} {...noStyle(rest)}>
       {icon ? <Icon name={icon} /> : null}
       {children}
     </span>
@@ -40,7 +41,7 @@ const statusLook: Record<ApplicationStatus, { tone: BadgeTone; icon: IconName }>
   rejected: { tone: 'rejected', icon: 'close' },
 };
 
-/** English defaults. Apps pass `label` from their messages module. */
+/** Internal status names in English. Apps pass `label` or `labels` from their messages module. */
 export const defaultStatusLabels: Record<ApplicationStatus, string> = {
   draft: 'Draft',
   needs_info: 'Needs info',
@@ -50,18 +51,24 @@ export const defaultStatusLabels: Record<ApplicationStatus, string> = {
   rejected: 'Rejected',
 };
 
-export interface StatusBadgeProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'children'> {
+export interface StatusBadgeProps extends Omit<Attrs<HTMLAttributes<HTMLSpanElement>>, 'children'> {
   status: ApplicationStatus;
-  /** Translated label; defaults to English. */
+  /** Label for this badge; wins over `labels`. */
   label?: ReactNode;
+  /**
+   * Labels by status, from the app's messages module. The traveler site passes its traveler-facing
+   * wording here ("We are checking", "Filed with the government"); missing keys fall back to the
+   * internal English names.
+   */
+  labels?: Partial<Record<ApplicationStatus, ReactNode>>;
 }
 
 /** Status is never colour alone: each status has its own icon and a text label. */
-export function StatusBadge({ status, label, ...rest }: StatusBadgeProps) {
+export function StatusBadge({ status, label, labels, ...rest }: StatusBadgeProps) {
   const look = statusLook[status];
   return (
-    <Badge tone={look.tone} icon={look.icon} data-status={status} {...rest}>
-      {label ?? defaultStatusLabels[status]}
+    <Badge tone={look.tone} icon={look.icon} data-status={status} {...noStyle(rest)}>
+      {label ?? labels?.[status] ?? defaultStatusLabels[status]}
     </Badge>
   );
 }

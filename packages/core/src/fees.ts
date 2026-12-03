@@ -3,8 +3,9 @@
  * The government fee is priced in the government's own currency and converted to ILS with a supplied
  * exchange-rate snapshot (no margin). All amounts are integer minor units.
  */
-import type { OfferedCountry } from '@evisa/countries';
+import { governmentAgeBandFor, standardProductOf, urgentProductOf, type OfferedCountry } from '@evisa/countries/schema';
 import { planFilings } from './filing';
+import { offersUrgent, priceServiceUnit, serviceRuleFromConfig, type ServiceComponent, type ServiceRule } from './pricing';
 import { ageOn } from './timing';
 import type { FeeKind, IsoDate } from './types';
 
@@ -24,8 +25,13 @@ export interface QuoteTraveler {
   /** Stable reference for the traveler (the application id once it exists). */
   ref: string;
   nationality: string;
-  /** Needed only when the config has a child price. Unknown = adult price. */
+  /** Needed only when the config has government age bands or the service rule a minor modifier. Unknown = adult price. */
   dateOfBirth?: IsoDate | null;
+  /**
+   * Age in completed years on the arrival date, instead of a date of birth (the back office preview and the
+   * public examples). Used for the government age bands and the service rule's minor modifier.
+   */
+  ageOnArrival?: number | null;
 }
 
 export interface QuoteLine {
@@ -40,13 +46,49 @@ export interface QuoteLine {
   basis: 'traveler' | 'filing' | 'order';
   /** False for the zero lines of travelers covered by a lead's per-filing or per-order fee. */
   carriesFee: boolean;
+  /** Government fee lines: a child age band of the government fee applied (`ageBand` says which). */
   child: boolean;
+  /** Government fee lines only: the government's child band that priced this line ("child under 12"). */
+  ageBand?: { underAge: number };
+  /**
+   * Service fee lines only: the explained sub-lines (base, then each modifier applied, in stacking order).
+   * They add up to `amountMinor`. Empty on the zero lines of a per-order fee. Government lines have none.
+   */
+  components?: ServiceComponent[];
+}
+
+/** Which service rule priced the quote. */
+export interface QuoteServiceRule {
+  source: 'config' | 'admin';
+  ruleId: string | null;
+  version: number | null;
+  per: 'traveler' | 'order';
+  /** The rule offers urgent filing. */
+  urgentOffered: boolean;
+  /** The order is filed on the government's urgent track and the rule has an urgent modifier, so it was priced. */
+  urgentApplied: boolean;
+}
+
+/**
+ * The government processing track of the quote (Tal: "urgent" = the visa is submitted on the government's
+ * urgent track, so its answer should arrive earlier; the government decides).
+ */
+export interface QuoteTrack {
+  /** The track the order is filed on. `urgent` = `productCode` is the urgent-track product. */
+  track: 'standard' | 'urgent';
+  /** The standard product the traveler picked. */
+  standardProductCode: string;
+  /** Its urgent-track counterpart; null = the government has none, so no urgent choice is offered. */
+  urgentProductCode: string | null;
 }
 
 export interface Quote {
   countryCode: string;
   configVersion: number;
+  /** The product filed (and priced): the urgent-track product when the order is urgent. */
   productCode: string;
+  /** Government track: standard or urgent, with both product codes. */
+  government: QuoteTrack;
   currency: 'ILS';
   lines: QuoteLine[];
   totals: { governmentFeeMinor: number; serviceFeeMinor: number; totalMinor: number };
@@ -54,8 +96,9 @@ export interface Quote {
   governmentOriginal: Array<{ currency: string; amountMinor: number }>;
   /** Rates actually used. Empty when every government fee was zero or already in ILS. */
   fx: FxRate[];
-  /** True while the service fee is a placeholder (decision 4). */
+  /** True while the service fee is a placeholder (decision 4): the config fallback marked placeholder. */
   servicePlaceholder: boolean;
+  serviceRule: QuoteServiceRule;
 }
 
 export class QuoteError extends Error {
@@ -90,15 +133,30 @@ export function convertToIls(amountMinor: number, currency: string, rates: reado
   // ILS minor = amountMinor / 10^exp(from) * rate * 100
   const num = BigInt(amountMinor) * rateInt * 100n;
   const den = 10n ** BigInt(frac.length) * 10n ** BigInt(currencyExponent(currency));
-  return { amountMinor: Number((num * 2n + den) / (den * 2n)), rate };
+  const ils = (num * 2n + den) / (den * 2n);
+  if (ils > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('converted amount is too large');
+  return { amountMinor: Number(ils), rate };
 }
 
 export function quoteOrder(
   config: OfferedCountry,
-  input: { productCode: string; travelers: readonly QuoteTraveler[]; arrivalDate?: IsoDate | null; fx: readonly FxRate[] },
+  input: {
+    productCode: string;
+    travelers: readonly QuoteTraveler[];
+    arrivalDate?: IsoDate | null;
+    fx: readonly FxRate[];
+    /** The active service rule. Default: the config's `fees.service` (`serviceRuleFromConfig`). */
+    serviceRule?: ServiceRule;
+    /**
+     * File on the government's urgent track: the product becomes the standard product's `urgentProduct` (its
+     * government fee, its filing), plus the rule's urgent modifier when it has one. Ignored where the
+     * government has no urgent track. Absent = the track of `productCode` itself.
+     */
+    urgent?: boolean;
+  },
 ): Quote {
-  const product = config.products.find((p) => p.code === input.productCode);
-  if (!product) throw new QuoteError('unknown_product');
+  const track = resolveTrack(config, input.productCode, input.urgent);
+  const product = config.products.find((p) => p.code === track.productCode)!;
   if (input.travelers.length === 0) throw new QuoteError('no_travelers');
   const refs = input.travelers.map((t) => t.ref);
   if (new Set(refs).size !== refs.length) throw new QuoteError('duplicate_traveler');
@@ -111,11 +169,19 @@ export function quoteOrder(
   const byRef = new Map(input.travelers.map((t) => [t.ref, t]));
   const used = new Map<string, FxRate>();
   const lines: QuoteLine[] = [];
-  const govLine = (travelerRef: string, amount: number, currency: string, basis: QuoteLine['basis'], carriesFee: boolean, child: boolean) => {
+  const govLine = (travelerRef: string, amount: number, currency: string, basis: QuoteLine['basis'], carriesFee: boolean, band: { underAge: number } | null) => {
     const c = convertToIls(amount, currency, input.fx);
     if (c.rate) used.set(currency, c.rate);
-    lines.push({ travelerRef, kind: 'government_fee', amountMinor: c.amountMinor, currency: 'ILS', original: { amountMinor: amount, currency }, basis, carriesFee, child });
+    lines.push({
+      travelerRef, kind: 'government_fee', amountMinor: c.amountMinor, currency: 'ILS', original: { amountMinor: amount, currency }, basis, carriesFee,
+      child: band !== null, ...(band ? { ageBand: { underAge: band.underAge } } : {}),
+    });
   };
+  // Age in completed years on the arrival date (a stated age wins over a date of birth). Unknown = adult.
+  const ageOf = (t: QuoteTraveler): number | null =>
+    typeof t.ageOnArrival === 'number' && Number.isInteger(t.ageOnArrival) && t.ageOnArrival >= 0
+      ? t.ageOnArrival
+      : t.dateOfBirth && input.arrivalDate ? ageOn(t.dateOfBirth, input.arrivalDate) : null;
 
   // Government fee lines.
   for (const filing of planFilings(config, refs)) {
@@ -127,30 +193,32 @@ export function quoteOrder(
       if (fee.per === 'filing') {
         // One fee for the filing, carried by the filing's lead; everyone else gets a zero line.
         const isLead = ref === lead.ref;
-        govLine(ref, isLead ? leadFee.amount : 0, leadFee.currency, 'filing', isLead, false);
+        govLine(ref, isLead ? leadFee.amount : 0, leadFee.currency, 'filing', isLead, null);
       } else {
-        const child =
-          !!fee.child && !!t.dateOfBirth && !!input.arrivalDate && ageOn(t.dateOfBirth, input.arrivalDate) < fee.child.underAge;
-        govLine(ref, child ? fee.child!.amount : fee.amount, fee.currency, 'traveler', true, child);
+        // Government child prices by age band (youngest fitting band wins); never above the adult amount.
+        const band = governmentAgeBandFor(fee, ageOf(t)) ?? null;
+        govLine(ref, band ? Math.min(band.amount, fee.amount) : fee.amount, fee.currency, 'traveler', true, band);
       }
     }
   }
 
-  // Service fee lines (always ILS).
-  const service = config.fees.service;
+  // Service fee lines (always ILS), priced by the service rule. The government lines above never see it.
+  const rule = input.serviceRule ?? serviceRuleFromConfig(config);
+  const urgentApplied = track.track === 'urgent' && offersUrgent(rule);
+  const perOrder = rule.per === 'order';
   input.travelers.forEach((t, i) => {
-    const perOrder = service.per === 'order';
     const carries = !perOrder || i === 0;
-    const amount = carries ? service.amount : 0;
+    const priced = carries ? priceServiceUnit(rule, { ageOnArrival: perOrder ? null : ageOf(t), travelers: input.travelers.length, urgent: urgentApplied }) : { amountMinor: 0, components: [] };
     lines.push({
       travelerRef: t.ref,
       kind: 'service_fee',
-      amountMinor: amount,
+      amountMinor: priced.amountMinor,
       currency: 'ILS',
-      original: { amountMinor: amount, currency: 'ILS' },
+      original: { amountMinor: priced.amountMinor, currency: 'ILS' },
       basis: perOrder ? 'order' : 'traveler',
       carriesFee: carries,
       child: false,
+      components: priced.components,
     });
   });
 
@@ -164,11 +232,37 @@ export function quoteOrder(
     countryCode: config.code,
     configVersion: config.version,
     productCode: product.code,
+    government: { track: track.track, standardProductCode: track.standardProductCode, urgentProductCode: track.urgentProductCode },
     currency: 'ILS',
     lines,
     totals: { governmentFeeMinor, serviceFeeMinor, totalMinor: governmentFeeMinor + serviceFeeMinor },
     governmentOriginal: [...orig].map(([currency, amountMinor]) => ({ currency, amountMinor })),
     fx: [...used.values()],
-    servicePlaceholder: service.placeholder,
+    servicePlaceholder: rule.placeholder,
+    serviceRule: { source: rule.source, ruleId: rule.ruleId, version: rule.version, per: rule.per, urgentOffered: offersUrgent(rule), urgentApplied },
+  };
+}
+
+/**
+ * Which product an order is filed on. `productCode` may name the standard product or its urgent-track
+ * counterpart; `urgent` (when given) picks the track, and is ignored where the government has no urgent
+ * track. Throws `unknown_product`.
+ */
+export function resolveTrack(
+  config: Pick<OfferedCountry, 'products'>,
+  productCode: string,
+  urgent?: boolean,
+): QuoteTrack & { productCode: string } {
+  const asked = config.products.find((p) => p.code === productCode);
+  if (!asked) throw new QuoteError('unknown_product');
+  const standard = standardProductOf(config.products, asked.code) ?? asked;
+  const urgentP = urgentProductOf(config.products, asked.code) ?? null;
+  const wantUrgent = urgent ?? asked.track === 'urgent';
+  const filed = wantUrgent && urgentP ? urgentP : standard;
+  return {
+    productCode: filed.code,
+    track: filed.track === 'urgent' ? 'urgent' : 'standard',
+    standardProductCode: standard.code,
+    urgentProductCode: urgentP?.code ?? null,
   };
 }
