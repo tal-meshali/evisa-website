@@ -136,8 +136,10 @@ async function main() {
       for (const filingId of paid.filingIds) {
         const f = await svc.getFiling(db, agent, { filingId });
         for (const s of f.steps) {
-          if (s.kind === 'payment') await svc.recordGovFeePayment(db, agent, { filingId, amountMinor: f.feeDue.original[0]?.amountMinor ?? 0, currency: f.feeDue.original[0]?.currency ?? 'USD', cardLabel: 'Fake company card ending 0000' });
-          else await svc.tickFilingStep(db, agent, { filingId, stepKey: s.stepKey });
+    if (s.done || s.mode === 'guide' || s.mode === 'consent' || s.mode === 'reference' || s.mode === 'withPayment') continue;
+    if (s.kind === 'payment') await svc.recordGovFeePayment(db, agent, { filingId, amountMinor: f.feeDue.original[0]?.amountMinor ?? 0, currency: f.feeDue.original[0]?.currency ?? 'USD', cardLabel: 'Fake company card ending 0000' });
+    else if (s.mode === 'mailbox') await svc.completeMailboxStep(db, agent, { filingId, stepKey: s.stepKey, messageId: `<test-${randomUUID()}@mailbox.test>` });
+    else await svc.tickFilingStep(db, agent, { filingId, stepKey: s.stepKey });
         }
         await svc.setGovernmentReference(db, agent, { filingId, reference: `FAKE-${code}-${order.publicNo.slice(3)}-${++i}` });
         await svc.markSubmitted(db, agent, { filingId });

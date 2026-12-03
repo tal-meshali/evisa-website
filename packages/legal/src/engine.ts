@@ -227,7 +227,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   HOSTING_REGION: (c) => c.text(c.p.hostingRegion, 'tal', 'where the data is hosted (decision 9, lawyer to confirm transfer rules)'),
   APPLICATION_EMAIL: (c) =>
     c.p.applicationEmail === 'agency_mailbox'
-      ? 'Some government portals send a confirmation link or a one-time code to the email address on the application. So that our agent can complete the filing, we put an email address that we operate for your order on the government application, not your own. Messages the government sends to that address are read by our staff only to complete and follow your application, and we pass on to you anything you need.'
+      ? 'Some government portals send a confirmation link or a one-time code to the email address on the application. So that our agent can complete the filing, we put an email address that we operate for your order on the government application, not your own. Messages the government sends to that address are read by our systems and staff only to complete and follow your application: we use the confirmation links and one-time codes in them to continue the application on your behalf, as you authorise at checkout, and we pass on to you anything you need.'
       : c.p.applicationEmail === 'traveler_email'
         ? 'We put your own email address on the government application. Some government portals send a confirmation link or a one-time code to that address; when that happens we ask you to pass it to us so our agent can complete the filing.'
         : c.pend('tal', 'which email address is used on government applications (decision 3)'),

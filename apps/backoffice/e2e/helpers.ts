@@ -140,3 +140,21 @@ export async function sql<T extends Record<string, unknown> = Record<string, unk
   await client.connect();
   try { return (await client.query<T>(text, params)).rows; } finally { await client.end(); }
 }
+
+/**
+ * A portal email arriving in the agency mailbox (the back office reads the folder in BO_AGENCY_MAILBOX_DIR).
+ * Fake content only: a link on the portal's host, or a one-time code.
+ */
+export async function dropPortalEmail(what: { link?: string; code?: string }): Promise<string> {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { randomUUID } = await import('node:crypto');
+  const dir = process.env.E2E_AGENCY_MAILBOX_DIR!;
+  await mkdir(dir, { recursive: true });
+  const id = `<${randomUUID()}@portal.example.test>`;
+  const body = what.link ? `Please confirm your email address: ${what.link}` : `Your one-time verification code is ${what.code}. It is valid for 10 minutes.`;
+  const eml = ['From: eVisa <noreply@acces-maroc.ma>', 'To: filings@agency.example.test', `Subject: ${what.link ? 'Confirm your email' : 'Your verification code'}`,
+    `Message-ID: ${id}`, `Date: ${new Date().toUTCString()}`, 'Content-Type: text/plain; charset=utf-8', '', body, ''].join('\r\n');
+  await writeFile(join(dir, `${Date.now()}-${randomUUID()}.eml`), eml);
+  return id;
+}

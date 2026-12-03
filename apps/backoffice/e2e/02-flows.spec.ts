@@ -188,8 +188,9 @@ test('Vietnam one-filing-per-person order: each filing submitted and decided', a
   const steps = await sql<{ filing_id: string; step_key: string; by_hand: boolean; done_at: Date | null }>(
     `SELECT fs.filing_id, fs.step_key, fs.by_hand, fs.done_at FROM filing_steps fs JOIN applications a ON a.filing_id = fs.filing_id
       WHERE a.id = $1 ORDER BY fs.position`, [firstApp]);
-  const open = steps.filter((x) => !x.done_at);
-  const later = open.slice(1).find((x) => x.by_hand);
+  // Tal 2026-12-03: only the CAPTCHA and the payment (and the reference / bank code, done by those) stay by hand.
+  const open = steps.filter((x) => !x.done_at && x.by_hand);
+  const later = open[1];
   expect(later).toBeTruthy();
   const ticked = async (x: { filing_id: string; step_key: string }) =>
     (await sql('SELECT 1 FROM filing_steps WHERE filing_id = $1 AND step_key = $2 AND done_at IS NOT NULL', [x.filing_id, x.step_key])).length > 0;

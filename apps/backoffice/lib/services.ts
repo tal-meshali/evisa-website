@@ -20,7 +20,7 @@ import {
   getPricingDetail, listPricing, saveServiceRule, type PricingDetail, type SaveServiceRuleInput,
   issueDocumentLink, listActivity, listFormReports, listStaff, markReady, markSubmitted, overrideCheck, previewInfoRequest, queryQueue,
   recordDecision, recordGovFeePayment, recordRefund, registerDocument, reportFormChanged, requestInfo, resolveFormReport, runChecks, schema,
-  setCountryState, setGovernmentReference, tickFilingStep,
+  setCountryState, setGovernmentReference, tickFilingStep, completeMailboxStep,
   type ActivityEntry, type ApplicationDetail, type CheckResultView, type CheckRunView, type Db, type DocumentView, type FilingStepView, type FilingView,
   type FormReportView, type InfoRequestPreview, type OrderMoney, type OrderOverview, type QueueResult, type QueueRow, type RefusalCode, type StaffView,
 } from '@evisa/db';
@@ -200,6 +200,7 @@ export const infoRequestPreview = (actor: StaffActor, input: InfoRequestDraft) =
 export const sendInfoRequest = (actor: StaffActor, input: InfoRequestDraft) => run((d) => requestInfo(d, actor, input));
 
 export const tickStep = (actor: StaffActor, input: { filingId: string; stepKey: string; undo?: boolean }) => run((d) => tickFilingStep(d, actor, input));
+export const completeFromMailbox = (actor: StaffActor, input: { filingId: string; stepKey: string; messageId: string }) => run((d) => completeMailboxStep(d, actor, input));
 export const saveReference = (actor: StaffActor, input: { filingId: string; reference: string }) => run((d) => setGovernmentReference(d, actor, input));
 export const saveGovFeePayment = (actor: StaffActor, input: { filingId: string; amountMinor: number; currency: string; cardLabel: string; paidAt?: Date; portalRef?: string; receiptDocumentId?: string; note?: string }) =>
   run((d) => recordGovFeePayment(d, actor, input));

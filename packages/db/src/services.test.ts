@@ -75,8 +75,9 @@ async function paidOrder(country: string, count: number, opts?: Parameters<typeo
 async function tickAll(filingId: string, by: Actor = agent) {
   const f = await svc.getFiling(t.db, by, { filingId });
   for (const s of f.steps) {
-    if (s.done) continue;
+    if (s.done || s.mode === 'guide' || s.mode === 'consent' || s.mode === 'reference' || s.mode === 'withPayment') continue;
     if (s.kind === 'payment') await svc.recordGovFeePayment(t.db, by, { filingId, amountMinor: f.feeDue.original[0]?.amountMinor ?? 0, currency: f.feeDue.original[0]?.currency ?? 'USD', cardLabel: 'Company card ending 0000' });
+    else if (s.mode === 'mailbox') await svc.completeMailboxStep(t.db, by, { filingId, stepKey: s.stepKey, messageId: `<test-${randomUUID()}@mailbox.test>` });
     else await svc.tickFilingStep(t.db, by, { filingId, stepKey: s.stepKey });
   }
 }
@@ -272,11 +273,11 @@ describe('guards on the way', () => {
     const filingId = o.paid.filingIds[0]!;
     await refused(svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'fillForm' }), 'not_ready');
     await svc.markReady(t.db, agent, { applicationId: o.appIds[0]! });
-    await refused(svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'captcha' }), 'step_out_of_order');
+    // Fill steps are guided by the sheet and never ticked; the list waits on person and mailbox steps, in order.
+    await refused(svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'fillForm' }), 'step_not_tracked');
+    await refused(svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'declaration' }), 'step_out_of_order');
     await refused(svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'nope' }), 'step_not_found');
-    // The system (a future filler token) may tick a step that is not by hand ...
-    await svc.tickFilingStep(t.db, system, { filingId, stepKey: 'fillForm' });
-    // ... but never a by-hand step; nor may a traveler, nor staff without the second factor.
+    // Never a by-hand step by the system; nor by a traveler, nor by staff without the second factor.
     await refused(svc.tickFilingStep(t.db, system, { filingId, stepKey: 'captcha' }), 'staff_required');
     await refused(svc.tickFilingStep(t.db, o.user, { filingId, stepKey: 'captcha' }), 'staff_required');
     await refused(svc.tickFilingStep(t.db, { ...agent, mfaVerifiedAt: undefined }, { filingId, stepKey: 'captcha' }), 'mfa_required');
@@ -285,7 +286,7 @@ describe('guards on the way', () => {
     expect(steps.find((s) => s.stepKey === 'captcha')).toMatchObject({ done: true, doneByKind: 'staff', doneByStaffId: agent.id, doneByName: 'Dana' });
     expect(steps.find((s) => s.current)!.stepKey).toBe('declaration');
     // Undo only the most recent tick.
-    await refused(svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'fillForm', undo: true }), 'step_out_of_order');
+    await refused(svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'fillForm', undo: true }), 'step_not_tracked');
     await svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'captcha', undo: true });
     await svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'captcha' });
     await svc.tickFilingStep(t.db, agent, { filingId, stepKey: 'declaration' });
@@ -313,7 +314,7 @@ describe('guards on the way', () => {
 
     // Activity log has one entry per tick and undo, with step keys and no values.
     const log = await svc.listActivity(t.db, agent, { orderId: o.orderId, filter: 'activity' });
-    expect(log.filter((l) => l.action === 'filing.step_ticked')).toHaveLength(5);
+    expect(log.filter((l) => l.action === 'filing.step_ticked')).toHaveLength(4);
     expect(log.filter((l) => l.action === 'filing.step_undone')).toHaveLength(1);
   });
 
@@ -321,7 +322,7 @@ describe('guards on the way', () => {
     const o = await paidOrder('MA', 2);
     const filingId = o.paid.filingIds[0]!;
     for (const id of o.appIds) await svc.markReady(t.db, agent, { applicationId: id });
-    for (const k of ['fillForm', 'captcha', 'declaration']) await svc.tickFilingStep(t.db, agent, { filingId, stepKey: k });
+    for (const k of ['captcha', 'declaration']) await svc.tickFilingStep(t.db, agent, { filingId, stepKey: k });
     // Force the payment step done without a payment record (as a bug or a direct write would).
     await q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'staff', done_by_staff_id = $2 WHERE filing_id = $1 AND kind IN ('payment', 'finalSubmit')`, [filingId, agent.id]);
     await svc.setGovernmentReference(t.db, agent, { filingId, reference: 'MA-NOFEE' });

@@ -11,7 +11,7 @@
  * questions listed in the assumptions file that this config does not ask yet.
  */
 import { commonFaqs, commonInfoRequestTemplates, photoRetakeTemplate } from '../../common-content';
-import { serviceDeclarations } from '../../service-declarations';
+import { serviceDeclarationsV1 } from '../../service-declarations';
 import { occupation, placeOfBirth, sharedFields } from '../../shared-fields';
 import type { DeclarationInput, FieldInput, OfferedCountryInput } from '../../types';
 
@@ -352,7 +352,7 @@ export const vnV2: OfferedCountryInput = {
       maxOutputBytes: 2 * MB - 1,
     },
   ],
-  declarations: [...serviceDeclarations('the government of Vietnam'), ...governmentDeclaration],
+  declarations: [...serviceDeclarationsV1('the government of Vietnam'), ...governmentDeclaration],
   portal: {
     officialUrl: 'https://evisa.gov.vn/',
     filingUnit: 'person',

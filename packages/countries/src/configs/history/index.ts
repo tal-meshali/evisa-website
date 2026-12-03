@@ -20,6 +20,9 @@
  * each product, child prices researched on official pages, `childPricing` recorded per government fee).
  * LK v4, MA v3 and VN v3: superseded on 2026-12-03 (traveler-facing copy reworded so the site reads as an
  * independent service: summaries, FAQs and hints no longer describe what the government requires or does).
+ * LK v5, MA v4 and VN v4: superseded on 2026-12-03 (Tal: the traveler's consent covers the portal's terms,
+ * declarations, review and final submit, and reading the agency mailbox; edition 2 of `submitToGovernment` and
+ * `agencyMailbox`). History files use `serviceDeclarationsV1`, the wording they were published with.
  */
 import type { CountryConfigInput } from '../../types';
 import { lkV1 } from './lk.v1';
@@ -32,5 +35,8 @@ import { vnV2 } from './vn.v2';
 import { lkV4 } from './lk.v4';
 import { maV3 } from './ma.v3';
 import { vnV3 } from './vn.v3';
+import { lkV5 } from './lk.v5';
+import { maV4 } from './ma.v4';
+import { vnV4 } from './vn.v4';
 
-export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3, lkV5, maV4, vnV4];

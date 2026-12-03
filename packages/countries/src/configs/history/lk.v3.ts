@@ -10,7 +10,7 @@
  * NOT verified: the visible labels and their order, the group form, and every page after "Next".
  */
 import { commonFaqs, commonInfoRequestTemplates } from '../../common-content';
-import { serviceDeclarations } from '../../service-declarations';
+import { serviceDeclarationsV1 } from '../../service-declarations';
 import { occupation, sharedFields } from '../../shared-fields';
 import type { DeclarationInput, OfferedCountryInput } from '../../types';
 
@@ -329,7 +329,7 @@ export const lkV3: OfferedCountryInput = {
       sentToGovernment: false,
     },
   ],
-  declarations: [...serviceDeclarations('the government of Sri Lanka'), ...governmentDeclarations],
+  declarations: [...serviceDeclarationsV1('the government of Sri Lanka'), ...governmentDeclarations],
   portal: {
     officialUrl: 'https://eta.gov.lk/etaslvisa/',
     filingUnit: 'group',

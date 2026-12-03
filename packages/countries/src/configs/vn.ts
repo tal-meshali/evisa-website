@@ -108,7 +108,7 @@ export const vn: OfferedCountryInput = {
   // v3 (2026-12-01): government stated processing time, fees re-checked on official pages, under-14 band on the
   // multiple-entry e-visa (Circular 28/2026/TT-BTC). v2 is in history/vn.v2.ts.
   // v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/vn.v3.ts.
-  version: 4,
+  version: 5,
   availability: 'offered',
   content: {
     name: en('Vietnam'),
