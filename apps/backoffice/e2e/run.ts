@@ -49,7 +49,7 @@ async function portFree(): Promise<boolean> {
 async function main() {
   if (!(await portFree())) throw new Error(`Port ${PORT} is in use. Stop the other server first.`);
   const tmp = await mkdtemp(join(tmpdir(), 'evisa-bo-e2e-'));
-  const dirs = { files: join(tmp, 'files'), outbox: join(tmp, 'outbox') };
+  const dirs = { files: join(tmp, 'files'), outbox: join(tmp, 'outbox'), agencyMailbox: join(tmp, 'agency-mailbox') };
   const t = await createTestDatabase({ countries: devCountries(versionedCountries) });
   let server: ChildProcess | undefined;
   let code = 1;
@@ -63,7 +63,7 @@ async function main() {
     const appEnv: NodeJS.ProcessEnv = {
       ...process.env, NODE_ENV: 'development', NEXT_TELEMETRY_DISABLED: '1', DATABASE_URL: t.connectionString, DATABASE_ADMIN_URL: t.ownerConnectionString,
       FILE_STORE_DIR: dirs.files, MAIL_TRANSPORT: 'file', MAIL_OUTBOX_DIR: dirs.outbox, BACKOFFICE_URL: BASE, BO_COUNTRIES_AS_IS: '1',
-      BO_AGENCY_MAILBOX: 'filings@agency.example.test', GOV_FEE_CARD_LABELS: 'Agency Visa ending 0000 (fake)|Agency Mastercard ending 1111 (fake)',
+      BO_AGENCY_MAILBOX: 'filings@agency.example.test', BO_AGENCY_MAILBOX_DIR: dirs.agencyMailbox, GOV_FEE_CARD_LABELS: 'Agency Visa ending 0000 (fake)|Agency Mastercard ending 1111 (fake)',
     };
     const invites: Record<string, string> = {};
     for (const [email, role] of [['admin@staff.test', 'admin'], ['agent@staff.test', 'agent']] as const) {
@@ -90,7 +90,7 @@ async function main() {
     code = (await run(join(appDir, 'node_modules/.bin/playwright'), ['test', '--trace', 'off', ...process.argv.slice(2)], {
       // E2E_DATABASE_URL: the scratch database's owner, for checks the specs make on access-log rows and for set-up
       // such as ageing a session (never evisa_dev).
-      cwd: appDir, env: { ...process.env, E2E_BASE_URL: BASE, E2E_STAFF: fixtureFile, E2E_OUTBOX_DIR: dirs.outbox, E2E_DATABASE_URL: t.ownerConnectionString },
+      cwd: appDir, env: { ...process.env, E2E_BASE_URL: BASE, E2E_STAFF: fixtureFile, E2E_OUTBOX_DIR: dirs.outbox, E2E_AGENCY_MAILBOX_DIR: dirs.agencyMailbox, E2E_DATABASE_URL: t.ownerConnectionString },
     })).code;
   } finally {
     if (server?.pid) { try { process.kill(-server.pid, 'SIGTERM'); } catch { /* already gone */ } }

@@ -176,8 +176,22 @@ describe('other constraints', () => {
     await expect(q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'system' WHERE filing_id = $1`, [o.filingId])).rejects.toThrow(/filing_steps_by_hand_needs_staff/);
     await expect(q(`UPDATE filing_steps SET done_at = now() WHERE filing_id = $1`, [o.filingId])).rejects.toThrow(/check/);
     await q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'staff', done_by_staff_id = $2 WHERE filing_id = $1`, [o.filingId, o.staffId]);
-    for (const kind of ['captcha', 'terms', 'declaration', 'emailLink', 'otp', 'review', 'finalSubmit', 'payment'])
+    // 0010: only the CAPTCHA and the payment are always by hand (Tal 2026-12-03).
+    for (const kind of ['captcha', 'payment'])
       await expect(q(`INSERT INTO filing_steps (filing_id, position, step_key, label, kind, by_hand) VALUES ($1, 1, $2, 'x', $2, false)`, [o.filingId, kind]), kind).rejects.toThrow(/filing_steps_hand_kinds/);
+  });
+
+  it('0010: a portal-action step the system completes needs a basis; one mailbox message completes one step', async () => {
+    const o = await rawOrder();
+    let pos = 10;
+    for (const kind of ['terms', 'declaration', 'emailLink', 'otp', 'review', 'finalSubmit']) {
+      await q(`INSERT INTO filing_steps (filing_id, position, step_key, label, kind, by_hand) VALUES ($1, $2, $3, 'x', $3, false)`, [o.filingId, pos++, kind]);
+      await expect(q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'system' WHERE filing_id = $1 AND step_key = $2`, [o.filingId, kind]), kind).rejects.toThrow(/filing_steps_system_needs_basis/);
+    }
+    await expect(q(`UPDATE filing_steps SET done_basis = 'x' WHERE filing_id = $1 AND step_key = 'terms'`, [o.filingId])).rejects.toThrow(/filing_steps_basis_when_done/);
+    await q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'system', done_basis = 'consent:submitToGovernment@2' WHERE filing_id = $1 AND step_key = 'terms'`, [o.filingId]);
+    await q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'system', done_basis = 'mailbox:<m1@x>' WHERE filing_id = $1 AND step_key = 'emailLink'`, [o.filingId]);
+    await expect(q(`UPDATE filing_steps SET done_at = now(), done_by_kind = 'system', done_basis = 'mailbox:<m1@x>' WHERE filing_id = $1 AND step_key = 'otp'`, [o.filingId])).rejects.toThrow(/filing_steps_mailbox_message_once/);
   });
 
   it('paid_at and the order number never change once set; a filing cannot be submitted without a reference', async () => {

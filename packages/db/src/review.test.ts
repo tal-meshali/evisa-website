@@ -95,8 +95,9 @@ async function paidOrder(country: string, count: number, opts?: Parameters<typeo
 async function tickAll(filingId: string) {
   const f = await svc.getFiling(t.db, agent, { filingId });
   for (const s of f.steps) {
-    if (s.done) continue;
+    if (s.done || s.mode === 'guide' || s.mode === 'consent' || s.mode === 'reference' || s.mode === 'withPayment') continue;
     if (s.kind === 'payment') await svc.recordGovFeePayment(t.db, agent, { filingId, amountMinor: f.feeDue.original[0]?.amountMinor ?? 0, currency: f.feeDue.original[0]?.currency ?? 'USD', cardLabel: 'Company card ending 0000' });
+    else if (s.mode === 'mailbox') await svc.completeMailboxStep(t.db, agent, { filingId, stepKey: s.stepKey, messageId: `<test-${randomUUID()}@mailbox.test>` });
     else await svc.tickFilingStep(t.db, agent, { filingId, stepKey: s.stepKey });
   }
 }
@@ -475,8 +476,10 @@ describe('S8: the deletion date follows trip changes and decisions; staff notes 
     await svc.markReady(t.db, agent, { applicationId: o.appIds[0]! });
     const fee = await svc.getFiling(t.db, agent, { filingId: f });
     for (const s of fee.steps) {
-      if (s.kind === 'payment') await svc.recordGovFeePayment(t.db, agent, { filingId: f, amountMinor: 100, currency: 'USD', cardLabel: 'Company card', note: 'paid for QWERTYSURNAME' });
-      else await svc.tickFilingStep(t.db, agent, { filingId: f, stepKey: s.stepKey });
+    if (s.done || s.mode === 'guide' || s.mode === 'consent' || s.mode === 'reference' || s.mode === 'withPayment') continue;
+    if (s.kind === 'payment') await svc.recordGovFeePayment(t.db, agent, { filingId: f, amountMinor: 100, currency: 'USD', cardLabel: 'Company card', note: 'paid for QWERTYSURNAME' });
+    else if (s.mode === 'mailbox') await svc.completeMailboxStep(t.db, agent, { filingId: f, stepKey: s.stepKey, messageId: `<test-${randomUUID()}@mailbox.test>` });
+    else await svc.tickFilingStep(t.db, agent, { filingId: f, stepKey: s.stepKey });
     }
     await svc.setGovernmentReference(t.db, agent, { filingId: f, reference: `P-${randomUUID().slice(0, 6)}` });
     await svc.markSubmitted(t.db, agent, { filingId: f });

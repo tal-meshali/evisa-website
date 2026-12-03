@@ -69,6 +69,8 @@ export function stepRefusal(r: Refusal, nameOf: (applicationId: string) => strin
     case 'step_out_of_order': return t('step.refused.order');
     case 'not_ready': return t('sub.refused.notReady', { name: r.details.applicationId ? nameOf(str(r.details.applicationId)) : t('activity.traveler') });
     case 'use_record_gov_fee_payment': return t('sub.step.blocked.payment');
+    case 'use_set_government_reference': return t('step.auto.reference');
+    case 'step_from_consent': case 'step_not_tracked': return t('step.refused.notTicked');
     case 'filing_submitted': case 'conflict': return t('error.conflict');
     case 'mfa_required': return t('sub.refused.mfa');
     default: return t('step.refused.other');

@@ -45,7 +45,7 @@ export const lk: OfferedCountryInput = {
   // v3 (2026-12-01): government child band from the local mock (illustrative); in history/lk.v3.ts.
   // v4 (2026-12-01): child band and adult fee confirmed on official pages (sources on the fee below).
   // v5 (2026-12-03): traveler-facing copy reworded as an independent service. v4 is in history/lk.v4.ts.
-  version: 5,
+  version: 6,
   availability: 'offered',
   content: {
     name: en('Sri Lanka'),

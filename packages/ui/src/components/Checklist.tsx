@@ -17,8 +17,8 @@ export interface ChecklistItemProps {
   /** Step number shown in the mark while the step is not done. */
   index?: number;
   /**
-   * Marks a step that a person must do on the government portal (CAPTCHA, declarations, one-time codes,
-   * review, final submit, payment). No code may automate these; the marker says so on screen.
+   * Marks a step that a person must do and tick (the CAPTCHA and the government payment, or a step an older
+   * order's consent does not cover). The marker says so on screen.
    */
   byHand?: boolean;
   byHandLabel?: ReactNode;

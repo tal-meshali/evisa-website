@@ -5,6 +5,7 @@ import type { OfferedCountry } from '@evisa/countries';
 import { markSubmittedAction, openDocumentAction, saveReferenceAction, savePaymentAction, tickStepAction } from '@/app/(app)/orders/actions';
 import { orderConfig } from '@/lib/countries';
 import { kindLabel, travelerName, viewerLabels } from '@/lib/detail-context';
+import { mailboxSteps } from '@/lib/agency-mailbox';
 import { ENV } from '@/lib/env';
 import { formatBytes, formatDate, formatInstant, formatMoney } from '@/lib/format';
 import { assistRows, toFilingData } from '@/lib/mapping';
@@ -39,6 +40,9 @@ const HINTS: Record<string, MessageKey> = {
 };
 // Decision 1 (Tal): a by-hand step is ticked by a person in a staff session with one button; there is no
 // first-person statement box any more. The traveler confirms the details before paying instead.
+// Tal 2026-12-03: only the CAPTCHA and the government payment are ticked by a person. Terms, declarations,
+// review and final submit come from the traveler's consent; emailed links and codes are read from the agency
+// mailbox (step.mode, `@evisa/core` step-automation.ts).
 const STEP_TEXT: Record<string, { help: MessageKey }> = {
   captcha: { help: 'step.captcha.help' },
   terms: { help: 'step.terms.help' },
@@ -126,7 +130,6 @@ export async function SubmissionTab(p: SubmissionProps) {
 
   // ------------------------------------------------ the checklist
   const finalStep = f.steps.find((x) => x.kind === 'finalSubmit');
-  const lastDone = [...f.steps].reverse().find((x) => x.done);
   const items: React.ReactNode[] = [];
   f.travelers.forEach((x) => {
     items.push(
@@ -153,19 +156,32 @@ export async function SubmissionTab(p: SubmissionProps) {
   }
   const mailbox = sheet ? sheet.mailbox.address : null;
   const mailboxBlocked = config.portal.needsMailbox && (!sheet || !mailbox || sheet.mailbox.missing || !!sheet.mailbox.problem);
+  // Emailed links and codes: read from the agency mailbox now, completing the step they belong to.
+  const mb = await mailboxSteps(p.s.actor, f, { address: mailboxBlocked ? null : mailbox, portalUrls: [config.portal.officialUrl, ENV.portalUrlOverride] });
+  const steps = mb.steps;
+  const doneNow = new Set(steps.filter((x) => x.done).map((x) => x.stepKey));
   const filingLine = sheet && sheet.filing.count > 1 && unit !== 'person' ? t('sub.filing.of', { k: sheet.filing.position + 1, n: sheet.filing.count }) : null;
   const applicantRef = sheet?.filing.applicantRef ?? null;
 
-  f.steps.forEach((step, i) => {
+  const lastDone = [...steps].reverse().find((x) => x.done && (x.mode === 'person' || x.mode === 'mailbox'));
+  steps.forEach((step, i) => {
     const text = STEP_TEXT[step.kind] ?? STEP_TEXT.navigate!;
+    const mode = step.mode;
     let state: ChecklistState = step.done ? 'done' : step.current && !submitted ? 'current' : 'upcoming';
     let blockedText: string | null = null;
     if (!step.done && step.kind === 'declaration' && govDeclarations.some((x) => !consentOf(x.key, x.version))) { state = step.current ? 'blocked' : state; blockedText = t('step.declaration.missing'); }
-    if (!step.done && (step.kind === 'emailLink' || step.kind === 'otp') && mailboxBlocked) { state = step.current ? 'blocked' : state; blockedText = t('step.mailbox.missing'); }
-    const meta = step.done ? t('sub.doneMeta', { name: step.doneByName ?? t('activity.someone'), instant: formatInstant(step.doneAt!, { year: false }) }) : undefined;
-    const canUndo = !submitted && step.done && lastDone?.stepKey === step.stepKey && step.doneByStaffId === p.s.actor.id && step.kind !== 'payment';
+    if (!step.done && (step.kind === 'emailLink' || step.kind === 'otp') && mode !== 'withPayment' && mailboxBlocked) { state = step.current ? 'blocked' : state; blockedText = t('step.mailbox.missing'); }
+    const meta = !step.done ? undefined
+      : mode === 'consent' ? t('step.auto.consentMeta', { instant: formatInstant(step.doneAt!, { year: false }) })
+      : mode === 'mailbox' && step.doneByKind === 'system' ? t('step.auto.mailboxMeta', { instant: formatInstant(mb.found[step.stepKey]?.receivedAt ?? step.doneAt!, { year: false }) })
+      : t('sub.doneMeta', { name: step.doneByName ?? t('activity.someone'), instant: formatInstant(step.doneAt!, { year: false }) });
+    const canUndo = !submitted && step.done && mode === 'person' && lastDone?.stepKey === step.stepKey && step.doneByStaffId === p.s.actor.id && step.kind !== 'payment';
 
     let body: React.ReactNode = <p className="bo-step__help">{t(text.help)}</p>;
+    if (mode === 'consent') body = <p className="bo-step__help">{t(`step.auto.consent.${step.kind}` as MessageKey)}</p>;
+    if (mode === 'guide') body = <p className="bo-step__help">{t(text.help)}</p>;
+    if (mode === 'reference') body = <p className="bo-step__help">{t('step.auto.reference')}</p>;
+    if (mode === 'withPayment') body = <p className="bo-step__help">{t('step.auto.withPayment')}</p>;
     if (step.kind === 'declaration')
       body = (
         <>
@@ -184,13 +200,30 @@ export async function SubmissionTab(p: SubmissionProps) {
           </ul>
         </>
       );
-    if (step.kind === 'emailLink' || step.kind === 'otp')
+    if (mode === 'mailbox' || (mode === 'person' && (step.kind === 'emailLink' || step.kind === 'otp'))) {
+      const hit = mb.found[step.stepKey];
       body = (
         <>
-          {body}
+          {mode === 'mailbox' ? null : body}
+          {mode === 'mailbox' && !step.done ? (
+            <p className="bo-step__help" data-testid={`mailbox-wait-${step.stepKey}`}>
+              {mb.reader === 'off' ? t('step.auto.mailboxOff') : mb.readFailed ? t('step.auto.mailboxFailed') : t(step.kind === 'otp' ? 'step.auto.waitCode' : 'step.auto.waitLink')}
+            </p>
+          ) : null}
+          {hit?.code && !submitted ? (
+            <p className="bo-p">{t('step.auto.code')}: <span className="dv-data bo-ref" data-testid={`mailbox-code-${step.stepKey}`}>{hit.code}</span></p>
+          ) : null}
+          {hit?.link && !submitted ? (
+            <p className="bo-p">
+              <a className="dv-btn dv-btn--secondary dv-btn--sm" href={hit.link} target="_blank" rel="noopener noreferrer" data-testid={`mailbox-link-${step.stepKey}`}>{t('step.auto.openLink')}</a>
+            </p>
+          ) : null}
+          {mode === 'mailbox' && step.done && !hit && !submitted ? <p className="bo-step__help">{t('step.auto.mailboxGone')}</p> : null}
           {mailbox ? <p className="bo-p bo-small">{t('step.mailbox')}: <span className="dv-data">{mailbox}</span></p> : null}
+          {mode === 'mailbox' && !step.done && step.current && mb.reader !== 'off' ? <p className="bo-p bo-small"><Link href={p.selfHref({})} data-testid="mailbox-recheck">{t('step.auto.recheck')}</Link></p> : null}
         </>
       );
+    }
 
     let control: React.ReactNode = null;
     if (state === 'current' && step.kind === 'payment') {
@@ -210,7 +243,8 @@ export async function SubmissionTab(p: SubmissionProps) {
           currencies={[...new Set(config.fees.government.map((g) => g.currency).concat(due.currency))]}
         />
       );
-    } else if (state === 'current') {
+    } else if (state === 'current' && (mode === 'person' || (mode === 'mailbox' && (mb.reader === 'off' || mb.readFailed)))) {
+      // A mailbox step is ticked by a person only when the mailbox cannot be read here.
       control = (
         <ActionForm action={tickStepAction}>
           <Hidden values={{ ...place, stepKey: step.stepKey }} />
@@ -224,9 +258,9 @@ export async function SubmissionTab(p: SubmissionProps) {
     }
 
     items.push(
-      <ChecklistItem key={step.stepKey} index={i + 1} state={state} title={step.label} byHand={step.byHand} byHandLabel={t('sub.byHand')} meta={meta}>
+      <ChecklistItem key={step.stepKey} index={i + 1} state={state} title={step.label} byHand={mode === 'person'} byHandLabel={t('sub.byHand')} meta={meta}>
         <div className="bo-step" data-step={step.stepKey}>
-          {state !== 'done' ? body : step.kind === 'payment' ? body : null}
+          {state !== 'done' || mode === 'mailbox' || mode === 'consent' || (mode === 'person' && (step.kind === 'emailLink' || step.kind === 'otp')) || step.kind === 'payment' ? body : null}
           {blockedText && !step.done ? <p className="dv-msg dv-msg--error">{blockedText}</p> : null}
           {blockedText && state === 'blocked' ? null : control}
           {canUndo ? (
@@ -243,8 +277,9 @@ export async function SubmissionTab(p: SubmissionProps) {
   // The built-in reference item (7.6).
   const refEnabled = !finalStep || finalStep.done;
   const refState: ChecklistState = f.governmentReference ? 'done' : refEnabled && !submitted ? 'current' : 'upcoming';
+  const missing = f.missing.filter((m) => !(m.code === 'step_not_ticked' && m.stepKey && doneNow.has(m.stepKey)));
   items.push(
-    <ChecklistItem key="reference" index={f.steps.length + 1} state={refState} title={t('ref.title')} meta={t('ref.meta')}>
+    <ChecklistItem key="reference" index={steps.length + 1} state={refState} title={t('ref.title')} meta={t('ref.meta')}>
       <div className="bo-step">
         {f.governmentReference ? (
           <>
@@ -256,7 +291,7 @@ export async function SubmissionTab(p: SubmissionProps) {
           <ActionForm action={saveReferenceAction}>
             <Hidden values={place} />
             <TextInput name="reference" label={f.governmentReference ? t('ref.change') : t('ref.label')} size="sm" latin autoComplete="off" spellCheck={false}
-              defaultValue={f.governmentReference ?? ''} autoFocus={!f.governmentReference && lastDone?.kind === 'finalSubmit'} data-testid="reference-input" />
+              defaultValue={f.governmentReference ?? ''} autoFocus={!f.governmentReference && (lastDone?.kind === 'payment' || lastDone?.kind === 'finalSubmit')} data-testid="reference-input" />
             <SubmitButton size="sm" variant="secondary">{t('ref.save')}</SubmitButton>
           </ActionForm>
         ) : null}
@@ -264,12 +299,12 @@ export async function SubmissionTab(p: SubmissionProps) {
     </ChecklistItem>,
   );
 
-  const missingText = f.missing.map((m) => {
+  const missingText = missing.map((m) => {
     if (m.code === 'reference_missing') return t('sub.missing.reference');
     if (m.code === 'gov_fee_not_recorded') return t('sub.missing.fee');
     if (m.code === 'special_category_consent_missing') return t('sub.missing.sensitiveConsent', { name: nameOf(m.applicationId ?? '') });
     if (m.code === 'not_ready' || m.code === 'checks_stale') return t('sub.missing.ready', { name: nameOf(m.applicationId ?? '') });
-    return f.steps.find((x) => x.stepKey === m.stepKey)?.label ?? m.stepKey ?? '';
+    return steps.find((x) => x.stepKey === m.stepKey)?.label ?? m.stepKey ?? '';
   }).filter((x, i, all) => x && all.indexOf(x) === i);
 
   const card = (
@@ -289,7 +324,7 @@ export async function SubmissionTab(p: SubmissionProps) {
         </Notice>
       ) : null}
       {others ? <Notice tone="warning">{t('sub.othersNotReady')}</Notice> : null}
-      {submitted ? <Notice tone="success" data-testid="filed-notice">{t('sub.filedBy', { instant: formatInstant(f.submittedAt!), name: p.staffName(f.steps.find((x) => x.kind === 'finalSubmit')?.doneByStaffId) })}</Notice> : null}
+      {submitted ? <Notice tone="success" data-testid="filed-notice">{t('sub.filedBy', { instant: formatInstant(f.submittedAt!), name: p.staffName([...steps].reverse().find((x) => x.doneByStaffId)?.doneByStaffId) })}</Notice> : null}
       <Checklist>{items}</Checklist>
       {submitted ? (
         <div className="bo-stack">

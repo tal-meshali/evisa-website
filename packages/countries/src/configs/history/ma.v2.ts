@@ -13,7 +13,7 @@
  * how family members are added, the attachments page, review and payment.
  */
 import { commonFaqs, commonInfoRequestTemplates, photoRetakeTemplate } from '../../common-content';
-import { serviceDeclarations } from '../../service-declarations';
+import { serviceDeclarationsV1 } from '../../service-declarations';
 import { occupation, placeOfBirth, sharedFields } from '../../shared-fields';
 import type { DeclarationInput, OfferedCountryInput } from '../../types';
 
@@ -295,7 +295,7 @@ export const maV2: OfferedCountryInput = {
       maxOutputBytes: 1 * MB,
     },
   ],
-  declarations: [...serviceDeclarations('the government of Morocco'), ...travelConditions],
+  declarations: [...serviceDeclarationsV1('the government of Morocco'), ...travelConditions],
   portal: {
     officialUrl: 'https://www.acces-maroc.ma',
     filingUnit: 'family',

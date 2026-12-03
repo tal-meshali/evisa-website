@@ -16,3 +16,4 @@ export * from './checks';
 export * from './mrz';
 export * from './redaction';
 export * from './files';
+export * from './step-automation';

@@ -3,7 +3,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
-  findSensitiveInText, isIsoDate, isOrderNumber, pausePromise, POLICY, resumePromise, zonedDate,
+  findSensitiveInText, isIsoDate, modeIsTracked, modeIsWaypoint, type StepMode, isOrderNumber, pausePromise, POLICY, resumePromise, zonedDate,
   type Actor, type Answers, type ApplicationStatus, type DecisionOutcome, APPLICATION_STATUSES,
 } from '@evisa/core';
 import { blindIndex, normalizePassportNumber } from '@evisa/core/server';
@@ -24,6 +24,7 @@ import {
 } from './internal';
 import { consentsByApplication, specialConsentGaps, statusOf, type SpecialCategoryStatus } from './sensitive';
 import { applyTransition } from './transition';
+import { automationContext, completeWithPayment, filingStepRows, modesOf, syncAutomaticSteps } from './steps';
 
 // ---------------------------------------------------------------- staff, queue, assignment
 
@@ -243,7 +244,14 @@ export function assignToMe(db: Db, actor: Actor, input: { orderId: string }): Pr
 export interface FilingStepView {
   stepKey: string; position: number; label: string; kind: string; byHand: boolean;
   done: boolean; doneAt: Date | null; doneByKind: 'staff' | 'system' | null; doneByStaffId: string | null; doneByName: string | null;
-  /** The first step not yet done: the only one that can be ticked. */
+  /**
+   * Who completes it (`@evisa/core` step-automation.ts): `person` (CAPTCHA, payment, or a step an older order's
+   * consent does not cover), `mailbox`, `consent`, `withPayment`, `reference` or `guide` (nothing to tick).
+   */
+  mode: StepMode;
+  /** What a step completed by the system rests on: `consent:key@v,…`, `mailbox:<Message-ID>`, `reference`, `payment`. */
+  doneBasis: string | null;
+  /** The first open person or mailbox step: the one the checklist waits on, and the only one that can be ticked. */
   current: boolean;
 }
 export interface FilingSummary {
@@ -374,13 +382,14 @@ export function getApplicationDetail(db: Db, actor: Actor, input: { applicationI
   });
 }
 
-async function stepViews(ctx: Ctx, filingId: string): Promise<FilingStepView[]> {
+async function stepViews(ctx: Ctx, filingId: string, order: OrderRow): Promise<FilingStepView[]> {
   const rows = await ctx.tx.select({ s: filingSteps, name: staff.displayName }).from(filingSteps).leftJoin(staff, eq(staff.id, filingSteps.doneByStaffId))
     .where(eq(filingSteps.filingId, filingId)).orderBy(asc(filingSteps.position));
-  const firstOpen = rows.find((r) => !r.s.doneAt)?.s.stepKey;
-  return rows.map(({ s, name }) => ({
+  const modes = modesOf(rows.map((r) => r.s), await automationContext(ctx, order));
+  const firstOpen = rows.find((r, i) => !r.s.doneAt && modeIsWaypoint(modes[i]!))?.s.stepKey;
+  return rows.map(({ s, name }, i) => ({
     stepKey: s.stepKey, position: s.position, label: s.label, kind: s.kind, byHand: s.byHand, done: s.doneAt !== null, doneAt: s.doneAt,
-    doneByKind: s.doneByKind, doneByStaffId: s.doneByStaffId, doneByName: name, current: s.stepKey === firstOpen,
+    doneByKind: s.doneByKind, doneByStaffId: s.doneByStaffId, doneByName: name, mode: modes[i]!, doneBasis: s.doneBasis, current: s.stepKey === firstOpen,
   }));
 }
 
@@ -412,9 +421,12 @@ async function submissionGaps(ctx: Ctx, filingId: string, apps: ApplicationRow[]
     const run = await latestRun(ctx, a.id);
     if (!run || run.run.answersVersion !== a.answersVersion || run.run.tripAnswersVersion !== o?.v) missing.push({ code: 'checks_stale', applicationId: a.id });
   }
-  const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filingId)).orderBy(asc(filingSteps.position));
-  for (const s of steps) {
-    if (!s.doneAt) missing.push({ code: 'step_not_ticked', stepKey: s.stepKey });
+  const steps = await filingStepRows(ctx, filingId);
+  const modes = modesOf(steps, await automationContext(ctx, order));
+  for (const [i, s] of steps.entries()) {
+    // A missing reference is reported as such ("copy the reference" is done by saving it).
+    if (!s.doneAt && modes[i] === 'reference' && !filing.govReference?.trim()) continue;
+    if (!s.doneAt && modeIsTracked(modes[i]!)) missing.push({ code: 'step_not_ticked', stepKey: s.stepKey });
     else if (s.byHand && s.doneByKind !== 'staff') missing.push({ code: 'step_not_by_person', stepKey: s.stepKey });
   }
   if (steps.some((s) => s.kind === 'payment')) {
@@ -447,6 +459,8 @@ export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpo
     staffPaidGate(ctx, actor, order, input.paidOnly);
     const key = await dataKey(ctx, order);
     const ids = apps.map((a) => a.id);
+    // Steps the traveler's consent covers complete once everyone in the filing is ready to submit.
+    if (!filing.submittedAt && order.paidAt && apps.length && apps.every((a) => a.status === 'ready_to_submit')) await syncAutomaticSteps(ctx, actor, order, filing);
     const docs = ids.length ? await ctx.tx.select().from(documents).where(and(inArray(documents.applicationId, ids), isNull(documents.supersededAt))).orderBy(documents.createdAt) : [];
     const lines = ids.length
       ? await ctx.tx.select({ l: orderLines }).from(orderLines).innerJoin(priceSnapshots, eq(priceSnapshots.id, orderLines.priceSnapshotId))
@@ -470,7 +484,7 @@ export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpo
     }
     return {
       order: await overview(ctx, order), filingId: filing.id, position: filing.position, unit: filing.unit, governmentReference: filing.govReference,
-      governmentReferenceSetAt: filing.govReferenceSetAt, submittedAt: filing.submittedAt, steps: await stepViews(ctx, filing.id), travelers,
+      governmentReferenceSetAt: filing.govReferenceSetAt, submittedAt: filing.submittedAt, steps: await stepViews(ctx, filing.id, order), travelers,
       tripAnswers: await readTripAnswers(ctx, order, key),
       feeDue: { original: [...orig].map(([currency, amountMinor]) => ({ currency, amountMinor })), chargedIlsMinor: lines.reduce((a, { l }) => a + l.amountMinor, 0), travelers: apps.length },
       feePayments: pays.map(({ p, name }) => ({ id: p.id, amountMinor: p.amountMinor, currency: p.currency, paidAt: p.paidAt, cardLabel: p.cardLabel, reference: p.reference, receiptDocumentId: p.receiptDocumentId, note: p.note, recordedBy: p.recordedBy, recordedByName: name })),
@@ -686,15 +700,18 @@ async function refuseReferenceIsPassport(ctx: Ctx, order: OrderRow, reference: s
 const lockReference = (ctx: Ctx, countryCode: string, reference: string) =>
   ctx.tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`govref:${countryCode}:${referenceIndex(ctx, reference)}`}, 0))`);
 
-async function tickStep(ctx: Ctx, actor: Actor, filingId: string, stepKey: string, staffId: string | null): Promise<void> {
-  const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filingId)).orderBy(asc(filingSteps.position)).for('update');
+async function tickStep(ctx: Ctx, actor: Actor, order: OrderRow, filingId: string, stepKey: string, staffId: string | null, basis: string | null = null): Promise<void> {
+  const steps = await filingStepRows(ctx, filingId, true);
+  const modes = modesOf(steps, await automationContext(ctx, order));
   const step = steps.find((s) => s.stepKey === stepKey) ?? refuse('step_not_found', { stepKey });
   if (step.doneAt) return;
-  const firstOpen = steps.find((s) => !s.doneAt)!;
-  if (firstOpen.stepKey !== stepKey) refuse('step_out_of_order', { stepKey, currentStepKey: firstOpen.stepKey });
+  // Only person and mailbox steps are waited on in order; consent and guide steps never hold the list up.
+  const firstOpen = steps.find((s, i) => !s.doneAt && modeIsWaypoint(modes[i]!));
+  if (firstOpen?.stepKey !== stepKey) refuse('step_out_of_order', { stepKey, currentStepKey: firstOpen?.stepKey ?? null });
   // A by-hand step is ticked by a person in a staff session. Nothing else can tick it (the table has a CHECK too).
   if (step.byHand && (actor.kind !== 'staff' || !staffId)) refuse('staff_required', { stepKey });
-  await ctx.tx.update(filingSteps).set({ doneAt: ctx.now, doneByKind: actor.kind === 'staff' ? 'staff' : 'system', doneByStaffId: actor.kind === 'staff' ? staffId : null }).where(eq(filingSteps.id, step.id));
+  const byStaff = actor.kind === 'staff' && !basis;
+  await ctx.tx.update(filingSteps).set({ doneAt: ctx.now, doneByKind: byStaff ? 'staff' : 'system', doneByStaffId: byStaff ? staffId : null, doneBasis: basis }).where(eq(filingSteps.id, step.id));
 }
 
 /**
@@ -716,21 +733,67 @@ export function tickFilingStep(db: Db, actor: Actor, input: { filingId: string; 
     if (filing.submittedAt) refuse('filing_submitted');
     const notReady = apps.find((a) => a.status !== 'ready_to_submit');
     if (notReady) refuse('not_ready', { applicationId: notReady.id });
-    const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filing.id)).orderBy(asc(filingSteps.position)).for('update');
-    const step = steps.find((s) => s.stepKey === input.stepKey) ?? refuse('step_not_found', { stepKey: input.stepKey });
+    const steps = await filingStepRows(ctx, filing.id, true);
+    const modes = modesOf(steps, await automationContext(ctx, order));
+    const index = steps.findIndex((s) => s.stepKey === input.stepKey);
+    if (index < 0) refuse('step_not_found', { stepKey: input.stepKey });
+    const step = steps[index]!;
+    const mode = modes[index]!;
+    // Consent, reference, with-payment and guide steps are not ticked here (Tal 2026-12-03).
+    if (mode === 'consent') refuse('step_from_consent', { stepKey: step.stepKey });
+    if (mode === 'reference') refuse('use_set_government_reference', { stepKey: step.stepKey });
+    if (mode === 'withPayment') refuse('use_record_gov_fee_payment', { stepKey: step.stepKey });
+    if (mode === 'guide') refuse('step_not_tracked', { stepKey: step.stepKey });
     if (input.undo) {
       if (!me) refuse('staff_required');
-      const lastDone = [...steps].reverse().find((s) => s.doneAt);
-      if (!step.doneAt || lastDone?.stepKey !== step.stepKey) refuse('step_out_of_order', { stepKey: step.stepKey, currentStepKey: lastDone?.stepKey ?? null });
-      await ctx.tx.update(filingSteps).set({ doneAt: null, doneByKind: null, doneByStaffId: null }).where(eq(filingSteps.id, step.id));
+      // Only a person's own tick, and only the latest one of the waited-on steps.
+      const lastDone = [...steps].reverse().find((s) => s.doneAt && modeIsWaypoint(modes[steps.indexOf(s)]!));
+      if (!step.doneAt || lastDone?.stepKey !== step.stepKey || step.doneByKind !== 'staff') refuse('step_out_of_order', { stepKey: step.stepKey, currentStepKey: lastDone?.stepKey ?? null });
+      await ctx.tx.update(filingSteps).set({ doneAt: null, doneByKind: null, doneByStaffId: null, doneBasis: null }).where(eq(filingSteps.id, step.id));
       await logActivity(ctx, actor, { action: 'filing.step_undone', orderId: order.id, filingId: filing.id, meta: { stepKey: step.stepKey, kind: step.kind, byHand: step.byHand } });
     } else {
       if (step.kind === 'payment' && !step.doneAt) refuse('use_record_gov_fee_payment', { stepKey: step.stepKey });
       const was = step.doneAt;
-      await tickStep(ctx, actor, filing.id, step.stepKey, me?.id ?? null);
+      await tickStep(ctx, actor, order, filing.id, step.stepKey, me?.id ?? null);
       if (!was) await logActivity(ctx, actor, { action: 'filing.step_ticked', orderId: order.id, filingId: filing.id, meta: { stepKey: step.stepKey, kind: step.kind, byHand: step.byHand } });
     }
-    return { steps: await stepViews(ctx, filing.id) };
+    return { steps: await stepViews(ctx, filing.id, order) };
+  });
+}
+
+/**
+ * Complete an emailed-link or one-time-code step from a message the back office read in the agency mailbox
+ * (Tal 2026-12-03: the traveler's `agencyMailbox` consent covers it). Recorded as done by the system with
+ * `mailbox:<messageId>` as the basis; one message completes one step, ever (unique index). The code or link
+ * itself is never stored. The caller is a staff session (the page that read the mailbox).
+ * Refusals: staff_required, mfa_required, not_found, order_not_paid, filing_submitted, not_ready,
+ * step_not_found, step_not_mailbox, step_out_of_order ({ currentStepKey }), invalid_input (messageId),
+ * mailbox_message_used.
+ */
+export function completeMailboxStep(db: Db, actor: Actor, input: { filingId: string; stepKey: string; messageId: string }): Promise<{ steps: FilingStepView[] }> {
+  return inTx(db, async (ctx) => {
+    await requireStaff(ctx, actor);
+    const messageId = (input.messageId ?? '').trim();
+    if (!messageId || messageId.length > 900 || /[\u0000-\u001f\u007f]/.test(messageId)) refuse('invalid_input', { field: 'messageId' });
+    const { filing, order, apps } = await loadFiling(ctx, input.filingId);
+    if (!order.paidAt) refuse('order_not_paid');
+    if (filing.submittedAt) refuse('filing_submitted');
+    const notReady = apps.find((a) => a.status !== 'ready_to_submit');
+    if (notReady) refuse('not_ready', { applicationId: notReady.id });
+    const steps = await filingStepRows(ctx, filing.id, true);
+    const modes = modesOf(steps, await automationContext(ctx, order));
+    const index = steps.findIndex((s) => s.stepKey === input.stepKey);
+    if (index < 0) refuse('step_not_found', { stepKey: input.stepKey });
+    if (modes[index] !== 'mailbox') refuse('step_not_mailbox', { stepKey: input.stepKey });
+    const basis = `mailbox:${messageId}`;
+    const [used] = await ctx.tx.select({ id: filingSteps.id }).from(filingSteps).where(eq(filingSteps.doneBasis, basis)).limit(1);
+    if (used) refuse('mailbox_message_used');
+    const step = steps[index]!;
+    if (!step.doneAt) {
+      await tickStep(ctx, actor, order, filing.id, step.stepKey, null, basis);
+      await logActivity(ctx, actor, { action: 'filing.step_from_mailbox', orderId: order.id, filingId: filing.id, meta: { stepKey: step.stepKey, kind: step.kind } });
+    }
+    return { steps: await stepViews(ctx, filing.id, order) };
   });
 }
 
@@ -757,6 +820,8 @@ export function setGovernmentReference(db: Db, actor: Actor, input: { filingId: 
     await ctx.tx.update(filings).set({ govReference: reference, govReferenceHmac: referenceIndex(ctx, reference), govReferenceSetBy: me.id, govReferenceSetAt: ctx.now }).where(eq(filings.id, filing.id));
     // The reference itself is not personal data, but it is kept out of the log all the same.
     await logActivity(ctx, actor, { action: 'filing.reference_set', orderId: order.id, filingId: filing.id, fields: ['govReference'], meta: { changed: filing.govReference !== null } });
+    // "Copy the reference into the filing" is done by saving it.
+    if (order.paidAt) await syncAutomaticSteps(ctx, actor, order, { id: filing.id, govReference: reference, govReferenceSetBy: me.id });
     return { reference };
   });
 }
@@ -791,7 +856,7 @@ export function recordGovFeePayment(db: Db, actor: Actor, input: {
       const [doc] = await ctx.tx.select().from(documents).where(and(eq(documents.id, needUuid(input.receiptDocumentId, 'receiptDocumentId')), eq(documents.orderId, order.id)));
       if (!doc) refuse('not_found', { what: 'document' });
     }
-    const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filing.id)).orderBy(asc(filingSteps.position));
+    const steps = await filingStepRows(ctx, filing.id);
     const payStep = steps.find((s) => s.kind === 'payment' && !s.doneAt);
     if (payStep) {
       const notReady = apps.find((a) => a.status !== 'ready_to_submit');
@@ -801,9 +866,11 @@ export function recordGovFeePayment(db: Db, actor: Actor, input: {
       filingId: filing.id, amountMinor: input.amountMinor, currency: input.currency, paidAt, cardLabel, reference: input.portalRef?.trim() || null,
       receiptDocumentId: input.receiptDocumentId ?? null, note: input.note?.trim() || null, recordedBy: me.id, createdAt: ctx.now,
     }).returning();
-    if (payStep) await tickStep(ctx, actor, filing.id, payStep.stepKey, me.id);
-    await logActivity(ctx, actor, { action: 'filing.gov_fee_recorded', orderId: order.id, filingId: filing.id, meta: { govFeePaymentId: p!.id, amountMinor: input.amountMinor, currency: input.currency, stepTicked: payStep?.stepKey ?? null } });
-    return { govFeePaymentId: p!.id, steps: await stepViews(ctx, filing.id) };
+    if (payStep) await tickStep(ctx, actor, order, filing.id, payStep.stepKey, me.id);
+    // The bank's code after the payment is part of paying.
+    const withPayment = payStep ? await completeWithPayment(ctx, order, filing.id, me.id) : [];
+    await logActivity(ctx, actor, { action: 'filing.gov_fee_recorded', orderId: order.id, filingId: filing.id, meta: { govFeePaymentId: p!.id, amountMinor: input.amountMinor, currency: input.currency, stepTicked: payStep?.stepKey ?? null, withPayment } });
+    return { govFeePaymentId: p!.id, steps: await stepViews(ctx, filing.id, order) };
   });
 }
 
@@ -822,6 +889,7 @@ export function markSubmitted(db: Db, actor: Actor, input: { filingId: string })
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
     if (filing.submittedAt) refuse('filing_submitted');
     if (apps.length === 0) refuse('conflict');
+    if (apps.every((a) => a.status === 'ready_to_submit')) await syncAutomaticSteps(ctx, actor, order, filing);
     const [gap] = await submissionGaps(ctx, filing.id, apps, filing, order);
     if (gap) {
       const [s] = gap.stepKey ? await ctx.tx.select().from(filingSteps).where(and(eq(filingSteps.filingId, filing.id), eq(filingSteps.stepKey, gap.stepKey))) : [];

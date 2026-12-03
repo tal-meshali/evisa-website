@@ -91,8 +91,11 @@ export async function resetFilingSteps(ctx: Ctx, actor: Actor, order: OrderRow, 
   if (!filing || filing.submittedAt) return;
   const [paid] = await ctx.tx.select({ id: govFeePayments.id }).from(govFeePayments).where(eq(govFeePayments.filingId, filingId)).limit(1);
   const steps = await ctx.tx.select().from(filingSteps).where(eq(filingSteps.filingId, filingId)).for('update');
-  const reset = steps.filter((s) => s.doneAt && !(s.kind === 'payment' && paid));
+  const paymentAt = steps.findIndex((s) => s.kind === 'payment');
+  // The payment, and the bank's code right after it (part of paying), keep their ticks once money was paid.
+  const keep = (s: (typeof steps)[number]) => !!paid && (s.kind === 'payment' || (s.kind === 'otp' && paymentAt >= 0 && s.position > steps[paymentAt]!.position));
+  const reset = steps.filter((s) => s.doneAt && !keep(s));
   if (reset.length === 0) return;
-  await ctx.tx.update(filingSteps).set({ doneAt: null, doneByKind: null, doneByStaffId: null }).where(inArray(filingSteps.id, reset.map((s) => s.id)));
+  await ctx.tx.update(filingSteps).set({ doneAt: null, doneByKind: null, doneByStaffId: null, doneBasis: null }).where(inArray(filingSteps.id, reset.map((s) => s.id)));
   await logActivity(ctx, actor, { action: 'filing.steps_reset', orderId: order.id, filingId, meta: { steps: reset.map((s) => s.stepKey) } });
 }
