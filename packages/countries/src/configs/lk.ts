@@ -12,7 +12,7 @@
  *
  * NOT verified: the visible labels and their order, the group form, and every page after "Next".
  */
-import { commonFaqs, commonInfoRequestTemplates } from '../common-content';
+import { commonInfoRequestTemplates, independentFaqs } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
 import { occupation, sharedFields } from '../shared-fields';
 import type { DeclarationInput, OfferedCountryInput } from '../types';
@@ -44,21 +44,22 @@ export const lk: OfferedCountryInput = {
   // v2 (2026-11-30): covidVaccinated marked specialCategory (health). v1 is in history/lk.v1.ts.
   // v3 (2026-12-01): government child band from the local mock (illustrative); in history/lk.v3.ts.
   // v4 (2026-12-01): child band and adult fee confirmed on official pages (sources on the fee below).
-  version: 4,
+  // v5 (2026-12-03): traveler-facing copy reworded as an independent service. v4 is in history/lk.v4.ts.
+  version: 5,
   availability: 'offered',
   content: {
     name: en('Sri Lanka'),
     slug: 'sri-lanka',
     adjective: en('Sri Lankan'),
     summary: en(
-      'An electronic travel authorization (ETA) issued by the Sri Lankan government for short tourist visits. We check your application and file it for you.',
+      'An electronic travel authorization (ETA) for short tourist visits to Sri Lanka. We check your application and file it for you.',
     ),
     faqs: [
-      ...commonFaqs('the Sri Lankan government', 'the ETA'),
+      ...independentFaqs('the ETA'),
       {
-        q: en('Is there a government fee?'),
+        q: en('Is there a visa fee?'),
         a: en(
-          'For Israeli passports the government charges nothing for a 30-day tourist ETA (since 25 May 2026). An ETA is still required. You pay only our service fee, shown as a separate line.',
+          'For Israeli passports there is currently no fee for a 30-day tourist ETA (since 25 May 2026). You pay only our service fee, shown as a separate line.',
         ),
       },
     ],
@@ -197,7 +198,7 @@ export const lk: OfferedCountryInput = {
     {
       key: 'trip.departureDate',
       label: en('Departure date'),
-      hint: en('The government form does not ask for it. We use it to check the stay is 30 days or less.'),
+      hint: en('We use it to check the stay is 30 days or less.'),
       scope: 'country',
       level: 'trip',
       type: 'date',
@@ -317,7 +318,7 @@ export const lk: OfferedCountryInput = {
       // (unverified: never watched on the live site), so the only alternative is not to apply.
       specialCategory: { category: 'health', reason: 'required_by_destination_government', officialOptional: false },
       label: en('Is this traveler vaccinated against COVID-19?'),
-      hint: en('The government form asks this after the main page. We pass on your answer as you give it.'),
+      hint: en('We pass on your answer as you give it.'),
       scope: 'country',
       level: 'traveler',
       type: 'boolean',
@@ -329,7 +330,7 @@ export const lk: OfferedCountryInput = {
     {
       kind: 'passportPage',
       label: en('Passport photo page'),
-      hint: en('The government asks for no upload. We use it only to check your details before filing.'),
+      hint: en('We use it only to check your details before filing.'),
       required: true,
       accept: ['image/jpeg', 'image/png', 'image/heic', 'application/pdf'],
       maxBytes: 10 * 1024 * 1024,

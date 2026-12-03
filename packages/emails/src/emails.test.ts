@@ -189,7 +189,7 @@ describe('payment_received', () => {
   it('says what happens next', () => {
     expect(email.text).toContain('What happens next:');
     expect(email.text).toMatch(/1\. We check the details/);
-    expect(email.text).toMatch(/2\. One of our agents files the application by hand on the official Morocco government portal\. We aim to file by 3 December 2026\./);
+    expect(email.text).toMatch(/2\. One of our agents files the application for you by hand\. We aim to file by 3 December 2026\./);
     expect(email.text).toMatch(/3\. We email you when the application is filed/);
     expect(email.text).toContain('https://example.test/trips/DV-10482');
   });
@@ -238,21 +238,21 @@ describe('action_needed', () => {
 });
 
 describe('filed', () => {
-  it('says it was filed with the government on the date and may show the government reference', () => {
+  it('says it was filed on the date and may show the application reference', () => {
     const email = render('filed');
-    expect(email.text).toContain('We filed your Morocco application for 2 travelers with the government on 2 December 2026 (order DV-10482).');
-    expect(email.text).toContain('Government reference:\n\n- MA-EV-55120');
-    expect(email.text).toContain('The government now reviews the application and makes the decision.');
+    expect(email.text).toContain('We filed your Morocco application for 2 travelers on 2 December 2026 (order DV-10482).');
+    expect(email.text).toContain('Application reference:\n\n- MA-EV-55120');
+    expect(email.text).toContain('The application is now being reviewed.');
   });
 
   it('works without a reference and with several', () => {
     const ref = (reference: string) => ({ reference, checkedNotPassportNumber: true as const });
     const none = render('filed', { governmentReferences: [], travelerCount: 1 });
-    expect(none.text).not.toContain('Government reference');
-    expect(none.text).toContain('for 1 traveler with');
+    expect(none.text).not.toContain('Application reference');
+    expect(none.text).toContain('for 1 traveler on');
     const { governmentReferences: _gone, ...omitted } = EMAIL_FIXTURES.filed;
-    expect(renderEmail('filed', omitted, brand, ctx).text).not.toContain('Government reference');
-    expect(render('filed', { governmentReferences: [ref('VN-A1'), ref('VN-A2')] }).text).toContain('Government references:\n\n- VN-A1\n- VN-A2');
+    expect(renderEmail('filed', omitted, brand, ctx).text).not.toContain('Application reference');
+    expect(render('filed', { governmentReferences: [ref('VN-A1'), ref('VN-A2')] }).text).toContain('Application references:\n\n- VN-A1\n- VN-A2');
   });
 });
 

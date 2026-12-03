@@ -17,7 +17,7 @@ export interface AdjustmentRow {
   value: string;
   /** The same amount in shekels, when the government charges in another currency and a rate is known. */
   ils?: string;
-  /** Government rows: the government's stated processing time for that product and track ("Government states about 24 working hours"). */
+  /** Government rows: the government's stated processing time for that product and track ("Usually about 24 working hours"). */
   stated?: string;
 }
 export interface PriceAdjustmentsView {

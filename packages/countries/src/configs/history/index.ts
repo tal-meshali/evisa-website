@@ -18,6 +18,8 @@
  * on LK).
  * LK v3, MA v2 and VN v2: superseded on 2026-12-01 (pricing round 3: the government's stated processing time on
  * each product, child prices researched on official pages, `childPricing` recorded per government fee).
+ * LK v4, MA v3 and VN v3: superseded on 2026-12-03 (traveler-facing copy reworded so the site reads as an
+ * independent service: summaries, FAQs and hints no longer describe what the government requires or does).
  */
 import type { CountryConfigInput } from '../../types';
 import { lkV1 } from './lk.v1';
@@ -27,5 +29,8 @@ import { lkV3 } from './lk.v3';
 import { maV2 } from './ma.v2';
 import { vnV1 } from './vn.v1';
 import { vnV2 } from './vn.v2';
+import { lkV4 } from './lk.v4';
+import { maV3 } from './ma.v3';
+import { vnV3 } from './vn.v3';
 
-export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3];

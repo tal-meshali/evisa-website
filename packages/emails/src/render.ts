@@ -69,8 +69,8 @@ const builders: { [K in EmailKind]: (p: Parsed<K>, brand: EmailBrand) => EmailDo
     const svc = p.serviceFeeLines.reduce((s, l) => s + l.amountMinor, 0);
     const next = [
       'We check the details and documents you gave us. If anything is missing or unclear we email you a link to fix it.',
-      `One of our agents files the application by hand on the official ${p.destinationName} government portal${p.fileByDate ? `. We aim to file by ${formatDate(p.fileByDate)}` : ''}.`,
-      'We email you when the application is filed, and again when the government has made its decision.',
+      `One of our agents files the application for you by hand${p.fileByDate ? `. We aim to file by ${formatDate(p.fileByDate)}` : ''}.`,
+      'We email you when the application is filed, and again when there is a decision.',
     ];
     return {
       subject: `Payment received for order ${p.orderPublicNo}`,
@@ -129,15 +129,15 @@ const builders: { [K in EmailKind]: (p: Parsed<K>, brand: EmailBrand) => EmailDo
     const blocks: Block[] = [
       {
         type: 'p',
-        text: `We filed your ${p.destinationName} application for ${p.travelerCount} ${plural(p.travelerCount, 'traveler', 'travelers')} with the government on ${formatDate(p.filedOn)} (order ${p.orderPublicNo}).`,
+        text: `We filed your ${p.destinationName} application for ${p.travelerCount} ${plural(p.travelerCount, 'traveler', 'travelers')} on ${formatDate(p.filedOn)} (order ${p.orderPublicNo}).`,
       },
     ];
     if (refs.length) {
-      blocks.push({ type: 'p', text: `${plural(refs.length, 'Government reference', 'Government references')}:` });
+      blocks.push({ type: 'p', text: `${plural(refs.length, 'Application reference', 'Application references')}:` });
       blocks.push({ type: 'list', items: refs.map((r) => r.reference) });
     }
     blocks.push(
-      { type: 'p', text: 'The government now reviews the application and makes the decision. We cannot speed it up or influence it. We will email you as soon as a decision is ready.' },
+      { type: 'p', text: 'The application is now being reviewed. We cannot speed up or influence the decision. We will email you as soon as a decision is ready.' },
       { type: 'link', label: 'View your order', url: p.orderUrl },
     );
     return { subject: `Your application was filed (order ${p.orderPublicNo})`, heading: 'Your application was filed', blocks };
@@ -148,7 +148,7 @@ const builders: { [K in EmailKind]: (p: Parsed<K>, brand: EmailBrand) => EmailDo
       subject: `A decision is ready for order ${p.orderPublicNo}`,
       heading: 'A decision is ready',
       blocks: [
-        { type: 'p', text: `The government has made a decision on your ${p.destinationName} application (order ${p.orderPublicNo}).` },
+        { type: 'p', text: `There is a decision on your ${p.destinationName} application (order ${p.orderPublicNo}).` },
         { type: 'p', text: 'For your security we do not send the decision or any document by email. Sign in to see it and download the file.' },
         { type: 'link', label: 'Sign in to view', url: p.signInUrl },
       ],

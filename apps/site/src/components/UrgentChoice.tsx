@@ -19,9 +19,9 @@ export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, statu
   surcharge: Extract<PriceModifier, { kind: 'urgent' }> | null;
   per: 'traveler' | 'order';
   status?: 'saved' | 'failed';
-  /** "The Moroccan government states about 72 working hours for standard processing. The government decides." */
+  /** "Published processing time: about 72 working hours on the standard track. Actual times can be longer." */
   standardStated?: string | null;
-  /** "The Moroccan government states about 24 working hours for urgent processing. The government decides." */
+  /** "Published processing time: about 24 working hours on the urgent track. Actual times can be longer." */
   urgentStated?: string | null;
 }) {
   const adjust = surcharge?.adjust;

@@ -15,7 +15,7 @@
  * NOT verified: visible labels, field order, where sex and the address in Morocco sit on the live form,
  * how family members are added, the attachments page, review and payment.
  */
-import { commonFaqs, commonInfoRequestTemplates, photoRetakeTemplate } from '../common-content';
+import { commonInfoRequestTemplates, independentFaqs, photoRetakeTemplateIndependent } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
 import { occupation, placeOfBirth, sharedFields } from '../shared-fields';
 import type { DeclarationInput, OfferedCountryInput } from '../types';
@@ -62,18 +62,19 @@ export const ma: OfferedCountryInput = {
    * v2 (2026-12-01): express is the urgent track of the standard eVisa (Tal: urgent = the government's urgent track).
    * v3 (2026-12-01): the government's stated processing time on each product; child pricing recorded as not
    * stated by any official source. v2 is in history/ma.v2.ts.
+   * v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/ma.v3.ts.
    */
-  version: 3,
+  version: 4,
   availability: 'offered',
   content: {
     name: en('Morocco'),
     slug: 'morocco',
     adjective: en('Moroccan'),
     summary: en(
-      'An electronic visa issued by the Moroccan government for short tourist visits. We check your application and file it for you.',
+      'An electronic visa for short tourist visits to Morocco. We check your application and file it for you.',
     ),
-    faqs: commonFaqs('the Moroccan government', 'the eVisa'),
-    infoRequestTemplates: [...commonInfoRequestTemplates(), photoRetakeTemplate],
+    faqs: independentFaqs('the eVisa'),
+    infoRequestTemplates: [...commonInfoRequestTemplates(), photoRetakeTemplateIndependent],
   },
   products: [
     {
@@ -291,7 +292,7 @@ export const ma: OfferedCountryInput = {
     {
       key: 'trip.entryPoint',
       label: en('Port of entry (optional)'),
-      hint: en('The airport or port where you will enter Morocco. Helps us if the government asks.'),
+      hint: en('The airport or port where you will enter Morocco. Helps us if we are asked for it later.'),
       scope: 'country',
       level: 'trip',
       type: 'latinText',
