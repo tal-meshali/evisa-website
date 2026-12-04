@@ -240,6 +240,8 @@ export class Portal {
 
   /** Shows a banner and waits until `until()` is true (polled every second). */
   async handoff(kind: HandoffKind, message: string, until: () => Promise<boolean>, timeoutMs = this.handoffTimeoutMs): Promise<void> {
+    // The banner is up before anyone is told it is their turn.
+    await this.banner(`YOUR TURN: ${message}`, 'person');
     await this.emit({ type: 'handoff', kind, step: this.step, state: 'waiting', message });
     const deadline = Date.now() + timeoutMs;
     for (;;) {
