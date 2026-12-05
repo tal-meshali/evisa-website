@@ -93,7 +93,9 @@ export function decideTransition(facts: TransitionFacts, command: Command): Tran
       return { ok: true, from, to: 'draft' };
     }
     case 'markReady': {
-      const r = staffRefusal(facts.actor);
+      // Tal 2026-12-05: a paid application whose automatic checks all pass is ready at once (the system marks it;
+      // the traveler is responsible for their data). Staff still mark ready after overriding a failed check.
+      const r = facts.actor.kind === 'system' ? null : staffRefusal(facts.actor);
       if (r) return refuse(r);
       if (!facts.latestCheckRun) return refuse('no_check_run');
       if (facts.latestCheckRun.current === false) return refuse('checks_stale');

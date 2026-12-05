@@ -7,7 +7,7 @@ import { isUrgentTrack } from '@evisa/countries';
 import type { Db } from '../client';
 import { isServiceError, refuse, ServiceError, type RefusalCode } from '../errors';
 import { applications, filings, filingSteps, orderLines, orders, outbox, payments, priceSnapshots, refunds } from '../schema';
-import { runChecksIn } from './checks';
+import { markReadyIfChecksPass, runChecksIn } from './checks';
 import {
   cleanSystemText, configFor, enqueue, inTx, needUuid, knownSensitive, loadOrder, logActivity, orderApplications, purgeAfter, refuseSensitiveText, requireStaff, requireSystem, staffPaidGate, tripEnd,
   type PaidOnlyOption,
@@ -169,7 +169,7 @@ function markPaidOnce(db: Db, actor: Actor, input: PaymentSucceededInput): Promi
     }).where(eq(orders.id, order.id)).returning();
 
     await logActivity(ctx, actor, { action: 'order.paid', orderId: order.id, meta: { provider, productCode, urgentTrack, totalMinor: snap.totalMinor, governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, filings: filingIds.length } });
-    for (const a of await orderApplications(ctx, order.id)) await runChecksIn(ctx, actor, updated!, a, 'payment');
+    for (const a of await orderApplications(ctx, order.id)) await markReadyIfChecksPass(ctx, updated!, a.id, await runChecksIn(ctx, actor, updated!, a, 'payment'));
     await enqueue(ctx, 'order.paid', order.id, { orderId: order.id, publicNo: order.publicNo, priceSnapshotId: snap.id });
     // Paid when the country's last safe filing moment has already passed: an admin must look at once (review N8).
     if (deadline.hardDeadlineAt.getTime() <= ctx.now.getTime())

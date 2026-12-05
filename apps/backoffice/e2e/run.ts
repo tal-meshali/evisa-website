@@ -62,7 +62,7 @@ async function main() {
   let code = 1;
   try {
     // 1. Seed through the service layer as the owner, with the file store the server will use.
-    const seedEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: t.connectionString, DATABASE_ADMIN_URL: t.ownerConnectionString, FILE_STORE_DIR: dirs.files };
+    const seedEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: t.connectionString, DATABASE_ADMIN_URL: t.ownerConnectionString, FILE_STORE_DIR: dirs.files, SEED_AUTO_FILING_ORDER: existsSync(maMockScript) ? '1' : '0' };
     const seeded = await run(join(repoRoot, 'node_modules/.bin/tsx'), ['--env-file-if-exists=../../.env', 'src/seed.ts'], { cwd: join(repoRoot, 'packages/db'), env: seedEnv });
     if (seeded.code !== 0) throw new Error('seed failed');
 
@@ -80,7 +80,8 @@ async function main() {
       maMock = spawn('python3', ['-I', maMockScript], { env: { ...(mockEnv as NodeJS.ProcessEnv), MOCK_HOST: '127.0.0.1', MOCK_PORT: String(MA_MOCK_PORT), MOCK_QUIET: '1', MOCK_DECIDE_SECONDS: '3600' }, stdio: 'ignore' });
       maMockUrl = `http://127.0.0.1:${MA_MOCK_PORT}/`;
       await waitFor(`${maMockUrl}healthz`, 15_000);
-      Object.assign(appEnv, { BO_PORTAL_URL_OVERRIDE: maMockUrl, BO_BROWSER_FILING: 'mock', BO_BROWSER_FILING_HEADLESS: '1' });
+      // The debugging port lets the test play the person (CAPTCHA, test card) on the mock; never on a live run.
+      Object.assign(appEnv, { BO_PORTAL_URL_OVERRIDE: maMockUrl, BO_BROWSER_FILING: 'mock', BO_BROWSER_FILING_HEADLESS: '1', BO_BROWSER_FILING_DEBUG_PORT: '9340', BO_BROWSER_FILING_POLL_MS: '3000' });
     }
     const invites: Record<string, string> = {};
     for (const [email, role] of [['admin@staff.test', 'admin'], ['agent@staff.test', 'agent']] as const) {

@@ -68,7 +68,7 @@ async function main() {
     if (!process.env[k]) throw new Error(`${k} is not set. Run "node scripts/dev-keys.mjs >> .env" in the repo root first.`);
   // Migrations and the seed run as the owner (DATABASE_ADMIN_URL); the apps connect as the application role (DATABASE_URL).
   for (const line of await migrateFromEnv()) console.log(line);
-  const db = createDbFromEnv({ countries: devCountries(versionedCountries), fileBaseUrl: `${process.env.BACKOFFICE_URL ?? 'http://localhost:3001'}/files`, env: { ...process.env, DATABASE_URL: adminUrlFromEnv() } });
+  const db = createDbFromEnv({ countries: devCountries(versionedCountries), fileBaseUrl: `${process.env.BACKOFFICE_URL ?? 'http://localhost:3001'}/files`, env: { ...process.env, DATABASE_URL: adminUrlFromEnv() }, autoReady: false });
   try {
     const existing = await db.orm.select().from(staff);
     if (existing.some((s) => s.email === 'admin@staff.test')) {
@@ -163,6 +163,13 @@ async function main() {
     await make(pick('VN'), 1, 'rejected', true);
     // Last, so the numbers above stay as they were: a Morocco order on the government's urgent track (Express).
     if (has('MA')) await make('MA', 1, 'ready', true, true);
+    // The back office end-to-end run only: a Morocco order paid with passing checks, so the system marks it
+    // ready on its own and automatic filing starts it (Tal 2026-12-05). After the others: nothing above moves.
+    if (process.env.SEED_AUTO_FILING_ORDER === '1' && has('MA')) {
+      db.deps.autoReady = true;
+      await make('MA', 2, 'paid', false);
+      db.deps.autoReady = false;
+    }
     console.log('Done. All of it is fake data.');
   } finally {
     await db.close();

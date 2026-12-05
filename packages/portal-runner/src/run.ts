@@ -34,6 +34,10 @@ export interface RunOptions extends DriverRunOptions {
   stepTimeoutMs?: number;
   /** Screenshots (they show passport data). None by default. */
   screenshotDir?: string;
+  /** Called with the run's page once it is open, so the caller can bring the window to the front for the person. */
+  onPage?(page: Page): void;
+  /** Extra Chromium switches (for example a debugging port for a test that plays the person on the mock). */
+  launchArgs?: string[];
 }
 
 /**
@@ -58,9 +62,11 @@ export class RunRefused extends Error {
 }
 
 /** Throws `RunRefused` when the input or the options fail a guard. Nothing is opened. */
-export function preflight(input: RunInput, opts: Pick<RunOptions, 'driver' | 'allowLive'>): void {
+export function preflight(input: RunInput, opts: Pick<RunOptions, 'driver' | 'allowLive' | 'launchArgs'>): void {
   const problems = opts.driver.check(input);
   if (opts.driver.environment === 'live' && !opts.allowLive) problems.unshift('live filing is switched off');
+  // A debugging port lets another program drive the browser: never on the real portal.
+  if (opts.driver.environment === 'live' && opts.launchArgs?.some((a) => /remote-debugging/i.test(a))) problems.unshift('no debugging port on a live run');
   if (problems.length) throw new RunRefused(problems);
 }
 
@@ -77,10 +83,12 @@ export async function runFiling(input: RunInput, hooks: RunHooks, opts: RunOptio
     browser = await chromium.launch({
       headless: opts.headless ?? false,
       executablePath: opts.executablePath ?? defaultChromium(),
+      args: opts.launchArgs,
     });
     context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     page = await context.newPage();
   }
+  opts.onPage?.(page);
   if (driver.environment === 'mock') {
     await context.route('**/*', (route) => {
       const host = new URL(route.request().url()).hostname;

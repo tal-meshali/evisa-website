@@ -2,11 +2,12 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { runApplicationChecks, type Actor, type CheckOutcome } from '@evisa/core';
 import type { Db } from '../client';
 import { refuse } from '../errors';
-import { checkResults, checkRuns, documents } from '../schema';
+import { applications, checkResults, checkRuns, documents } from '../schema';
 import {
   configFor, dataKey, inTx, knownSensitive, latestRun, loadApplication, logActivity, needUuid, readAnswers, readTripAnswers, refuseSensitiveText,
   requireOwner, requireStaff, today, type ApplicationRow, type Ctx, type OrderRow,
 } from './internal';
+import { applyTransition } from './transition';
 
 export interface CheckResultView {
   id: string;
@@ -62,6 +63,23 @@ export async function runChecksIn(ctx: Ctx, actor: Actor, order: OrderRow, app: 
     runId: run!.id, applicationId: app.id, trigger, answersVersion: app.answersVersion, createdAt: run!.createdAt,
     results: rows.map(toResultView), failuresWithoutOverride: failures,
   };
+}
+
+/** The system actor that marks an application ready when its checks pass (Tal 2026-12-05). */
+export const AUTO_READY_ACTOR: Actor = { kind: 'system', id: 'auto-ready' };
+
+/**
+ * After the checks that follow the customer's own action (payment, an edit, an answered info request): a paid
+ * application in draft whose latest run has no failure is marked ready by the system, so filing starts without
+ * waiting for a person. A failure leaves it in draft for staff. Returns true when it was marked.
+ */
+export async function markReadyIfChecksPass(ctx: Ctx, order: OrderRow, applicationId: string, run: CheckRunView): Promise<boolean> {
+  if (!ctx.deps.autoReady || !order.paidAt || run.failuresWithoutOverride > 0) return false;
+  const [app] = await ctx.tx.select().from(applications).where(eq(applications.id, applicationId)).for('update');
+  if (!app || app.status !== 'draft') return false;
+  await applyTransition(ctx, AUTO_READY_ACTOR, order, app, 'markReady');
+  await logActivity(ctx, AUTO_READY_ACTOR, { action: 'application.auto_ready', orderId: order.id, applicationId: app.id, meta: { runId: run.runId, trigger: run.trigger } });
+  return true;
 }
 
 /**

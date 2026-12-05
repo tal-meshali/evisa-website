@@ -22,7 +22,7 @@ import {
   submitFiling, switchCountry, tickStep, type ScopeRef,
 } from '@/lib/services';
 import { requireStaff, type StaffSession } from '@/lib/session';
-import { cancelBrowserFiling, startBrowserFiling } from '@/lib/browser-filing';
+import { cancelBrowserFiling, claimCaptcha, startBrowserFiling } from '@/lib/browser-filing';
 import { displayName } from '@/lib/format';
 import { t } from '@/messages/en';
 import type { FormState } from '@/components/forms';
@@ -256,6 +256,20 @@ export async function startBrowserFilingAction(_p: FormState, d: FormData): Prom
   if (!s.mfaFresh) return fail(t('error.stepUp.required'), { stepUp: true });
   const r = await startBrowserFiling(s.actor, filingId);
   if (!r.ok) return fail(r.problems?.length ? t('browser.refused.problems', { problems: r.problems.join('; ') }) : t(`browser.refused.${r.code}`));
+  return goFiling(p, d, filingId, 'browser');
+}
+
+/** A worker takes the CAPTCHA of a run (or says they solved it): the browser comes to the front, the tick is theirs. */
+export async function claimCaptchaAction(_p: FormState, d: FormData): Promise<FormState> {
+  const s = await requireStaff();
+  const p = place(d);
+  const filingId = str(d, 'filingId');
+  if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
+  if (!s.mfaFresh) return fail(t('error.stepUp.required'), { stepUp: true });
+  const r = await claimCaptcha(s.actor, filingId);
+  if (!r.ok) return fail(t(`browser.claim.${r.code}`));
   return goFiling(p, d, filingId, 'browser');
 }
 

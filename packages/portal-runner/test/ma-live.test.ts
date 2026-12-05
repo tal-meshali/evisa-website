@@ -27,6 +27,7 @@ describe('live driver guards (no browser)', () => {
   it('refuses to run live unless live filing is switched on', () => {
     expect(() => preflight(realLooking(), { driver: maLiveDriver() })).toThrow(RunRefused);
     expect(() => preflight(realLooking(), { driver: maLiveDriver(), allowLive: true })).not.toThrow();
+    expect(() => preflight(realLooking(), { driver: maLiveDriver(), allowLive: true, launchArgs: ['--remote-debugging-port=9333'] })).toThrow(/debugging port/);
   });
   it('never sends test data to the real portal', () => {
     expect(looksLikeTestData(fakeInput())).toBe(true);

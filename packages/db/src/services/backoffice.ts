@@ -14,12 +14,12 @@ import {
   accessLog, activityLog, applications, consents, decisionReasons, decisions, documents, filings, filingSteps, formReports, govFeePayments, infoRequests,
   orderLines, orders, priceSnapshots, staff, type AccessPurpose, type InfoRequestItem,
 } from '../schema';
-import { runChecksIn, toResultView, type CheckRunView } from './checks';
+import { markReadyIfChecksPass, runChecksIn, toResultView, type CheckRunView } from './checks';
 import { detailsConfirmationIn, type DetailsConfirmationView } from './details';
 import { isPdfOrImage, sniffMime, storeDocument, toDocumentView, verifiedBytes, type DocumentView } from './documents';
 import {
   configFor, configOrNone, dataKey, enqueue, inTx, knownSensitive, latestRun, loadApplication, loadOrder, logAccess, logActivity, needUuid, NOTHING_KNOWN, orderApplications,
-  readAnswers, readTripAnswers, referenceIndex, refreshPurgeAfter, refuseSensitiveText, requireOwner, requireStaff, staffPaidGate, type ApplicationRow, type Ctx,
+  readAnswers, readTripAnswers, referenceIndex, refreshPurgeAfter, refuseSensitiveText, requireOwner, requireStaff, requireStaffOrFiler, staffPaidGate, type ApplicationRow, type Ctx,
   type OrderRow, type PaidOnlyOption,
 } from './internal';
 import { consentsByApplication, specialConsentGaps, statusOf, type SpecialCategoryStatus } from './sensitive';
@@ -450,11 +450,12 @@ async function loadFiling(ctx: Ctx, filingId: string) {
  * One filing for the submission and assist panels: steps, reference, fee due and paid, travelers with
  * decrypted answers, consents, and what is still missing before "mark as submitted".
  * Writes one access_log row per traveler (`purpose`, default `assist_view`).
+ * Staff, or the automatic filer (`FILER_ID`).
  * Refusals: staff_required, mfa_required, not_found, order_purged.
  */
 export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpose?: Extract<AccessPurpose, 'detail_view' | 'assist_view'> } & PaidOnlyOption): Promise<FilingView> {
   return inTx(db, async (ctx) => {
-    await requireStaff(ctx, actor);
+    await requireStaffOrFiler(ctx, actor);
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
     staffPaidGate(ctx, actor, order, input.paidOnly);
     const key = await dataKey(ctx, order);
@@ -491,6 +492,49 @@ export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpo
       consents: cons.map((c) => ({ key: c.declarationKey, version: c.version, acceptedAt: c.acceptedAt, locale: c.locale })),
       missing: filing.submittedAt ? [] : await submissionGaps(ctx, filing.id, apps, filing, order),
     };
+  });
+}
+
+// ---------------------------------------------------------------- automatic filing (Tal 2026-12-05)
+
+/**
+ * Filings the automatic filer should start: paid, not submitted, of `countryCode`, every traveler ready to
+ * submit, no step ticked by a person, and never started automatically before. Ids only. Automatic filer or staff.
+ */
+export function listFilingsToFile(db: Db, actor: Actor, input: { countryCode: string }): Promise<string[]> {
+  return inTx(db, async (ctx) => {
+    await requireStaffOrFiler(ctx, actor);
+    const rows = await ctx.tx.select({ id: filings.id }).from(filings).innerJoin(orders, eq(orders.id, filings.orderId))
+      .where(and(eq(orders.countryCode, input.countryCode), sql`${orders.paidAt} IS NOT NULL`, isNull(filings.submittedAt), isNull(filings.govReference),
+        sql`NOT EXISTS (SELECT 1 FROM ${activityLog} WHERE ${activityLog.filingId} = ${filings.id} AND ${activityLog.action} = 'filing.auto_run_started')`,
+        sql`NOT EXISTS (SELECT 1 FROM ${applications} WHERE ${applications.filingId} = ${filings.id} AND ${applications.status} <> 'ready_to_submit')`,
+        sql`EXISTS (SELECT 1 FROM ${applications} WHERE ${applications.filingId} = ${filings.id})`,
+        sql`NOT EXISTS (SELECT 1 FROM ${filingSteps} WHERE ${filingSteps.filingId} = ${filings.id} AND ${filingSteps.doneByKind} = 'staff')`))
+      .orderBy(asc(filings.createdAt));
+    return rows.map((r) => r.id);
+  });
+}
+
+/**
+ * Records that the automatic filer starts a browser run on this filing, once ever (a restart of the back office
+ * never files the same travelers on the portal twice). Refused when the filing is not ready, already submitted,
+ * has a reference, a person already ticked a step of it, or a run was started before.
+ * Refusals: staff_required, not_found, order_not_paid, filing_submitted, not_ready, auto_run_started, filing_in_hand.
+ */
+export function startAutoFiling(db: Db, actor: Actor, input: { filingId: string }): Promise<{ started: true }> {
+  return inTx(db, async (ctx) => {
+    await requireStaffOrFiler(ctx, actor);
+    const { filing, order, apps } = await loadFiling(ctx, input.filingId);
+    if (!order.paidAt) refuse('order_not_paid');
+    if (filing.submittedAt) refuse('filing_submitted');
+    const notReady = apps.find((a) => a.status !== 'ready_to_submit');
+    if (!apps.length || notReady) refuse('not_ready', { applicationId: notReady?.id ?? null });
+    const [before] = await ctx.tx.select({ id: activityLog.id }).from(activityLog).where(and(eq(activityLog.filingId, filing.id), eq(activityLog.action, 'filing.auto_run_started'))).limit(1);
+    if (before) refuse('auto_run_started');
+    const steps = await filingStepRows(ctx, filing.id, true);
+    if (filing.govReference || steps.some((s) => s.doneAt && s.doneByKind === 'staff')) refuse('filing_in_hand');
+    await logActivity(ctx, actor, { action: 'filing.auto_run_started', orderId: order.id, filingId: filing.id, meta: {} });
+    return { started: true };
   });
 }
 
@@ -669,7 +713,8 @@ export function resolveInfo(db: Db, actor: Actor, input: { applicationId: string
       await ctx.tx.update(orders).set({ promisePausedAt: null, promiseRemainingMs: null, promiseDeadlineAt: r.promiseDeadlineAt, filingDeadlineAt: r.filingDeadlineAt }).where(eq(orders.id, order.id));
     }
     await logActivity(ctx, actor, { action: 'info.resolved', orderId: order.id, applicationId: app.id, meta: { infoRequestId: open.id } });
-    return { status: t.to, failuresWithoutOverride: run.failuresWithoutOverride };
+    const ready = await markReadyIfChecksPass(ctx, order, app.id, run);
+    return { status: ready ? 'ready_to_submit' : t.to, failuresWithoutOverride: run.failuresWithoutOverride };
   });
 }
 
@@ -765,14 +810,14 @@ export function tickFilingStep(db: Db, actor: Actor, input: { filingId: string; 
  * Complete an emailed-link or one-time-code step from a message the back office read in the agency mailbox
  * (Tal 2026-12-03: the traveler's `agencyMailbox` consent covers it). Recorded as done by the system with
  * `mailbox:<messageId>` as the basis; one message completes one step, ever (unique index). The code or link
- * itself is never stored. The caller is a staff session (the page that read the mailbox).
+ * itself is never stored. The caller is a staff session (the page that read the mailbox) or the automatic filer.
  * Refusals: staff_required, mfa_required, not_found, order_not_paid, filing_submitted, not_ready,
  * step_not_found, step_not_mailbox, step_out_of_order ({ currentStepKey }), invalid_input (messageId),
  * mailbox_message_used.
  */
 export function completeMailboxStep(db: Db, actor: Actor, input: { filingId: string; stepKey: string; messageId: string }): Promise<{ steps: FilingStepView[] }> {
   return inTx(db, async (ctx) => {
-    await requireStaff(ctx, actor);
+    await requireStaffOrFiler(ctx, actor);
     const messageId = (input.messageId ?? '').trim();
     if (!messageId || messageId.length > 900 || /[\u0000-\u001f\u007f]/.test(messageId)) refuse('invalid_input', { field: 'messageId' });
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);

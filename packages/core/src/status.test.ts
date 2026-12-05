@@ -67,7 +67,7 @@ describe('status machine: guards', () => {
     for (const command of ['requestInfo', 'markReady', 'markSubmitted', 'recordDecision'] as const) {
       const status = TRANSITIONS[command].from[0]!;
       refuses(command, status, { actor: traveler }, 'staff_required');
-      refuses(command, status, { actor: system }, 'staff_required');
+      if (command !== 'markReady') refuses(command, status, { actor: system }, 'staff_required');
       refuses(command, status, { actor: { kind: 'staff', id: 's' } }, 'staff_required');
       refuses(command, status, { actor: { kind: 'staff', id: 's', role: 'admin' } }, 'mfa_required');
     }
@@ -80,6 +80,13 @@ describe('status machine: guards', () => {
     refuses('travelerResolved', 'needs_info', { unreplacedInfoItems: 1 }, 'info_items_not_replaced');
     refuses('travelerResolved', 'needs_info', { unreplacedInfoItems: undefined }, 'info_items_not_replaced');
     refuses('travelerResolved', 'needs_info', { checksRerun: false }, 'checks_not_rerun');
+  });
+
+  it('the system marks ready when the checks pass (Tal 2026-12-05), under the same check rules as staff', () => {
+    refuses('markReady', 'draft', { actor: system, latestCheckRun: { current: true, failuresWithoutOverride: 1 } }, 'check_failures');
+    refuses('markReady', 'draft', { actor: system, latestCheckRun: { current: false, failuresWithoutOverride: 0 } }, 'checks_stale');
+    refuses('markReady', 'draft', { actor: system, latestCheckRun: undefined }, 'no_check_run');
+    refuses('markReady', 'draft', { actor: system, orderPaid: false }, 'order_not_paid');
   });
 
   it('markReady needs a check run with no failure left', () => {

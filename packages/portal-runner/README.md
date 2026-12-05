@@ -2,7 +2,9 @@
 
 Files an order on a government portal in a **visible browser**. The runner fills every page and submits;
 a person does only the **CAPTCHA** and the **government payment**, in that same browser (Tal, 2026-12-03).
-Today: Morocco eVisa. The back office starts it from the submission panel (`apps/backoffice/lib/browser-filing`).
+Today: Morocco eVisa. The back office starts it on its own as soon as a filing is ready (Tal 2026-12-05: the
+customer paid and the checks passed), once per filing; the queue shows "CAPTCHA waiting", the worker takes it,
+and after the CAPTCHA the next screen is the payment page (`apps/backoffice/lib/browser-filing`).
 
 ```ts
 import { maMockDriver, maLiveDriver, runFiling } from '@evisa/portal-runner';
@@ -50,6 +52,7 @@ information", add them to `src/morocco/live.ts` with their checks, and extend `t
 - `allowSubmit: false` stops on the review page (`submitDisabled`): a dry run.
 - Never use a real application to develop: test on the mock.
 - Screenshots are off unless `screenshotDir` is set; they show passport data.
+- `launchArgs` with a debugging port is refused on a live driver (the back office passes one only on the mock, for its e2e test).
 
 ## Tests
 

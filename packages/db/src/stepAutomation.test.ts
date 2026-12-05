@@ -156,3 +156,65 @@ describe('steps the traveler consented to', () => {
     expect(draftView.steps.every((s) => s.doneBasis === null)).toBe(true);
   });
 });
+
+describe('ready at once when the checks pass (Tal 2026-12-05)', () => {
+  it('payment with passing checks marks the traveler ready by the system; the filing opens at the CAPTCHA', async () => {
+    t.db.deps.autoReady = true;
+    try {
+      const { userId } = await svc.ensureUser(t.db, system, { email: `autoready${++n}@example.test` });
+      const user: Actor = { kind: 'traveler', id: userId };
+      const order = await svc.createDraftOrder(t.db, user, { countryCode: 'MA', productCode: 'tourist-30', email: `payer-ar${n}@example.test`, travelerCount: 1, arrivalDate: '2027-01-20', exitDate: '2027-01-30' });
+      const a = order.applications[0]!;
+      await svc.saveAnswers(t.db, user, { applicationId: a.applicationId, expectedVersion: 0, answers: fixtureAnswers(++n) });
+      for (const kind of ['passportPage', 'photo']) await svc.registerDocument(t.db, user, { applicationId: a.applicationId, kind, mime: 'image/jpeg', content: JPEG });
+      await svc.saveTripAnswers(t.db, user, { orderId: order.orderId, expectedVersion: order.tripAnswersVersion, answers: { 'contact.phone': '+972501234567' } });
+      await svc.recordConsents(t.db, user, { orderId: order.orderId, consents: [{ key: 'detailsTrue', version: 1 }, { key: 'privateService', version: 2 }, { key: 'maTourism', version: 1 }, { key: 'submitToGovernment', version: 2 }, { key: 'agencyMailbox', version: 2 }] });
+      const price = await svc.freezePriceSnapshot(t.db, user, { orderId: order.orderId, fx: FIXTURE_FX });
+      const paid = await svc.markPaidFromPaymentEvent(t.db, system, {
+        type: 'payment.succeeded', id: `evt_${randomUUID()}`, provider: 'stub', providerRef: `stub_${randomUUID()}`, orderPublicNo: order.publicNo, currency: 'ILS',
+        occurredAt: new Date().toISOString(), lines: price.lines.map((l) => ({ kind: l.kind, travelerRef: l.travelerRef, amountMinor: l.amountMinor })),
+      });
+      // No staff "mark ready": the payment's checks passed, so the system did it.
+      const f = await svc.getFiling(t.db, agent, { filingId: paid.filingIds[0]! });
+      expect(f.travelers.map((x) => x.status)).toEqual(['ready_to_submit']);
+      expect(f.steps.find((s) => s.current)!.stepKey).toBe('captcha');
+      await refused(svc.markReady(t.db, agent, { applicationId: a.applicationId }), 'illegal_transition');
+    } finally {
+      t.db.deps.autoReady = false;
+    }
+  });
+});
+
+describe('the automatic filer (Tal 2026-12-05)', () => {
+  const filer: Actor = { kind: 'system', id: svc.FILER_ID };
+  it('finds ready filings, starts each once, reads and uploads for the portal, completes mailbox steps, never the CAPTCHA', async () => {
+    const o = await readyOrder(2);
+    expect(await svc.listFilingsToFile(t.db, filer, { countryCode: 'MA' })).toContain(o.filingId);
+    // Another system actor is not the filer.
+    await refused(svc.listFilingsToFile(t.db, system, { countryCode: 'MA' }), 'staff_required');
+    await refused(svc.getFiling(t.db, system, { filingId: o.filingId }), 'staff_required');
+    await svc.startAutoFiling(t.db, filer, { filingId: o.filingId });
+    // Once ever: a restart never files the same travelers twice.
+    await refused(svc.startAutoFiling(t.db, filer, { filingId: o.filingId }), 'auto_run_started');
+    expect(await svc.listFilingsToFile(t.db, filer, { countryCode: 'MA' })).not.toContain(o.filingId);
+    const f = await svc.getFiling(t.db, filer, { filingId: o.filingId });
+    const photo = f.travelers[0]!.documents.find((d) => d.kind === 'photo')!;
+    await svc.issueDocumentLink(t.db, filer, { documentId: photo.documentId, purpose: 'portal_upload' });
+    await refused(svc.issueDocumentLink(t.db, filer, { documentId: photo.documentId, purpose: 'document_open' }), 'not_found');
+    // The CAPTCHA is a person's tick; the mailbox step waits for it.
+    await refused(svc.tickFilingStep(t.db, filer, { filingId: o.filingId, stepKey: 'captcha' }), 'staff_required');
+    await refused(svc.completeMailboxStep(t.db, filer, { filingId: o.filingId, stepKey: 'openEmailLink', messageId: '<f1@portal.test>' }), 'step_out_of_order');
+    await svc.tickFilingStep(t.db, agent, { filingId: o.filingId, stepKey: 'captcha' });
+    const r = await svc.completeMailboxStep(t.db, filer, { filingId: o.filingId, stepKey: 'openEmailLink', messageId: '<f1@portal.test>' });
+    expect(byKey(r.steps, 'openEmailLink')).toMatchObject({ done: true, doneByKind: 'system' });
+    // The reference and the payment stay with staff.
+    await refused(svc.setGovernmentReference(t.db, filer, { filingId: o.filingId, reference: 'MA-F-1' }), 'staff_required');
+  });
+
+  it('does not start a filing a person already began by hand', async () => {
+    const o = await readyOrder(2);
+    await svc.tickFilingStep(t.db, agent, { filingId: o.filingId, stepKey: 'captcha' });
+    expect(await svc.listFilingsToFile(t.db, filer, { countryCode: 'MA' })).not.toContain(o.filingId);
+    await refused(svc.startAutoFiling(t.db, filer, { filingId: o.filingId }), 'filing_in_hand');
+  });
+});
