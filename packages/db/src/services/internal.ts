@@ -222,7 +222,7 @@ export async function logAccess(ctx: Ctx, actor: Actor, purpose: AccessPurpose, 
   });
 }
 
-export type OutboxTopic = 'order.paid' | 'info.requested' | 'filing.submitted' | 'decision.recorded' | 'application.status_changed' | 'application.in_process' | 'payment.unmatched' | 'admin.alert';
+export type OutboxTopic = 'order.paid' | 'info.requested' | 'filing.submitted' | 'decision.recorded' | 'application.status_changed' | 'payment.unmatched' | 'admin.alert';
 
 export async function enqueue(ctx: Ctx, topic: OutboxTopic, orderId: string, payload: Record<string, unknown>): Promise<void> {
   await ctx.tx.insert(outbox).values({ topic, orderId, payload, createdAt: ctx.now });

@@ -5,7 +5,7 @@
 import { formatDate, formatIsoDate, formatTime, israelDate, isoDaysBetween, weekdayOfIsoDate } from './format';
 import { t, tn } from '../messages/en';
 
-export type AppStatus = 'draft' | 'needs_fixes' | 'filing' | 'submitted' | 'approved' | 'rejected';
+export type AppStatus = 'draft' | 'paid' | 'needs_fixes' | 'filing' | 'submitted' | 'in_process' | 'approved' | 'rejected';
 
 export interface DeadlineInput {
   /** Status of every application of the order (all of them, not only the rows a filter shows). */
@@ -30,7 +30,7 @@ export interface DeadlineView {
 }
 
 const DECIDED = new Set<AppStatus>(['approved', 'rejected']);
-const FILED = new Set<AppStatus>(['submitted', 'approved', 'rejected']);
+const FILED = new Set<AppStatus>(['submitted', 'in_process', 'approved', 'rejected']);
 
 export function deadlineView(input: DeadlineInput, now: Date): DeadlineView {
   const { statuses } = input;

@@ -19,7 +19,8 @@ import { buildDetailCtx, kindLabel, placeFields, travelerName, viewerLabels, typ
 import { formatDate, formatIsoDate, israelDate, productWithEntries } from '@/lib/format';
 import { isUuid } from '@/lib/mapping';
 import { detailHref, isTab, ORDER_NO, type Tab } from '@/lib/paths';
-import { activity, applicationDetail, isPaidPlace, staffList, type ActivityEntry } from '@/lib/services';
+import { activity, applicationDetail, isPaidPlace, orderAttention, staffList, type ActivityEntry } from '@/lib/services';
+import { AttentionPanel } from '@/components/AttentionPanel';
 import { requireStaff } from '@/lib/session';
 import { t, type MessageKey } from '@/messages/en';
 import { UrgentTrackBadge } from '@/components/UrgentTrackBadge';
@@ -31,7 +32,7 @@ type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 const DONE: Record<string, MessageKey> = {
-  ready: 'detail.done.label', checks: 'details.checks.done', override: 'override.done', requested: 'detail.done.label', ticked: 'sub.step.done',
+  attention: 'attention.done', ready: 'detail.done.label', checks: 'details.checks.done', override: 'override.done', requested: 'detail.done.label', ticked: 'sub.step.done',
   unticked: 'sub.step.undone', reference: 'ref.saved', payment: 'fee.saved', submitted: 'sub.marked', reported: 'report.sent',
   approved: 'detail.done.label', rejected: 'detail.done.label', assigned: 'filing.assignMe.done', released: 'detail.done.label',
 };
@@ -58,6 +59,7 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
   if (!config) throw new Error('config_missing');
   const staff = await staffList(s.actor);
   const c = buildDetailCtx(s, d, config, orderNo, tab, new Date(), new Map(staff.map((x) => [x.staffId, x.displayName])));
+  const attention = await orderAttention(s.actor, d.order.orderId).catch(() => []);
   const returnQuery = (await cookies()).get('bo_queue_return')?.value ?? '';
 
   // Activity: entry count for the tab label and the page of entries.
@@ -143,6 +145,7 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
           ))}
         </section>
       ) : null}
+      <AttentionPanel flags={attention} hidden={{ orderNo, applicationId, tab }} />
       <Tabs label={t('detail.tabs')} items={tabs} current={tab} linkAs={Link} />
       {body}
       {renderDialog(c, dialog, sp, staff, filing?.filingId ?? null)}
@@ -155,7 +158,7 @@ function renderDialog(c: DetailCtx, dialog: string | undefined, sp: SP, staff: A
   const { d } = c;
   switch (dialog) {
     case 'ready':
-      return d.status === 'draft' && (d.checks?.failuresWithoutOverride ?? 1) === 0 ? <ReadyDialog c={c} /> : null;
+      return d.status === 'paid' && (d.checks?.failuresWithoutOverride ?? 1) === 0 ? <ReadyDialog c={c} /> : null;
     case 'override': {
       const check = one(sp.check);
       return c.isAdmin && check && isUuid(check) ? <OverrideDialog c={c} checkId={check} /> : null;
@@ -172,7 +175,7 @@ function renderDialog(c: DetailCtx, dialog: string | undefined, sp: SP, staff: A
       return <SubmitConfirmDialog closeHref={c.closeHref} hidden={{ ...placeFields(c), filingId }} country={c.config.content.name.en} names={names} reference={d.filing.governmentReference} />;
     }
     case 'request-info': {
-      if (d.status !== 'draft' && d.status !== 'filing') {
+      if (d.status !== 'paid' && d.status !== 'filing' && d.status !== 'submitted' && d.status !== 'in_process') {
         return (
           <RouteDialog titleId="ri-title" closeHref={c.closeHref}>
             <DialogHeader titleId="ri-title" title={t('ri.title', { name: c.name })} closeLabel={t('common.close')} />
@@ -211,7 +214,7 @@ function renderDialog(c: DetailCtx, dialog: string | undefined, sp: SP, staff: A
       );
     }
     case 'record-decision': {
-      if (d.status !== 'submitted') {
+      if (d.status !== 'submitted' && d.status !== 'in_process') {
         return (
           <RouteDialog titleId="rd-title" closeHref={c.closeHref}>
             <DialogHeader titleId="rd-title" title={t('rd.title')} closeLabel={t('common.close')} />

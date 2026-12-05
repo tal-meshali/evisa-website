@@ -17,9 +17,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function statusLabel(status: ApplicationStatus, paid: boolean): string {
   if (status === 'draft') return t(paid ? 'status.checking' : 'status.unpaid');
+  if (status === 'paid') return t('status.checking');
   if (status === 'needs_fixes') return t('status.needsInfo');
   if (status === 'filing') return t('status.ready');
   if (status === 'submitted') return t('status.filed');
+  if (status === 'in_process') return t('status.inProcess');
   return t(status === 'approved' ? 'status.approved' : 'status.refused');
 }
 
@@ -31,7 +33,7 @@ function filingTimeline({ order, config }: Loaded, filing: MyOrderDetail['filing
   const filed = !!filing.filedAt;
   if (apps.some((a) => a.status === 'needs_fixes')) {
     items.push({ key: 'check', state: 'action', title: t('tl.state.action'), meta: t(separateFilings ? 'tl.action.meta.separate' : 'tl.action.meta.together') });
-  } else if (!filed && apps.some((a) => a.status === 'draft')) {
+  } else if (!filed && apps.some((a) => a.status === 'draft' || a.status === 'paid')) {
     items.push({ key: 'check', state: 'current', title: t('tl.checking.title'), meta: t('tl.checking.meta') });
   } else if (!filed) {
     items.push({ key: 'check', state: 'current', title: t('tl.ready.title') });
@@ -66,7 +68,10 @@ function filingTimeline({ order, config }: Loaded, filing: MyOrderDetail['filing
       meta: t(approved ? 'tl.approved.meta' : 'tl.refused.meta', { date: formatDate(decision.decisionDate) }),
     });
   }
-  if (decided.some((d) => !d.decision)) items.push({ key: 'decision', state: filed ? 'current' : 'upcoming', title: t('tl.decision.title'), meta: t('tl.decision.meta', { adjective }) });
+  if (decided.some((d) => !d.decision)) {
+    const inProcess = filed && decided.some((d) => !d.decision && d.app.status === 'in_process');
+    items.push({ key: 'decision', state: filed ? 'current' : 'upcoming', title: t(inProcess ? 'tl.inProcess.title' : 'tl.decision.title'), meta: t('tl.decision.meta', { adjective }) });
+  }
   return items;
 }
 

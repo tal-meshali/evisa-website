@@ -7,12 +7,15 @@ import type { OfferedCountry } from '@evisa/countries';
 import { extensionOf } from './format';
 import type { AppStatus } from './deadline';
 
-export const STATUSES: readonly AppStatus[] = ['draft', 'needs_fixes', 'filing', 'submitted', 'approved', 'rejected'];
+/** The statuses a paid request can be in (a draft is not in the queue). */
+export const STATUSES: readonly AppStatus[] = ['paid', 'needs_fixes', 'filing', 'submitted', 'in_process', 'approved', 'rejected'];
 
 // ---------------------------------------------------------------- queue filters (DESIGN 4.2)
 
 export interface QueueFilters {
   status?: AppStatus;
+  /** `all` lists every paid request. Left out, the queue lists only what waits for a person. */
+  view?: 'all';
   country?: string;
   agent?: string;
   arrival?: '7d' | '30d';
@@ -38,6 +41,7 @@ export function parseQueueFilters(raw: Raw, offeredCodes: readonly string[]): Qu
   const page = Number.parseInt(one(raw.page) ?? '1', 10);
   return {
     status: STATUSES.includes(status as AppStatus) ? (status as AppStatus) : undefined,
+    view: one(raw.view) === 'all' ? 'all' : undefined,
     country: country && offeredCodes.includes(country) ? country : undefined,
     agent: agent === 'me' || agent === 'unassigned' || isUuid(agent) ? agent : undefined,
     arrival: arrival === '7d' || arrival === '30d' ? arrival : undefined,
@@ -53,6 +57,7 @@ export function parseQueueFilters(raw: Raw, offeredCodes: readonly string[]): Qu
 export function queueQueryString(f: Partial<QueueFilters>, opts: { includeQ?: boolean } = {}): string {
   const p = new URLSearchParams();
   if (f.status) p.set('status', f.status);
+  else if (f.view) p.set('view', f.view);
   if (f.country) p.set('country', f.country);
   if (f.agent) p.set('agent', f.agent);
   if (f.arrival) p.set('arrival', f.arrival);
@@ -65,7 +70,10 @@ export function queueQueryString(f: Partial<QueueFilters>, opts: { includeQ?: bo
   return s ? `?${s}` : '';
 }
 
-export const hasAnyFilter = (f: QueueFilters): boolean => !!(f.status || f.country || f.agent || f.arrival || f.due || f.q);
+export const hasAnyFilter = (f: QueueFilters): boolean => !!(f.status || f.view || f.country || f.agent || f.arrival || f.due || f.q);
+
+/** The default view: only requests waiting for a person. A status, a search term or `view=all` widens it. */
+export const onlyNeedsPerson = (f: Pick<QueueFilters, 'status' | 'view' | 'q'>, term?: string): boolean => !f.status && !f.view && !f.q && !term;
 
 // ---------------------------------------------------------------- queue rows → order groups (DESIGN 4.3, D8)
 

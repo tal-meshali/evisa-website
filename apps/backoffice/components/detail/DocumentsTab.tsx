@@ -15,7 +15,7 @@ import { DocumentOpen } from './DocumentOpen';
 export function DocumentsTab({ c }: { c: DetailCtx }) {
   const { d, config } = c;
   const docs = d.documents.filter((x) => !x.deleted);
-  const editable = d.status === 'draft' || d.status === 'filing';
+  const editable = d.status === 'paid' || d.status === 'filing';
   const resultFor = (id: string) => d.checks?.results.find((r) => r.documentId === id) ?? null;
 
   const row = (doc: DocumentView) => {

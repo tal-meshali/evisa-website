@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Button, Chip, Notice, Select } from '@evisa/ui';
+import { AttentionPanel } from '@/components/AttentionPanel';
 import { FilingBrowsersWaiting } from '@/components/queue/FilingBrowsersWaiting';
 import { QueueBoard } from '@/components/queue/QueueBoard';
 import { Refresher } from '@/components/Refresher';
@@ -9,6 +10,7 @@ import { offeredCountries } from '@/lib/countries';
 import { parseQueueFilters, queueQueryString, STATUSES, type QueueFilters } from '@/lib/mapping';
 import { buildQueueView, queueChrome, type QueueView } from '@/lib/queue-view';
 import { classifySearch } from '@/lib/search';
+import { orderlessAttention, type AttentionView } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { t } from '@/messages/en';
 import { assignToMeAction, searchAction } from './actions';
@@ -44,6 +46,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
 
   let view: QueueView | null = null;
   let chrome: Awaited<ReturnType<typeof queueChrome>> = { countries: [], staff: [] };
+  const orderless: AttentionView[] = await orderlessAttention(actor).catch(() => []);
   try {
     [view, chrome] = await Promise.all([buildQueueView(actor, f, term, new Date()), queueChrome(actor)]);
   } catch {
@@ -54,7 +57,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   const agentValue = f.agent ?? '';
   const sortHref = `/applications${queueQueryString({ ...f, sort: 'fileBy', dir: f.sort === 'fileBy' && f.dir === 'asc' ? 'desc' : 'asc', page: 1 })}`;
   const hidden: Record<string, string> = {};
-  for (const k of ['status', 'country', 'agent', 'arrival', 'due', 'sort', 'dir'] as const) if (f[k] && !(k === 'sort' && f.sort === 'fileBy') && !(k === 'dir' && f.dir === 'asc')) hidden[k] = String(f[k]);
+  for (const k of ['status', 'view', 'country', 'agent', 'arrival', 'due', 'sort', 'dir'] as const) if (f[k] && !(k === 'sort' && f.sort === 'fileBy') && !(k === 'dir' && f.dir === 'asc')) hidden[k] = String(f[k]);
 
   const tiles = view?.tiles;
   const dash = '–';
@@ -62,7 +65,11 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   const chromeRows = (
     <>
       <FilingBrowsersWaiting />
+      <AttentionPanel flags={orderless} />
       <nav className="bo-tiles" aria-label={t('queue.tiles.label')}>
+        <Tile label={t('queue.task.captcha')} value={view ? view.tasks.captcha : dash} tone="warning" to="/applications" current={false} />
+        <Tile label={t('queue.task.payment')} value={view ? view.tasks.payment : dash} tone="warning" to="/applications" current={false} />
+        <Tile label={t('queue.task.attention')} value={view ? view.tasks.attention : dash} tone="danger" to="/applications" current={false} />
         <Tile label={t('queue.tile.overdue')} value={tiles ? tiles.overdue : dash} tone="danger" to={href({ due: 'overdue' })} current={f.due === 'overdue'} />
         <Tile label={t('queue.tile.today')} value={tiles ? tiles.dueToday : dash} tone="warning" to={href({ due: 'today' })} current={f.due === 'today'} />
         <Tile label={t('queue.tile.unassigned')} value={tiles ? tiles.unassigned : dash} to={href({ agent: 'unassigned' })} current={f.agent === 'unassigned'} />
@@ -72,13 +79,14 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
       </nav>
       <div className="bo-toolbar">
         <div className="bo-toolbar__group" role="group" aria-label={t('queue.filter.status')}>
-          <Chip href={href({ ...f, status: undefined })} current={!f.status} count={view ? view.countAll : dash} linkAs={Link}>{t('queue.filter.all')}</Chip>
+          <Chip href={href({ ...f, status: undefined, view: undefined })} current={!f.status && !f.view} count={view ? view.tasks.total : dash} linkAs={Link} data-view="tasks">{t('queue.filter.tasks')}</Chip>
+          <Chip href={href({ ...f, status: undefined, view: 'all' })} current={!f.status && f.view === 'all'} count={view ? view.countAll : dash} linkAs={Link} data-view="all">{t('queue.filter.all')}</Chip>
           {STATUSES.map((s) => (
             <Chip key={s} href={href({ ...f, status: s })} current={f.status === s} count={view ? view.counts[s] ?? 0 : dash} linkAs={Link} data-status={s}>{t(`status.${s}`)}</Chip>
           ))}
         </div>
         <form method="get" action="/applications" className="bo-toolbar__filters">
-          {f.status ? <input type="hidden" name="status" value={f.status} /> : null}
+          {f.status ? <input type="hidden" name="status" value={f.status} /> : f.view ? <input type="hidden" name="view" value={f.view} /> : null}
           {f.due ? <input type="hidden" name="due" value={f.due} /> : null}
           {f.q ? <input type="hidden" name="q" value={f.q} /> : null}
           {f.sort !== 'fileBy' ? <input type="hidden" name="sort" value={f.sort} /> : null}
@@ -125,7 +133,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         filters={hidden}
         q={f.q ?? ''}
         clearHref="/applications"
-        searchAllHref={f.q && f.status ? href({ ...f, status: undefined }) : null}
+        searchAllHref={f.q && f.status ? href({ ...f, status: undefined, view: 'all' }) : null}
         sortHref={sortHref}
         sort={f.sort === 'fileBy' ? (f.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
         searchAction={searchAction}

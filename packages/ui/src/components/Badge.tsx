@@ -20,23 +20,27 @@ export function Badge({ tone = 'neutral', icon, className, children, ...rest }: 
   );
 }
 
-/** The six application statuses of CONTRACTS.md. */
-export type ApplicationStatus = 'draft' | 'needs_fixes' | 'filing' | 'submitted' | 'approved' | 'rejected';
+/** The eight application statuses of CONTRACTS.md. */
+export type ApplicationStatus = 'draft' | 'paid' | 'needs_fixes' | 'filing' | 'submitted' | 'in_process' | 'approved' | 'rejected';
 
 export const applicationStatuses: readonly ApplicationStatus[] = [
   'draft',
+  'paid',
   'needs_fixes',
   'filing',
   'submitted',
+  'in_process',
   'approved',
   'rejected',
 ];
 
 const statusLook: Record<ApplicationStatus, { tone: BadgeTone; icon: IconName }> = {
   draft: { tone: 'neutral', icon: 'draft' },
+  paid: { tone: 'neutral', icon: 'check' },
   needs_fixes: { tone: 'needs-info', icon: 'alert' },
   filing: { tone: 'ready', icon: 'arrowUp' },
   submitted: { tone: 'submitted', icon: 'clock' },
+  in_process: { tone: 'submitted', icon: 'clock' },
   approved: { tone: 'approved', icon: 'check' },
   rejected: { tone: 'rejected', icon: 'close' },
 };
@@ -44,9 +48,11 @@ const statusLook: Record<ApplicationStatus, { tone: BadgeTone; icon: IconName }>
 /** Internal status names in English. Apps pass `label` or `labels` from their messages module. */
 export const defaultStatusLabels: Record<ApplicationStatus, string> = {
   draft: 'Draft',
-  needs_fixes: 'Needs info',
-  filing: 'Ready to submit',
+  paid: 'Paid',
+  needs_fixes: 'Needs fixes',
+  filing: 'Filing',
   submitted: 'Submitted',
+  in_process: 'In process',
   approved: 'Approved',
   rejected: 'Rejected',
 };

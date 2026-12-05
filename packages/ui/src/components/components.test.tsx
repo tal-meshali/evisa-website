@@ -185,12 +185,14 @@ describe('Badge / StatusBadge', () => {
   it('Badge is neutral by default', () => {
     expect(html(<Badge>By hand</Badge>)).toBe('<span class="dv-badge">By hand</span>');
   });
-  it('renders the six statuses with class, icon and label', () => {
+  it('renders the eight statuses with class, icon and label', () => {
     const expected: Record<string, [string, string]> = {
       draft: ['dv-badge', 'Draft'],
-      needs_fixes: ['dv-badge dv-badge--needs-info', 'Needs info'],
-      filing: ['dv-badge dv-badge--ready', 'Ready to submit'],
+      paid: ['dv-badge', 'Paid'],
+      needs_fixes: ['dv-badge dv-badge--needs-info', 'Needs fixes'],
+      filing: ['dv-badge dv-badge--ready', 'Filing'],
       submitted: ['dv-badge dv-badge--submitted', 'Submitted'],
+      in_process: ['dv-badge dv-badge--submitted', 'In process'],
       approved: ['dv-badge dv-badge--approved', 'Approved'],
       rejected: ['dv-badge dv-badge--rejected', 'Rejected'],
     };

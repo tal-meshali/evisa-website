@@ -34,7 +34,7 @@ export function DetailsTab({ c }: { c: DetailCtx }) {
   for (const r of results) if (r.fieldKey) byField.set(r.fieldKey, [...(byField.get(r.fieldKey) ?? []), r]);
   const fieldKeys = new Set(config.fields.map((f) => f.key));
   const general = results.filter((r) => !r.fieldKey || !fieldKeys.has(r.fieldKey));
-  const editable = d.status === 'draft' || d.status === 'filing';
+  const editable = d.status === 'paid' || d.status === 'filing';
 
   const failActions = (r: CheckResultView, f: { key: string; type: 'field' | 'document' }): ReactNode => (
     <span className="bo-kv-actions">

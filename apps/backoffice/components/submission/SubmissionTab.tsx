@@ -336,7 +336,7 @@ export async function SubmissionTab(p: SubmissionProps) {
               <li key={x.applicationId} className="bo-row">
                 <span>{nameOf(x.applicationId)}</span>
                 <BoStatusBadge status={x.status} />
-                {x.status === 'submitted' ? <Link className="dv-btn dv-btn--primary dv-btn--sm" href={detailHref(order.orderNo, x.applicationId, 'submission', { dialog: 'record-decision' })}>{t('sub.decision.open', { name: nameOf(x.applicationId) })}</Link> : null}
+                {x.status === 'submitted' || x.status === 'in_process' ? <Link className="dv-btn dv-btn--primary dv-btn--sm" href={detailHref(order.orderNo, x.applicationId, 'submission', { dialog: 'record-decision' })}>{t('sub.decision.open', { name: nameOf(x.applicationId) })}</Link> : null}
               </li>
             ))}
           </ul>

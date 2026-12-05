@@ -16,6 +16,8 @@ export interface MailboxMessage {
   subject: string;
   text: string;
   html: string | null;
+  /** PDF and image attachments (the status watcher stores an approval's visa file from here). Held in memory only. */
+  attachments?: Array<{ filename: string; mime: string; bytes: Uint8Array }>;
 }
 
 export type MailboxStepKind = 'emailLink' | 'otp';
@@ -110,6 +112,6 @@ function decodeEntities(s: string): string {
   return s.replace(/&amp;/g, '&').replace(/&#x2F;/gi, '/').replace(/&#47;/g, '/').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
-function htmlToText(html: string): string {
+export function htmlToText(html: string): string {
   return decodeEntities(html.replace(/<(br|\/p|\/div|\/tr|\/h\d)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' '));
 }

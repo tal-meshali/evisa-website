@@ -51,7 +51,7 @@ beforeEach(() => { t.db.deps.autoReady = true; t.setNow(START); });
 afterEach(() => { t.db.deps.autoReady = false; });
 
 /** A customer applies and pays. Nothing else is done by anyone. */
-async function paidOrder(country: string, count = 1, over?: Record<string, unknown>, payAt?: Date) {
+async function paidOrder(country: string, count = 1, over?: Parameters<typeof fixtureAnswers>[1], payAt?: Date) {
   const { userId } = await svc.ensureUser(t.db, system, { email: `flow${++n}@example.test` });
   const user: Actor = { kind: 'traveler', id: userId };
   const order = await svc.createDraftOrder(t.db, user, { countryCode: country, productCode: PRODUCT[country]!, email: `payer-flow${n}@example.test`, travelerCount: count, arrivalDate: '2027-01-20', exitDate: '2027-01-30' });
@@ -225,7 +225,6 @@ describe('status watching: government emails', () => {
     const m = mail({ kind: 'in_process', filingId: o.filingId });
     expect(await svc.applyGovernmentEmail(t.db, watcher, m)).toEqual({ outcome: 'in_process', already: false });
     for (const id of o.appIds) expect(await statusOf(id)).toBe('in_process');
-    expect((await topics(o.orderId)).filter((x) => x === 'application.in_process')).toHaveLength(2);
     expect(await svc.applyGovernmentEmail(t.db, watcher, m)).toEqual({ outcome: 'in_process', already: true });
     // A second "under review" email changes nothing.
     expect(await svc.applyGovernmentEmail(t.db, watcher, mail({ kind: 'in_process', filingId: o.filingId }))).toEqual({ outcome: 'noted', already: false });

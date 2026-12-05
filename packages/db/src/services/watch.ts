@@ -115,7 +115,7 @@ const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f]/g, ' 
 /**
  * Apply one government email, once ever.
  *   received     noted (the request is already Submitted)
- *   in_process   every traveler of the filing still Submitted goes to In process; the customer is told
+ *   in_process   every traveler of the filing still Submitted goes to In process (My trips shows it)
  *   correction   "needs attention": a worker reads what is asked and sends the customer a fix request
  *   approved     with the visa file attached and one traveler waiting: the decision is recorded, the file is
  *                stored unchanged and the customer gets the download link. Otherwise "needs attention"
@@ -178,7 +178,7 @@ export async function applyGovernmentEmail(db: Db, actor: Actor, input: Governme
           const waiting = apps.filter((a) => a.status === 'submitted');
           for (const a of waiting) {
             await applyTransition(ctx, actor, order, a, 'acknowledge', { basis });
-            await enqueue(ctx, 'application.in_process', order.id, { orderId: order.id, publicNo: order.publicNo, applicationId: a.id, filingId: filing.id });
+            
           }
           if (waiting.length) {
             outcome = 'in_process';

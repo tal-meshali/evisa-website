@@ -310,7 +310,7 @@ export function ComponentSections({ p }: { p: string }) {
         <Cluster gap={2} role="group" aria-label="Filter by status">
           <Chip pressed count={42}>All</Chip>
           <Chip pressed={false} count={6}>Draft</Chip>
-          <Chip href="#needs-info" count={5}>Needs info (link)</Chip>
+          <Chip href="#needs-info" count={5}>Needs fixes (link)</Chip>
           <Chip href="#ready" current count={9}>Ready (current link)</Chip>
           <Chip pressed icon="check">Approved</Chip>
           <Chip pressed={false} icon="close">Refused</Chip>
@@ -399,7 +399,7 @@ export function ComponentSections({ p }: { p: string }) {
               <Checkbox size="sm" defaultChecked>Face photo</Checkbox>
               <Checkbox size="sm">Passport page</Checkbox>
             </Fieldset>
-            <Notice>Sending changes the status to <strong>Needs info</strong> and emails the traveler a direct link to the fix.</Notice>
+            <Notice>Sending changes the status to <strong>Needs fixes</strong> and emails the traveler a direct link to the fix.</Notice>
           </DialogBody>
           <DialogFooter>
             <LinkButton href="#cancel" variant="secondary" size="sm">Cancel</LinkButton>
@@ -493,8 +493,8 @@ export function QueueScreen({ theme }: { theme: 'light' | 'dark' }) {
       <Cluster gap={2} role="group" aria-label="Filter by status">
         <Chip pressed count={42}>All</Chip>
         <Chip pressed={false} count={6}>Draft</Chip>
-        <Chip pressed={false} count={5}>Needs info</Chip>
-        <Chip pressed={false} count={9}>Ready to submit</Chip>
+        <Chip pressed={false} count={5}>Needs fixes</Chip>
+        <Chip pressed={false} count={9}>Filing</Chip>
         <Chip pressed={false} count={18}>Submitted</Chip>
         <span className="dv-spacer" />
         <Select size="sm" wrapClassName="dv-filter" aria-label="Country"><option>All countries</option></Select>

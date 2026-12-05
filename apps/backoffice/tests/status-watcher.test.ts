@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders } from '../lib/status-watcher/classify';
+
+const mail = (subject: string, text = '') => ({ subject, text, html: null });
+
+describe('status watcher: who sent it', () => {
+  it('accepts the portal host and its subdomains only', () => {
+    expect(isPortalSender('noreply@acces-maroc.ma', ['acces-maroc.ma'])).toBe(true);
+    expect(isPortalSender('NoReply@mail.acces-maroc.ma', ['acces-maroc.ma'])).toBe(true);
+    expect(isPortalSender('noreply@acces-maroc.ma.evil.example', ['acces-maroc.ma'])).toBe(false);
+    expect(isPortalSender('noreply@notacces-maroc.ma', ['acces-maroc.ma'])).toBe(false);
+    expect(isPortalSender('no address', ['acces-maroc.ma'])).toBe(false);
+  });
+  it('accepts listed extra senders (an address or a host)', () => {
+    const extra = parseSenders(' Visa@Gov-Mail.example , notices.example, not a host ');
+    expect(extra).toEqual(['visa@gov-mail.example', 'notices.example']);
+    expect(isPortalSender('visa@gov-mail.example', [], extra)).toBe(true);
+    expect(isPortalSender('other@gov-mail.example', [], extra)).toBe(false);
+    expect(isPortalSender('a@sub.notices.example', [], extra)).toBe(true);
+  });
+});
+
+describe('status watcher: which request', () => {
+  const filings = [{ reference: 'ISR-26-000111' }, { reference: 'ISR-26-000112' }];
+  it('finds the one reference named as a whole token', () => {
+    expect(findReference(mail('Application isr-26-000111 update'), filings)).toBe(filings[0]);
+    expect(findReference(mail('Update', 'Your request ISR-26-000112.'), filings)).toBe(filings[1]);
+  });
+  it('matches nothing for a longer token, two references, or none', () => {
+    expect(findReference(mail('Application ISR-26-0001119'), filings)).toBeNull();
+    expect(findReference(mail('ISR-26-000111 and ISR-26-000112'), filings)).toBeNull();
+    expect(findReference(mail('Your application'), filings)).toBeNull();
+  });
+});
+
+describe('status watcher: what it says', () => {
+  it.each([
+    ['Your application has been received', 'received'],
+    ['Payment received for your eVisa', 'received'],
+    ['Your application is under review', 'in_process'],
+    ['Votre demande est en cours de traitement', 'in_process'],
+    ['Your eVisa has been approved', 'approved'],
+    ['Votre e-visa a été accordée', 'approved'],
+    ['Your application was rejected', 'rejected'],
+    ['Your visa application has been refused', 'rejected'],
+    ['Additional documents are needed for your application', 'correction'],
+    ['Your application is incomplete', 'correction'],
+    ['Newsletter: travel tips', 'unrecognised'],
+    ['Your verification code is 123456', 'unrecognised'],
+  ])('%s → %s', (subject, kind) => {
+    expect(classifyStatusEmail(mail(subject))).toBe(kind);
+  });
+  it('lets a decision win over quoted history, and refuses to pick between two decisions', () => {
+    expect(classifyStatusEmail(mail('Decision', 'Your application was received on 1 May and has now been approved.'))).toBe('approved');
+    expect(classifyStatusEmail(mail('Decision', 'It was not approved. Additional documents were missing.'))).toBe('unrecognised');
+    expect(classifyStatusEmail(mail('Status', 'Applications are either approved or rejected within 72 hours.'))).toBe('unrecognised');
+  });
+});
+
+describe('status watcher: the visa file', () => {
+  const pdf = { filename: 'evisa.pdf', mime: 'application/pdf', bytes: new Uint8Array([1, 2, 3]) };
+  const png = { filename: 'logo.png', mime: 'image/png', bytes: new Uint8Array([1]) };
+  it('takes the only PDF, or the only image when there is no PDF', () => {
+    expect(decisionFile([pdf, png])).toEqual({ bytes: pdf.bytes, mime: 'application/pdf' });
+    expect(decisionFile([png])).toEqual({ bytes: png.bytes, mime: 'image/png' });
+  });
+  it('takes none when it cannot tell', () => {
+    expect(decisionFile([pdf, pdf])).toBeNull();
+    expect(decisionFile([png, png])).toBeNull();
+    expect(decisionFile([])).toBeNull();
+    expect(decisionFile([{ filename: 'x.zip', mime: 'application/zip', bytes: new Uint8Array([1]) }])).toBeNull();
+  });
+});

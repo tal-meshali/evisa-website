@@ -1014,7 +1014,7 @@ export function markSubmitted(db: Db, actor: Actor, input: { filingId: string })
  * The government confirmed it is processing the filing: every traveler of it goes submitted → in_process.
  * Written by the mailbox watcher from an email of the portal's own sender that names the reference (`basis`
  * `mailbox:<Message-ID>`), or by staff who saw it on the portal (the basis is then their staff id).
- * Travelers of the filing in another status are left alone. Queues `application.in_process` per traveler moved.
+ * Travelers of the filing in another status are left alone. No traveler email: My trips shows it.
  * Refusals: staff_required, mfa_required, not_found, illegal_transition (nobody in the filing is `submitted`),
  * invalid_input (basis).
  */
@@ -1028,7 +1028,6 @@ export function acknowledgeFiling(db: Db, actor: Actor, input: { filingId: strin
     if (waiting.length === 0) refuse('illegal_transition', { status: apps[0]?.status ?? null });
     for (const a of waiting) {
       await applyTransition(ctx, actor, order, a, 'acknowledge', { basis });
-      await enqueue(ctx, 'application.in_process', order.id, { orderId: order.id, publicNo: order.publicNo, applicationId: a.id, filingId: filing.id });
     }
     await logActivity(ctx, actor, { action: 'filing.in_process', orderId: order.id, filingId: filing.id, meta: { applications: waiting.length, basis: basis.slice(0, 300) } });
     await settleAttentionIn(ctx, actor, { filingId: filing.id }, ['no_news'], 'The government confirmed it is processing the request.');

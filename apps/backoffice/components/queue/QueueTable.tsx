@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Due, StatusBadge, Table, TableEmpty, TableMuted, Td, Th, THead, Tr } from '@evisa/ui';
+import { Badge, Due, StatusBadge, Table, TableEmpty, TableMuted, Td, Th, THead, Tr } from '@evisa/ui';
 import type { DeadlineView } from '@/lib/deadline';
 import type { QueueGroupView } from '@/lib/queue-view';
 import { t } from '@/messages/en';
@@ -19,8 +19,8 @@ export function DeadlineCell({ view }: { view: DeadlineView }) {
 }
 
 const statusLabels = {
-  draft: t('status.draft'), needs_fixes: t('status.needs_fixes'), filing: t('status.filing'),
-  submitted: t('status.submitted'), approved: t('status.approved'), rejected: t('status.rejected'),
+  draft: t('status.draft'), paid: t('status.paid'), needs_fixes: t('status.needs_fixes'), filing: t('status.filing'),
+  submitted: t('status.submitted'), in_process: t('status.in_process'), approved: t('status.approved'), rejected: t('status.rejected'),
 };
 export const BoStatusBadge = ({ status }: { status: keyof typeof statusLabels }) => <StatusBadge status={status} labels={statusLabels} />;
 
@@ -62,6 +62,7 @@ export function QueueTable({ groups, empty, sortHref, sort, renderAssign }: Queu
               </th>
               <Td>
                 <BoStatusBadge status={r.status} />
+                {r.task ? <> <Badge tone="needs-info" icon={r.task.kind === 'attention' ? 'alert' : 'clock'} data-task={r.task.kind}>{r.task.label}</Badge></> : null}
                 {r.failedChecks ? <> <TableMuted>{r.failedChecks}</TableMuted></> : null}
               </Td>
               {i === 0 ? (
