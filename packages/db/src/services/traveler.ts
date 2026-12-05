@@ -124,9 +124,9 @@ export function recordPassportScan(db: Db, actor: Actor, input: { applicationId:
     const { app, order } = await loadApplication(ctx, input.applicationId);
     requireOwner(actor, order);
     if (order.purgedAt) refuse('order_purged');
-    if (app.status !== 'draft' && app.status !== 'needs_info') refuse('not_editable', { status: app.status });
+    if (app.status !== 'draft' && app.status !== 'needs_fixes') refuse('not_editable', { status: app.status });
     // After payment the scan can be replaced only while an agent is waiting for the traveler.
-    if (order.paidAt && app.status !== 'needs_info') refuse('not_editable', { status: app.status, reason: 'paid' });
+    if (order.paidAt && app.status !== 'needs_fixes') refuse('not_editable', { status: app.status, reason: 'paid' });
     if (app.answersVersion !== input.expectedVersion) refuse('version_conflict', { currentVersion: app.answersVersion });
     const parsed = parseMrzTd3(input.mrz, { currentYear: ctx.now.getUTCFullYear() });
     if (!parsed.ok) return { outcome: 'unreadable' as const, reason: parsed.reason };

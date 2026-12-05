@@ -37,7 +37,7 @@ test('paid → ready by the system → the run starts on its own → CAPTCHA →
   const o = await autoOrder();
   // Ready without any staff "mark ready": the payment's checks passed.
   const apps = await sql<{ status: string }>('SELECT status FROM applications WHERE order_id = $1', [o.id]);
-  expect(apps.map((a) => a.status)).toEqual(['ready_to_submit', 'ready_to_submit']);
+  expect(apps.map((a) => a.status)).toEqual(['filing', 'filing']);
   const ready = await sql<{ actor_id: string }>(`SELECT actor_id FROM activity_log WHERE order_id = $1 AND action = 'status.markReady'`, [o.id]);
   expect(ready.map((r) => r.actor_id)).toEqual(['auto-ready', 'auto-ready']);
 

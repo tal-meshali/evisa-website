@@ -17,8 +17,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function statusLabel(status: ApplicationStatus, paid: boolean): string {
   if (status === 'draft') return t(paid ? 'status.checking' : 'status.unpaid');
-  if (status === 'needs_info') return t('status.needsInfo');
-  if (status === 'ready_to_submit') return t('status.ready');
+  if (status === 'needs_fixes') return t('status.needsInfo');
+  if (status === 'filing') return t('status.ready');
   if (status === 'submitted') return t('status.filed');
   return t(status === 'approved' ? 'status.approved' : 'status.refused');
 }
@@ -29,7 +29,7 @@ function filingTimeline({ order, config }: Loaded, filing: MyOrderDetail['filing
   const apps = order.applications.filter((a) => filing.applicationIds.includes(a.applicationId));
   const items: TimelineItem[] = [{ key: 'paid', state: 'done', title: t('tl.paid.title'), meta: order.paidAt ? formatInstant(order.paidAt, true) : undefined }];
   const filed = !!filing.filedAt;
-  if (apps.some((a) => a.status === 'needs_info')) {
+  if (apps.some((a) => a.status === 'needs_fixes')) {
     items.push({ key: 'check', state: 'action', title: t('tl.state.action'), meta: t(separateFilings ? 'tl.action.meta.separate' : 'tl.action.meta.together') });
   } else if (!filed && apps.some((a) => a.status === 'draft')) {
     items.push({ key: 'check', state: 'current', title: t('tl.checking.title'), meta: t('tl.checking.meta') });
@@ -206,7 +206,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
   const rank = (e: (typeof entries)[number]) => {
     const { order } = e.loaded;
     if (!order.paidAt) return 2;
-    if (order.applications.some((a) => a.status === 'needs_info')) return 0;
+    if (order.applications.some((a) => a.status === 'needs_fixes')) return 0;
     return order.applications.every((a) => a.status === 'approved' || a.status === 'rejected') || order.purged ? 3 : 1;
   };
   entries.sort((a, b) => rank(a) - rank(b) || (a.loaded.order.arrivalDate ?? '9999').localeCompare(b.loaded.order.arrivalDate ?? '9999'));

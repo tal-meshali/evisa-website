@@ -34,7 +34,7 @@ export function DetailsTab({ c }: { c: DetailCtx }) {
   for (const r of results) if (r.fieldKey) byField.set(r.fieldKey, [...(byField.get(r.fieldKey) ?? []), r]);
   const fieldKeys = new Set(config.fields.map((f) => f.key));
   const general = results.filter((r) => !r.fieldKey || !fieldKeys.has(r.fieldKey));
-  const editable = d.status === 'draft' || d.status === 'ready_to_submit';
+  const editable = d.status === 'draft' || d.status === 'filing';
 
   const failActions = (r: CheckResultView, f: { key: string; type: 'field' | 'document' }): ReactNode => (
     <span className="bo-kv-actions">
@@ -113,7 +113,7 @@ export function DetailsTab({ c }: { c: DetailCtx }) {
           </ActionForm>
         ) : null}
       </div>
-      {d.status === 'needs_info' ? <Notice tone="warning">{t('details.editing')}</Notice> : null}
+      {d.status === 'needs_fixes' ? <Notice tone="warning">{t('details.editing')}</Notice> : null}
       {cards.map((card) => (
         <section key={card.id} className="bo-card" aria-labelledby={`card-${card.id}`}>
           <div className="bo-card__head">

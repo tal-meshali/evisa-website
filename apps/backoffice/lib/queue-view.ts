@@ -53,7 +53,7 @@ export interface QueueView {
   capped: boolean;
 }
 
-const OPEN = new Set<AppStatus>(['draft', 'needs_info', 'ready_to_submit']);
+const OPEN = new Set<AppStatus>(['draft', 'needs_fixes', 'filing']);
 
 export async function buildQueueView(actor: StaffActor, f: QueueFilters, term: string | undefined, now: Date): Promise<QueueView> {
   const [page, everything] = await Promise.all([queuePage(actor, f, term), queueEverything(actor)]);

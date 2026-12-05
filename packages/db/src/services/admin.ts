@@ -53,10 +53,10 @@ export function setCountryState(db: Db, actor: Actor, input: { countryCode?: str
   });
 }
 
-/** Paid orders of a country with at least one traveler not yet decided (draft, needs_info, ready_to_submit, submitted). */
+/** Paid orders of a country with at least one traveler not yet decided (paid, needs_fixes, filing, submitted, in_process). */
 async function openOrdersIn(ctx: Ctx, code: string): Promise<number> {
   const [n] = (await ctx.tx.execute(sql`SELECT count(DISTINCT o.id)::int AS n FROM orders o JOIN applications a ON a.order_id = o.id
-    WHERE o.country_code = ${code} AND o.paid_at IS NOT NULL AND a.status IN ('draft', 'needs_info', 'ready_to_submit', 'submitted')`)).rows as Array<{ n: number }>;
+    WHERE o.country_code = ${code} AND o.paid_at IS NOT NULL AND a.status IN ('paid', 'needs_fixes', 'filing', 'submitted', 'in_process')`)).rows as Array<{ n: number }>;
   return n?.n ?? 0;
 }
 
@@ -164,7 +164,7 @@ export function purgeExpired(db: Db, actor: Actor, input: { now?: Date; limit?: 
     else requireSystem(actor);
     const now = input.now ?? ctx.now;
     const due = await ctx.tx.select().from(orders).where(and(isNull(orders.purgedAt), lte(orders.purgeAfter, now),
-      sql`NOT EXISTS (SELECT 1 FROM applications a WHERE a.order_id = ${orders.id} AND a.status = 'submitted')`))
+      sql`NOT EXISTS (SELECT 1 FROM applications a WHERE a.order_id = ${orders.id} AND a.status IN ('submitted', 'in_process'))`))
       .orderBy(asc(orders.purgeAfter)).limit(input.limit ?? 200).for('update', { skipLocked: true });
     let filesDeleted = 0;
     for (const o of due) {

@@ -3,7 +3,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
-  findSensitiveInText, isIsoDate, modeIsTracked, modeIsWaypoint, type StepMode, isOrderNumber, pausePromise, POLICY, resumePromise, zonedDate,
+  findSensitiveInText, isIsoDate, modeIsTracked, modeIsWaypoint, type StepMode, isOrderNumber, POLICY, resumePromise, zonedDate,
   type Actor, type Answers, type ApplicationStatus, type DecisionOutcome, APPLICATION_STATUSES,
 } from '@evisa/core';
 import { blindIndex, normalizePassportNumber } from '@evisa/core/server';
@@ -11,10 +11,12 @@ import { isUrgentTrack, type GovernmentProcessing } from '@evisa/countries';
 import type { Db } from '../client';
 import { refuse } from '../errors';
 import {
-  accessLog, activityLog, applications, consents, decisionReasons, decisions, documents, filings, filingSteps, formReports, govFeePayments, infoRequests,
+  accessLog, activityLog, applications, consents, decisionReasons, decisions, documents, filings, filingSteps, formReports, govFeePayments, infoRequests, mailboxEvents,
   orderLines, orders, priceSnapshots, staff, type AccessPurpose, type InfoRequestItem,
 } from '../schema';
-import { markReadyIfChecksPass, runChecksIn, toResultView, type CheckRunView } from './checks';
+import { openAttentionByOrder, raiseAttentionIn, settleAttentionIn, type AttentionKind } from './attention';
+import { runChecksIn, settleAfterChecks, toResultView, type CheckRunView } from './checks';
+import { openFixRequest } from './fixes';
 import { detailsConfirmationIn, type DetailsConfirmationView } from './details';
 import { isPdfOrImage, sniffMime, storeDocument, toDocumentView, verifiedBytes, type DocumentView } from './documents';
 import {
@@ -39,8 +41,17 @@ export function listStaff(db: Db, actor: Actor, input: { includeInactive?: boole
   });
 }
 
+/** What a person is asked to do on a request, if anything (plan, "Where a person is needed"). */
+export type QueueTask = 'captcha' | 'payment' | 'attention';
+
 export interface QueueInput {
   status?: ApplicationStatus;
+  /**
+   * `person`: only requests that need a person now: in filing (the CAPTCHA or the government payment waits, or
+   * the filing is finished by hand), or with an open "needs attention" flag. A request the automation is
+   * carrying by itself is not in it.
+   */
+  needs?: 'person';
   /** ISO alpha-2 destination. */
   country?: string;
   /** `me`, `unassigned`, or a staff id. */
@@ -70,6 +81,13 @@ export interface QueueRow {
   filedAt: Date | null; decidedOn: string | null;
   /** How the search term matched this row. A passport match never reveals the number. */
   matchedBy: 'name' | 'order' | 'reference' | 'passport' | null;
+  /**
+   * The task waiting for a person: `captcha` (in filing, the CAPTCHA step is open), `payment` (in filing, the
+   * CAPTCHA is done and the government payment is open), `attention` (an open flag), or null.
+   */
+  task: QueueTask | null;
+  /** Open "needs attention" flags of the order (kinds only). */
+  attention: AttentionKind[];
 }
 export interface QueueResult {
   rows: QueueRow[];
@@ -79,6 +97,8 @@ export interface QueueResult {
   /** Applications per status under all other filters (the status filter itself is not applied). */
   counts: Record<ApplicationStatus, number>;
   tiles: { overdue: number; dueToday: number; unassigned: number };
+  /** Requests waiting for a person under the other filters: CAPTCHA, government payment, needs attention. */
+  tasks: { captcha: number; payment: number; attention: number; total: number };
   /** True when the term was tried as a passport number (and the lookup was written to access_log). */
   passportSearched: boolean;
   page: number;
@@ -110,7 +130,16 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
     else if (input.agent && /^[0-9a-f-]{36}$/i.test(input.agent)) filters.push(sql`o.assigned_to = ${input.agent}`);
     if (input.arrival === '7d' || input.arrival === '30d')
       filters.push(sql`o.arrival_date BETWEEN ${todayStr}::date AND ${todayStr}::date + ${input.arrival === '7d' ? 7 : 30}`);
-    const open = sql`a.status IN ('draft', 'needs_info', 'ready_to_submit')`;
+    // Our own work is still open: paid and not yet with the government.
+    const open = sql`a.status IN ('paid', 'needs_fixes', 'filing')`;
+    const flagged = sql`EXISTS (SELECT 1 FROM attention_flags af WHERE af.order_id = o.id AND af.resolved_at IS NULL AND (af.application_id IS NULL OR af.application_id = a.id))`;
+    const stepOpen = (kind: string) => sql`EXISTS (SELECT 1 FROM filing_steps fs WHERE fs.filing_id = a.filing_id AND fs.kind = ${kind} AND fs.done_at IS NULL)`;
+    // In filing, the first of the two person steps still open is the task: the CAPTCHA, then the payment.
+    const task = sql`CASE WHEN ${flagged} THEN 'attention'
+      WHEN a.status = 'filing' AND ${stepOpen('captcha')} THEN 'captcha'
+      WHEN a.status = 'filing' AND ${stepOpen('payment')} THEN 'payment'
+      WHEN a.status = 'filing' THEN 'attention' END`;
+    const needsPerson = sql`(a.status = 'filing' OR ${flagged})`;
     if (input.due === 'overdue') filters.push(sql`${open} AND o.filing_deadline_at < ${ctx.now}`);
     if (input.due === 'today') filters.push(sql`${open} AND o.filing_deadline_at >= ${ctx.now} AND (o.filing_deadline_at AT TIME ZONE ${tz})::date = ${todayStr}::date`);
 
@@ -143,9 +172,12 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
     const base = sql`FROM applications a JOIN orders o ON o.id = a.order_id LEFT JOIN filings f ON f.id = a.filing_id
       LEFT JOIN staff s ON s.id = o.assigned_to LEFT JOIN decisions d ON d.id = a.decision_id`;
     const where = sql.join(filters, sql` AND `);
-    const statusFilter = input.status && APPLICATION_STATUSES.includes(input.status) ? sql` AND a.status = ${input.status}` : sql``;
+    const statusFilter = sql.join([
+      input.status && APPLICATION_STATUSES.includes(input.status) ? sql` AND a.status = ${input.status}` : sql``,
+      input.needs === 'person' ? sql` AND ${needsPerson}` : sql``,
+    ], sql``);
     const dir = input.dir === 'desc' ? sql`DESC` : sql`ASC`;
-    const done = sql`(a.status IN ('submitted', 'approved', 'rejected'))`;
+    const done = sql`(a.status IN ('submitted', 'in_process', 'approved', 'rejected'))`;
     // Government urgent track (pricing, 0009): the paid price was frozen for the urgent-track product.
     const urgentTrack = sql`coalesce((SELECT ps.urgent AND ps.product_code IS NOT NULL FROM price_snapshots ps WHERE ps.order_id = o.id AND ps.superseded_at IS NULL LIMIT 1), false)`;
     const order = input.sort === 'arrival'
@@ -160,7 +192,7 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
              (SELECT count(*) FROM applications x WHERE x.order_id = o.id)::int AS travelers,
              (SELECT count(*) FROM check_results cr WHERE cr.result = 'fail' AND cr.override_at IS NULL AND cr.run_id =
                 (SELECT r.id FROM check_runs r WHERE r.application_id = a.id ORDER BY r.seq DESC LIMIT 1))::int AS failed_checks,
-             ${matchedBy} AS matched_by, ${urgentTrack} AS urgent_track
+             ${matchedBy} AS matched_by, ${urgentTrack} AS urgent_track, ${task} AS task
       ${base} WHERE ${where}${statusFilter}
       ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
     const countRows = await ctx.tx.execute(sql`SELECT a.status, count(*)::int AS n ${base} WHERE ${where} GROUP BY a.status`);
@@ -170,6 +202,12 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
              count(DISTINCT o.id) FILTER (WHERE ${open} AND o.filing_deadline_at >= ${ctx.now} AND (o.filing_deadline_at AT TIME ZONE ${tz})::date = ${todayStr}::date)::int AS due_today,
              count(DISTINCT o.id) FILTER (WHERE o.assigned_to IS NULL AND ${open})::int AS unassigned
       ${base} WHERE ${where}${statusFilter}`)).rows as Array<Record<string, number>>;
+
+    const [taskCounts] = (await ctx.tx.execute(sql`
+      SELECT count(*) FILTER (WHERE t.task = 'captcha')::int AS captcha, count(*) FILTER (WHERE t.task = 'payment')::int AS payment,
+             count(*) FILTER (WHERE t.task = 'attention')::int AS attention, count(*)::int AS total
+      FROM (SELECT ${task} AS task ${base} WHERE ${where} AND ${needsPerson}) t`)).rows as Array<Record<string, number>>;
+    const flags = await openAttentionByOrder(ctx, [...new Set((rows.rows as Array<{ order_id: string }>).map((r) => r.order_id))]);
 
     if (passportSearched) {
       // Who searched, when, and whose record came up (never the number). No match is logged too.
@@ -190,9 +228,11 @@ export function queryQueue(db: Db, actor: Actor, input: QueueInput = {}): Promis
         fileByAt: d(r.filing_deadline_at), lastSafeFilingAt: d(r.hard_deadline_at), lastSafeFilingDate: r.hard_deadline_at ? zonedDate(d(r.hard_deadline_at)!, tz) : null,
         promisePaused: r.promise_paused_at != null, paidAt: d(r.paid_at)!, assignedTo: r.assigned_to, assignedToName: r.assigned_to_name,
         filingId: r.filing_id, governmentReference: r.gov_reference, filedAt: d(r.submitted_at), decidedOn: r.decision_date, matchedBy: r.matched_by,
+        task: (r.task as QueueTask | null) ?? null, attention: flags.get(r.order_id) ?? [],
       })),
       total: totals?.total ?? 0, totalOrders: totals?.total_orders ?? 0, counts,
       tiles: { overdue: totals?.overdue ?? 0, dueToday: totals?.due_today ?? 0, unassigned: totals?.unassigned ?? 0 },
+      tasks: { captcha: taskCounts?.captcha ?? 0, payment: taskCounts?.payment ?? 0, attention: taskCounts?.attention ?? 0, total: taskCounts?.total ?? 0 },
       passportSearched, page, pageSize,
     };
   });
@@ -371,9 +411,9 @@ export function getApplicationDetail(db: Db, actor: Actor, input: { applicationI
         results: run.results.map(toResultView), failuresWithoutOverride: run.failuresWithoutOverride,
       } : null,
       documents: docs.filter((d) => !d.supersededAt).map(toDocumentView),
-      openInfoRequest: req ? { id: req.id, message: req.message, templateKey: req.templateKey, createdAt: req.createdAt, createdBy: req.createdBy, items: req.items } : null,
+      openInfoRequest: req ? { id: req.id, message: req.message, templateKey: req.templateKey, createdAt: req.createdAt, createdBy: req.createdBy ?? 'auto-ready', items: req.items } : null,
       filing: ov.filings.find((f) => f.filingId === app.filingId) ?? null,
-      decision: dec ? { decisionId: dec.id, outcome: dec.outcome, governmentReference: dec.govReference, decisionDate: dec.decisionDate, documentId: dec.documentId, recordedBy: dec.recordedBy, recordedAt: dec.createdAt, reason: decReason?.reason ?? null } : null,
+      decision: dec ? { decisionId: dec.id, outcome: dec.outcome, governmentReference: dec.govReference, decisionDate: dec.decisionDate, documentId: dec.documentId, recordedBy: dec.recordedBy ?? 'mailbox-watcher', recordedAt: dec.createdAt, reason: decReason?.reason ?? null } : null,
       money: snap ? { governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, totalMinor: snap.totalMinor, currency: 'ILS' } : null,
       viewerOpened: opened.map((o) => o.id).filter((x): x is string => !!x),
       detailsConfirmation: await detailsConfirmationIn(ctx, order),
@@ -415,7 +455,7 @@ async function submissionGaps(ctx: Ctx, filingId: string, apps: ApplicationRow[]
   // A religion / health answer without the traveler's recorded consent may not be filed (Tal's decision A).
   for (const id of await specialConsentGaps(ctx, configOrNone(ctx, order), order, apps)) missing.push({ code: 'special_category_consent_missing', applicationId: id });
   for (const a of apps) {
-    if (a.status !== 'ready_to_submit') { missing.push({ code: 'not_ready', applicationId: a.id }); continue; }
+    if (a.status !== 'filing') { missing.push({ code: 'not_ready', applicationId: a.id }); continue; }
     // Every traveler of the filing must have been checked against the answers stored now.
     const [o] = await ctx.tx.select({ v: orders.tripAnswersVersion }).from(orders).where(eq(orders.id, a.orderId));
     const run = await latestRun(ctx, a.id);
@@ -461,7 +501,7 @@ export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpo
     const key = await dataKey(ctx, order);
     const ids = apps.map((a) => a.id);
     // Steps the traveler's consent covers complete once everyone in the filing is ready to submit.
-    if (!filing.submittedAt && order.paidAt && apps.length && apps.every((a) => a.status === 'ready_to_submit')) await syncAutomaticSteps(ctx, actor, order, filing);
+    if (!filing.submittedAt && order.paidAt && apps.length && apps.every((a) => a.status === 'filing')) await syncAutomaticSteps(ctx, actor, order, filing);
     const docs = ids.length ? await ctx.tx.select().from(documents).where(and(inArray(documents.applicationId, ids), isNull(documents.supersededAt))).orderBy(documents.createdAt) : [];
     const lines = ids.length
       ? await ctx.tx.select({ l: orderLines }).from(orderLines).innerJoin(priceSnapshots, eq(priceSnapshots.id, orderLines.priceSnapshotId))
@@ -479,7 +519,7 @@ export function getFiling(db: Db, actor: Actor, input: { filingId: string; purpo
       const r = ready.find((x) => x.applicationId === a.id);
       travelers.push({
         applicationId: a.id, position: a.position, status: a.status, surname: a.surname, givenNames: a.givenNames, answers: await readAnswers(ctx, order, a, key),
-        documents: docs.filter((d) => d.applicationId === a.id).map(toDocumentView), readyBy: r && a.status !== 'draft' && a.status !== 'needs_info' ? { staffId: r.actorId, at: r.at } : null,
+        documents: docs.filter((d) => d.applicationId === a.id).map(toDocumentView), readyBy: r && a.status !== 'draft' && a.status !== 'paid' && a.status !== 'needs_fixes' ? { staffId: r.actorId, at: r.at } : null,
       });
       await logAccess(ctx, actor, input.purpose ?? 'assist_view', { orderId: order.id, applicationId: a.id });
     }
@@ -507,7 +547,7 @@ export function listFilingsToFile(db: Db, actor: Actor, input: { countryCode: st
     const rows = await ctx.tx.select({ id: filings.id }).from(filings).innerJoin(orders, eq(orders.id, filings.orderId))
       .where(and(eq(orders.countryCode, input.countryCode), sql`${orders.paidAt} IS NOT NULL`, isNull(filings.submittedAt), isNull(filings.govReference),
         sql`NOT EXISTS (SELECT 1 FROM ${activityLog} WHERE ${activityLog.filingId} = ${filings.id} AND ${activityLog.action} = 'filing.auto_run_started')`,
-        sql`NOT EXISTS (SELECT 1 FROM ${applications} WHERE ${applications.filingId} = ${filings.id} AND ${applications.status} <> 'ready_to_submit')`,
+        sql`NOT EXISTS (SELECT 1 FROM ${applications} WHERE ${applications.filingId} = ${filings.id} AND ${applications.status} <> 'filing')`,
         sql`EXISTS (SELECT 1 FROM ${applications} WHERE ${applications.filingId} = ${filings.id})`,
         sql`NOT EXISTS (SELECT 1 FROM ${filingSteps} WHERE ${filingSteps.filingId} = ${filings.id} AND ${filingSteps.doneByKind} = 'staff')`))
       .orderBy(asc(filings.createdAt));
@@ -527,7 +567,7 @@ export function startAutoFiling(db: Db, actor: Actor, input: { filingId: string 
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
     if (!order.paidAt) refuse('order_not_paid');
     if (filing.submittedAt) refuse('filing_submitted');
-    const notReady = apps.find((a) => a.status !== 'ready_to_submit');
+    const notReady = apps.find((a) => a.status !== 'filing');
     if (!apps.length || notReady) refuse('not_ready', { applicationId: notReady?.id ?? null });
     const [before] = await ctx.tx.select({ id: activityLog.id }).from(activityLog).where(and(eq(activityLog.filingId, filing.id), eq(activityLog.action, 'filing.auto_run_started'))).limit(1);
     if (before) refuse('auto_run_started');
@@ -652,8 +692,9 @@ export function previewInfoRequest(db: Db, actor: Actor, input: InfoRequestInput
 }
 
 /**
- * Ask the traveler to fix something: creates the info request, moves the application to needs_info
- * (from draft or ready_to_submit), pauses the promise clock, and queues the `info.requested` event.
+ * Ask the traveler to fix something: creates the fix request, moves the application to needs_fixes (from paid,
+ * filing, or, when the government asked for a correction, submitted or in_process), pauses the promise clock
+ * while our own filing is still open, and queues the `info.requested` event.
  * The event payload carries the item labels for the action-needed email, never the message.
  * Refusals: staff_required, mfa_required, not_found, illegal_transition, order_not_paid, info_request_open,
  * unknown_field, unknown_document_kind, invalid_input,
@@ -664,28 +705,25 @@ export function requestInfo(db: Db, actor: Actor, input: InfoRequestInput): Prom
   return inTx(db, async (ctx) => {
     const me = await requireStaff(ctx, actor);
     const { app, order } = await loadApplication(ctx, input.applicationId);
-    if (app.status !== 'draft' && app.status !== 'ready_to_submit') refuse('illegal_transition', { status: app.status });
     if (!order.paidAt) refuse('order_not_paid');
+    if (app.status !== 'paid' && app.status !== 'filing' && app.status !== 'submitted' && app.status !== 'in_process') refuse('illegal_transition', { status: app.status });
     const built = await buildInfoRequest(ctx, order, input);
-    const [req] = await ctx.tx.insert(infoRequests).values({
-      applicationId: app.id, fromStatus: app.status as 'draft' | 'ready_to_submit', items: built.items.map((i) => ({ type: i.type, key: i.key, replacedAt: null })),
-      templateKey: built.templateKey, message: built.message || null, createdBy: me.id, createdAt: ctx.now,
-    }).returning();
-    const t = await applyTransition(ctx, actor, order, app, 'requestInfo', { infoRequestId: req!.id });
-    if (!order.promisePausedAt && order.promiseDeadlineAt && order.hardDeadlineAt) {
-      const p = pausePromise({ promiseDeadlineAt: order.promiseDeadlineAt, hardDeadlineAt: order.hardDeadlineAt, now: ctx.now });
-      await ctx.tx.update(orders).set({ promisePausedAt: ctx.now, promiseRemainingMs: p.remainingMs, filingDeadlineAt: p.filingDeadlineAt }).where(eq(orders.id, order.id));
-    }
-    await logActivity(ctx, actor, { action: 'info.requested', orderId: order.id, applicationId: app.id, fields: built.items.map((i) => (i.type === 'document' ? `document.${i.key}` : i.key)), meta: { infoRequestId: req!.id, templateKey: built.templateKey } });
-    await enqueue(ctx, 'info.requested', order.id, { orderId: order.id, publicNo: order.publicNo, applicationId: app.id, infoRequestId: req!.id, labels: built.labels });
-    return { infoRequestId: req!.id, status: t.to, labels: built.labels };
+    const wasFiled = app.status === 'submitted' || app.status === 'in_process';
+    const r = await openFixRequest(ctx, actor, order, app, built, { staffId: me.id });
+    // The fix request is the answer to these flags.
+    await settleAttentionIn(ctx, actor, { applicationId: app.id }, ['checks_failed'], 'A fix request was sent to the customer.');
+    if (wasFiled && app.filingId) await settleAttentionIn(ctx, actor, { filingId: app.filingId }, ['government_correction'], 'A fix request was sent to the customer.');
+    return { infoRequestId: r.infoRequestId, status: r.status, labels: built.labels };
   });
 }
 
 /**
- * The traveler says the requested items are fixed: needs_info → draft. Refused until every requested item was
- * replaced (by `saveAnswers` / `saveTripAnswers` / `registerDocument`). Re-runs the checks, closes the request
- * and resumes the promise clock once no traveler of the order is waiting.
+ * The traveler says the requested items are fixed: needs_fixes → paid, and from there the checks decide at once
+ * (a pass goes to filing with no staff action). Refused until every requested item was replaced (by
+ * `saveAnswers` / `saveTripAnswers` / `registerDocument`). Re-runs the checks, closes the request and resumes
+ * the promise clock once no traveler of the order is waiting.
+ * When the request had already been filed (the government asked for the correction), a "needs attention" task
+ * asks a worker to send the correction on the portal: no portal's correction pages are mapped yet.
  * Refusals: traveler_required, not_found, illegal_transition, no_open_info_request,
  * info_items_not_replaced ({ items }).
  */
@@ -699,7 +737,7 @@ export function resolveInfo(db: Db, actor: Actor, input: { applicationId: string
     }
     const { app, order } = await loadApplication(ctx, applicationId);
     requireOwner(actor, order);
-    if (app.status !== 'needs_info') refuse('illegal_transition', { status: app.status });
+    if (app.status !== 'needs_fixes') refuse('illegal_transition', { status: app.status });
     const [open] = await ctx.tx.select().from(infoRequests).where(and(eq(infoRequests.applicationId, app.id), isNull(infoRequests.resolvedAt))).for('update');
     if (!open) return refuse('no_open_info_request');
     const left = open.items.filter((i) => !i.replacedAt);
@@ -707,19 +745,23 @@ export function resolveInfo(db: Db, actor: Actor, input: { applicationId: string
     const run = await runChecksIn(ctx, actor, order, app, 'info_resolved');
     const t = await applyTransition(ctx, actor, order, app, 'travelerResolved', { checksRerun: true });
     await ctx.tx.update(infoRequests).set({ resolvedAt: ctx.now }).where(eq(infoRequests.id, open.id));
-    const [waiting] = await ctx.tx.select({ id: applications.id }).from(applications).where(and(eq(applications.orderId, order.id), eq(applications.status, 'needs_info'), ne(applications.id, app.id))).limit(1);
+    const [waiting] = await ctx.tx.select({ id: applications.id }).from(applications).where(and(eq(applications.orderId, order.id), eq(applications.status, 'needs_fixes'), ne(applications.id, app.id))).limit(1);
     if (!waiting && order.promisePausedAt && order.promiseDeadlineAt && order.hardDeadlineAt) {
       const r = resumePromise({ remainingMs: Number(order.promiseRemainingMs ?? 0), previousPromiseDeadlineAt: order.promiseDeadlineAt, hardDeadlineAt: order.hardDeadlineAt, now: ctx.now });
       await ctx.tx.update(orders).set({ promisePausedAt: null, promiseRemainingMs: null, promiseDeadlineAt: r.promiseDeadlineAt, filingDeadlineAt: r.filingDeadlineAt }).where(eq(orders.id, order.id));
+      order.promisePausedAt = null;
     }
     await logActivity(ctx, actor, { action: 'info.resolved', orderId: order.id, applicationId: app.id, meta: { infoRequestId: open.id } });
-    const ready = await markReadyIfChecksPass(ctx, order, app.id, run);
-    return { status: ready ? 'ready_to_submit' : t.to, failuresWithoutOverride: run.failuresWithoutOverride };
+    const moved = await settleAfterChecks(ctx, order, app.id, run);
+    if (moved === 'filing' && (open.fromStatus === 'submitted' || open.fromStatus === 'in_process') && app.filingId)
+      await raiseAttentionIn(ctx, actor, { kind: 'resubmit_correction', orderId: order.id, applicationId: app.id, filingId: app.filingId, basis: `info:${open.id}`, detail: 'The customer fixed what the government asked for. Send the correction on the portal, then mark the filing as submitted.' });
+    return { status: moved ?? t.to, failuresWithoutOverride: run.failuresWithoutOverride };
   });
 }
 
 /**
- * Agent confirms details and documents: draft → ready_to_submit.
+ * Staff fallback for the automatic step: paid → filing (after an admin overrode a failed check, or when the
+ * automatic move is switched off).
  * Refusals: staff_required, mfa_required, not_found, illegal_transition, order_not_paid, no_check_run,
  * check_failures (a failure in the latest run has no admin override).
  */
@@ -727,7 +769,9 @@ export function markReady(db: Db, actor: Actor, input: { applicationId: string }
   return inTx(db, async (ctx) => {
     await requireStaff(ctx, actor);
     const { app, order } = await loadApplication(ctx, input.applicationId);
-    return { status: (await applyTransition(ctx, actor, order, app, 'markReady')).to };
+    const to = (await applyTransition(ctx, actor, order, app, 'markReady')).to;
+    await settleAttentionIn(ctx, actor, { applicationId: app.id }, ['checks_failed'], 'Staff moved the request to filing.');
+    return { status: to };
   });
 }
 
@@ -767,7 +811,7 @@ async function tickStep(ctx: Ctx, actor: Actor, order: OrderRow, filingId: strin
  * by `recordGovFeePayment`, not here. Every tick and undo is its own activity-log entry.
  * Refusals: staff_required, mfa_required, not_found, step_not_found, step_out_of_order ({ currentStepKey }),
  * use_record_gov_fee_payment, filing_submitted, order_not_paid, not_ready ({ applicationId }) when a traveler of
- * the filing is not ready_to_submit.
+ * the filing is not filing.
  */
 export function tickFilingStep(db: Db, actor: Actor, input: { filingId: string; stepKey: string; undo?: boolean }): Promise<{ steps: FilingStepView[] }> {
   return inTx(db, async (ctx) => {
@@ -776,7 +820,7 @@ export function tickFilingStep(db: Db, actor: Actor, input: { filingId: string; 
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
     if (!order.paidAt) refuse('order_not_paid');
     if (filing.submittedAt) refuse('filing_submitted');
-    const notReady = apps.find((a) => a.status !== 'ready_to_submit');
+    const notReady = apps.find((a) => a.status !== 'filing');
     if (notReady) refuse('not_ready', { applicationId: notReady.id });
     const steps = await filingStepRows(ctx, filing.id, true);
     const modes = modesOf(steps, await automationContext(ctx, order));
@@ -823,7 +867,7 @@ export function completeMailboxStep(db: Db, actor: Actor, input: { filingId: str
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
     if (!order.paidAt) refuse('order_not_paid');
     if (filing.submittedAt) refuse('filing_submitted');
-    const notReady = apps.find((a) => a.status !== 'ready_to_submit');
+    const notReady = apps.find((a) => a.status !== 'filing');
     if (notReady) refuse('not_ready', { applicationId: notReady.id });
     const steps = await filingStepRows(ctx, filing.id, true);
     const modes = modesOf(steps, await automationContext(ctx, order));
@@ -904,7 +948,7 @@ export function recordGovFeePayment(db: Db, actor: Actor, input: {
     const steps = await filingStepRows(ctx, filing.id);
     const payStep = steps.find((s) => s.kind === 'payment' && !s.doneAt);
     if (payStep) {
-      const notReady = apps.find((a) => a.status !== 'ready_to_submit');
+      const notReady = apps.find((a) => a.status !== 'filing');
       if (notReady) refuse('not_ready', { applicationId: notReady.id });
     }
     const [p] = await ctx.tx.insert(govFeePayments).values({
@@ -920,7 +964,7 @@ export function recordGovFeePayment(db: Db, actor: Actor, input: {
 }
 
 /**
- * Mark a filing as submitted: every application in it goes ready_to_submit → submitted in one transaction,
+ * Mark a filing as submitted: every application in it goes filing → submitted in one transaction,
  * the government reference is copied onto each application, and the `filing.submitted` event is queued.
  * The server checks everything again, whatever the page believed.
  * Refusals: staff_required, mfa_required, not_found, filing_submitted, not_ready ({ applicationId }),
@@ -930,19 +974,24 @@ export function recordGovFeePayment(db: Db, actor: Actor, input: {
  */
 export function markSubmitted(db: Db, actor: Actor, input: { filingId: string }): Promise<{ applicationIds: string[]; governmentReference: string; submittedAt: Date }> {
   return inTx(db, async (ctx) => {
-    await requireStaff(ctx, actor);
+    // Staff, or the browser run once it read the portal's confirmation (the checks below are the same for both).
+    await requireStaffOrFiler(ctx, actor);
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
-    if (filing.submittedAt) refuse('filing_submitted');
-    if (apps.length === 0) refuse('conflict');
-    if (apps.every((a) => a.status === 'ready_to_submit')) await syncAutomaticSteps(ctx, actor, order, filing);
-    const [gap] = await submissionGaps(ctx, filing.id, apps, filing, order);
+    // A filing that was submitted before is submitted again only for travelers who came back to filing after
+    // a correction the government asked for.
+    const again = !!filing.submittedAt;
+    const pending = again ? apps.filter((a) => a.status === 'filing') : apps;
+    if (again && pending.length === 0) refuse('filing_submitted');
+    if (pending.length === 0) refuse('conflict');
+    if (!again && apps.every((a) => a.status === 'filing')) await syncAutomaticSteps(ctx, actor, order, filing);
+    const [gap] = await submissionGaps(ctx, filing.id, pending, filing, order);
     if (gap) {
       const [s] = gap.stepKey ? await ctx.tx.select().from(filingSteps).where(and(eq(filingSteps.filingId, filing.id), eq(filingSteps.stepKey, gap.stepKey))) : [];
       refuse(gap.code, { ...(gap.stepKey ? { stepKey: gap.stepKey, label: s?.label } : {}), ...(gap.applicationId ? { applicationId: gap.applicationId } : {}) });
     }
-    // What the agent checked is what gets filed: every traveler's latest check run must be for the answers and
-    // trip answers stored now (review B2). Edits after "ready" already send a traveler back; this is the backstop.
-    for (const a of apps) {
+    // What was checked is what gets filed: every traveler's latest check run must be for the answers and
+    // trip answers stored now (review B2). Edits after "filing" already send a traveler back; this is the backstop.
+    for (const a of pending) {
       const run = await latestRun(ctx, a.id);
       if (!run || run.run.answersVersion !== a.answersVersion || run.run.tripAnswersVersion !== order.tripAnswersVersion) refuse('checks_stale', { applicationId: a.id });
     }
@@ -950,11 +999,40 @@ export function markSubmitted(db: Db, actor: Actor, input: { filingId: string })
     const [dup] = await ctx.tx.select({ orderNo: orders.publicNo }).from(filings).innerJoin(orders, eq(orders.id, filings.orderId))
       .where(and(eq(filings.govReference, filing.govReference!), eq(orders.countryCode, order.countryCode), ne(filings.id, filing.id))).limit(1);
     if (dup) refuse('reference_duplicate', { orderNo: dup.orderNo });
-    for (const a of apps) await applyTransition(ctx, actor, order, a, 'markSubmitted');
-    await ctx.tx.update(filings).set({ submittedAt: ctx.now }).where(eq(filings.id, filing.id));
-    await logActivity(ctx, actor, { action: 'filing.submitted', orderId: order.id, filingId: filing.id, meta: { applications: apps.length } });
-    await enqueue(ctx, 'filing.submitted', order.id, { orderId: order.id, publicNo: order.publicNo, filingId: filing.id, applicationIds: apps.map((a) => a.id) });
-    return { applicationIds: apps.map((a) => a.id), governmentReference: filing.govReference!, submittedAt: ctx.now };
+    for (const a of pending) await applyTransition(ctx, actor, order, a, 'markSubmitted');
+    const submittedAt = filing.submittedAt ?? ctx.now;
+    if (!again) await ctx.tx.update(filings).set({ submittedAt: ctx.now }).where(eq(filings.id, filing.id));
+    await logActivity(ctx, actor, { action: again ? 'filing.resubmitted' : 'filing.submitted', orderId: order.id, filingId: filing.id, meta: { applications: pending.length } });
+    if (!again) await enqueue(ctx, 'filing.submitted', order.id, { orderId: order.id, publicNo: order.publicNo, filingId: filing.id, applicationIds: pending.map((a) => a.id) });
+    // Filed: whatever stopped the run on the way no longer needs a person.
+    await settleAttentionIn(ctx, actor, { filingId: filing.id }, ['run_stopped', 'resubmit_correction'], 'The filing was submitted.');
+    return { applicationIds: pending.map((a) => a.id), governmentReference: filing.govReference!, submittedAt };
+  });
+}
+
+/**
+ * The government confirmed it is processing the filing: every traveler of it goes submitted → in_process.
+ * Written by the mailbox watcher from an email of the portal's own sender that names the reference (`basis`
+ * `mailbox:<Message-ID>`), or by staff who saw it on the portal (the basis is then their staff id).
+ * Travelers of the filing in another status are left alone. Queues `application.in_process` per traveler moved.
+ * Refusals: staff_required, mfa_required, not_found, illegal_transition (nobody in the filing is `submitted`),
+ * invalid_input (basis).
+ */
+export function acknowledgeFiling(db: Db, actor: Actor, input: { filingId: string; basis?: string }): Promise<{ applicationIds: string[] }> {
+  return inTx(db, async (ctx) => {
+    const me = actor.kind === 'system' ? null : await requireStaff(ctx, actor);
+    const basis = me ? `staff:${me.id}` : (input.basis ?? '').trim();
+    if (!basis || basis.length > 1000 || /[\u0000-\u001f\u007f]/.test(basis)) refuse('invalid_input', { field: 'basis' });
+    const { filing, order, apps } = await loadFiling(ctx, input.filingId);
+    const waiting = apps.filter((a) => a.status === 'submitted');
+    if (waiting.length === 0) refuse('illegal_transition', { status: apps[0]?.status ?? null });
+    for (const a of waiting) {
+      await applyTransition(ctx, actor, order, a, 'acknowledge', { basis });
+      await enqueue(ctx, 'application.in_process', order.id, { orderId: order.id, publicNo: order.publicNo, applicationId: a.id, filingId: filing.id });
+    }
+    await logActivity(ctx, actor, { action: 'filing.in_process', orderId: order.id, filingId: filing.id, meta: { applications: waiting.length, basis: basis.slice(0, 300) } });
+    await settleAttentionIn(ctx, actor, { filingId: filing.id }, ['no_news'], 'The government confirmed it is processing the request.');
+    return { applicationIds: waiting.map((a) => a.id) };
   });
 }
 
@@ -978,11 +1056,15 @@ export interface RecordDecisionInput {
    * never put in the outbox or an email, and deleted by the retention purge.
    */
   reason?: string;
+  /** System actor (the mailbox watcher) only: `mailbox:<Message-ID>` of the government's email. */
+  basis?: string;
+  /** With `basis`: the email itself, stored as handled in the same transaction (never its subject or body). */
+  email?: { messageId: string; receivedAt: Date; sender: string; countryCode: string | null; filingId: string };
 }
 
 /**
  * Record the government's decision: stores the file (exactly as uploaded, with its SHA-256), inserts the
- * insert-only `decisions` row and moves the application submitted → approved or rejected, all in one
+ * insert-only `decisions` row and moves the application submitted or in_process → approved or rejected, all in one
  * transaction. If anything fails nothing is kept (a file stored by this call is removed again).
  * Queues `decision.recorded` (payload has the outcome and ids, never the file) and sets the deletion date.
  * An optional refusal `reason` (outcome `rejected` only) is stored apart from the insert-only decision row.
@@ -993,9 +1075,12 @@ export interface RecordDecisionInput {
 export function recordDecision(db: Db, actor: Actor, input: RecordDecisionInput): Promise<{ decisionId: string; documentId: string; sha256: string; status: ApplicationStatus }> {
   let storedKey: string | null = null;
   return inTx(db, async (ctx) => {
-    const me = await requireStaff(ctx, actor);
+    // Staff, or the mailbox watcher with the government's email as the basis.
+    const me = actor.kind === 'system' ? null : await requireStaff(ctx, actor);
+    const basis = me ? null : (input.basis ?? '').trim();
+    if (!me && (!basis || !basis.startsWith('mailbox:') || basis.length > 1000 || /[\u0000-\u001f\u007f]/.test(basis))) refuse('staff_required');
     const { app, order } = await loadApplication(ctx, input.applicationId);
-    if (app.status !== 'submitted') refuse('illegal_transition', { status: app.status });
+    if (app.status !== 'submitted' && app.status !== 'in_process') refuse('illegal_transition', { status: app.status });
     if (input.outcome !== 'approved' && input.outcome !== 'rejected') refuse('invalid_input', { field: 'outcome' });
     const reference = (input.govReference ?? input.reference ?? '').trim();
     if (!reference) refuse('decision_incomplete', { field: 'govReference' });
@@ -1031,14 +1116,18 @@ export function recordDecision(db: Db, actor: Actor, input: RecordDecisionInput)
       documentId = doc.id;
       sha256 = doc.sha256;
     }
-    const [dec] = await ctx.tx.insert(decisions).values({ applicationId: app.id, outcome: input.outcome, govReference: reference, decisionDate: input.decisionDate, documentId, recordedBy: me.id, createdAt: ctx.now }).returning();
-    if (reason) await ctx.tx.insert(decisionReasons).values({ decisionId: dec!.id, reason, recordedBy: me.id, createdAt: ctx.now });
+    const [dec] = await ctx.tx.insert(decisions).values({ applicationId: app.id, outcome: input.outcome, govReference: reference, decisionDate: input.decisionDate, documentId, recordedBy: me?.id ?? null, recordedBasis: basis, createdAt: ctx.now }).returning();
+    if (reason && me) await ctx.tx.insert(decisionReasons).values({ decisionId: dec!.id, reason, recordedBy: me.id, createdAt: ctx.now });
     const t = await applyTransition(ctx, actor, order, app, 'recordDecision', { decisionId: dec!.id });
 
     // The deletion date follows the decision: 90 days after a refusal, and never sooner than 30 days after any decision.
     await refreshPurgeAfter(ctx, order);
-    await logActivity(ctx, actor, { action: 'decision.recorded', orderId: order.id, applicationId: app.id, filingId: app.filingId, fields: reason ? ['reason'] : [], meta: { decisionId: dec!.id, documentId, outcome: input.outcome } });
+    await logActivity(ctx, actor, { action: 'decision.recorded', orderId: order.id, applicationId: app.id, filingId: app.filingId, fields: reason ? ['reason'] : [], meta: { decisionId: dec!.id, documentId, outcome: input.outcome, ...(basis ? { basis: basis.slice(0, 300) } : {}) } });
+    await settleAttentionIn(ctx, actor, { applicationId: app.id }, ['decision_email'], 'The decision was recorded.');
+    if (app.filingId) await settleAttentionIn(ctx, actor, { filingId: app.filingId }, ['no_news', 'decision_email'], 'The decision was recorded.');
     await enqueue(ctx, 'decision.recorded', order.id, { orderId: order.id, publicNo: order.publicNo, applicationId: app.id, decisionId: dec!.id, outcome: input.outcome });
+    if (basis && input.email)
+      await ctx.tx.insert(mailboxEvents).values({ messageId: input.email.messageId, receivedAt: input.email.receivedAt, sender: input.email.sender, countryCode: input.email.countryCode, kind: input.outcome, filingId: input.email.filingId, outcome: input.outcome, handledAt: ctx.now });
     return { decisionId: dec!.id, documentId, sha256, status: t.to };
   }).catch(async (e) => {
     if (storedKey) await db.deps.fileStore.delete(storedKey).catch(() => undefined);
@@ -1052,6 +1141,7 @@ export type TransitionInput =
   | { command: 'travelerResolved'; applicationId: string }
   | { command: 'markReady'; applicationId: string }
   | { command: 'markSubmitted'; filingId: string }
+  | { command: 'acknowledge'; filingId: string; basis?: string }
   | ({ command: 'recordDecision' } & RecordDecisionInput);
 
 /**
@@ -1067,6 +1157,7 @@ export async function transition(db: Db, actor: Actor, input: TransitionInput): 
     case 'travelerResolved': return { applicationIds: [input.applicationId], status: (await resolveInfo(db, actor, input)).status };
     case 'markReady': return { applicationIds: [input.applicationId], status: (await markReady(db, actor, input)).status };
     case 'markSubmitted': return { applicationIds: (await markSubmitted(db, actor, input)).applicationIds, status: 'submitted' };
+    case 'acknowledge': return { applicationIds: (await acknowledgeFiling(db, actor, input)).applicationIds, status: 'in_process' };
     case 'recordDecision': return { applicationIds: [input.applicationId], status: (await recordDecision(db, actor, input)).status };
     default: return refuse('illegal_transition');
   }

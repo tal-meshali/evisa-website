@@ -188,8 +188,8 @@ describe('Badge / StatusBadge', () => {
   it('renders the six statuses with class, icon and label', () => {
     const expected: Record<string, [string, string]> = {
       draft: ['dv-badge', 'Draft'],
-      needs_info: ['dv-badge dv-badge--needs-info', 'Needs info'],
-      ready_to_submit: ['dv-badge dv-badge--ready', 'Ready to submit'],
+      needs_fixes: ['dv-badge dv-badge--needs-info', 'Needs info'],
+      filing: ['dv-badge dv-badge--ready', 'Ready to submit'],
       submitted: ['dv-badge dv-badge--submitted', 'Submitted'],
       approved: ['dv-badge dv-badge--approved', 'Approved'],
       rejected: ['dv-badge dv-badge--rejected', 'Rejected'],
@@ -204,8 +204,8 @@ describe('Badge / StatusBadge', () => {
     }
   });
   it('takes traveler-facing labels by status, with a fallback', () => {
-    const labels = { ready_to_submit: 'We are checking', submitted: 'Filed with the government' };
-    expect(html(<StatusBadge status="ready_to_submit" labels={labels} />)).toMatch(/<\/svg>We are checking<\/span>$/);
+    const labels = { filing: 'We are checking', submitted: 'Filed with the government' };
+    expect(html(<StatusBadge status="filing" labels={labels} />)).toMatch(/<\/svg>We are checking<\/span>$/);
     expect(html(<StatusBadge status="approved" labels={labels} />)).toMatch(/<\/svg>Approved<\/span>$/);
     expect(html(<StatusBadge status="submitted" labels={labels} label="Sent" />)).toMatch(/<\/svg>Sent<\/span>$/);
   });

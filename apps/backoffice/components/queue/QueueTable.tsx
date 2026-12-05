@@ -19,7 +19,7 @@ export function DeadlineCell({ view }: { view: DeadlineView }) {
 }
 
 const statusLabels = {
-  draft: t('status.draft'), needs_info: t('status.needs_info'), ready_to_submit: t('status.ready_to_submit'),
+  draft: t('status.draft'), needs_fixes: t('status.needs_fixes'), filing: t('status.filing'),
   submitted: t('status.submitted'), approved: t('status.approved'), rejected: t('status.rejected'),
 };
 export const BoStatusBadge = ({ status }: { status: keyof typeof statusLabels }) => <StatusBadge status={status} labels={statusLabels} />;

@@ -153,7 +153,7 @@ export function ComponentSections({ p }: { p: string }) {
           <Badge>By hand</Badge>
         </Cluster>
         <Cluster>
-          {applicationStatuses.map((status) => <StatusBadge key={status} status={status} labels={{ draft: 'Not finished', needs_info: 'We need something from you', ready_to_submit: 'We are checking', submitted: 'Filed with the government' }} />)}
+          {applicationStatuses.map((status) => <StatusBadge key={status} status={status} labels={{ draft: 'Not finished', needs_fixes: 'We need something from you', filing: 'We are checking', submitted: 'Filed with the government' }} />)}
         </Cluster>
       </Section>
 
@@ -318,7 +318,7 @@ export function ComponentSections({ p }: { p: string }) {
         <Table label="Application queue">
           <THead><tr><Th>Applicant</Th><Th>Status</Th><Th sort="ascending" sortHref="#sort">File by</Th><Th>Agent</Th><Th>Order</Th></tr></THead>
           <TBody>
-            <Tr><Td><a href="#1">Peretz, Eli</a></Td><Td><StatusBadge status="ready_to_submit" /></Td><Td><Due urgency="overdue">Overdue · 1 day</Due></Td><Td>Dana K.</Td><Td><Data>DV-20391</Data></Td></Tr>
+            <Tr><Td><a href="#1">Peretz, Eli</a></Td><Td><StatusBadge status="filing" /></Td><Td><Due urgency="overdue">Overdue · 1 day</Due></Td><Td>Dana K.</Td><Td><Data>DV-20391</Data></Td></Tr>
             <Tr selected><Td><a href="#2">Levi, Noa</a> <TableMuted>+1</TableMuted></Td><Td><StatusBadge status="draft" /></Td><Td><Due urgency="today">Today, 17:00</Due></Td><Td>Dana K.</Td><Td><Data>DV-20418</Data></Td></Tr>
             <Tr><Td><a href="#3">Haddad, Rami</a></Td><Td><StatusBadge status="submitted" /></Td><Td><Due>Filed 4 May</Due></Td><Td><TableMuted>Unassigned</TableMuted> <Button variant="ghost" size="sm" tight>Assign to me</Button></Td><Td><Data>DV-20440</Data></Td></Tr>
           </TBody>
@@ -335,7 +335,7 @@ export function ComponentSections({ p }: { p: string }) {
           { key: 'activity', label: 'Activity', href: '#activity', count: 5 },
         ]} />
         <Cluster align="start">
-          <PersonPick variant="boxed" href="#noa" name="Noa Levi" meta="Lead traveler" end={<StatusBadge status="ready_to_submit" />} />
+          <PersonPick variant="boxed" href="#noa" name="Noa Levi" meta="Lead traveler" end={<StatusBadge status="filing" />} />
           <PersonPick variant="boxed" href="#daniel" current name="Daniel Levi" meta="Child · 1 check failed" end={<StatusBadge status="draft" />} />
         </Cluster>
         <Card variant="flat" gap={2}>
@@ -503,9 +503,9 @@ export function QueueScreen({ theme }: { theme: 'light' | 'dark' }) {
       <Table label="Application queue">
         <THead><tr><Th>Applicant</Th><Th>Country</Th><Th>Status</Th><Th>Arrival</Th><Th sort="ascending" sortButton={{}}>File by</Th><Th>Agent</Th><Th>Order</Th></tr></THead>
         <TBody>
-          <Tr><Td><a href="#1">Peretz, Eli</a></Td><Td>India</Td><Td><StatusBadge status="ready_to_submit" /></Td><Td>9 May 2027</Td><Td><Due urgency="overdue">Overdue · 1 day</Due></Td><Td>Dana K.</Td><Td><Data>DV-20391</Data></Td></Tr>
-          <Tr><Td><a href="#2">Levi, Noa</a> <TableMuted>+1</TableMuted></Td><Td>Morocco</Td><Td><StatusBadge status="ready_to_submit" /></Td><Td>12 May 2027</Td><Td><Due urgency="today">Today, 17:00</Due></Td><Td>Dana K.</Td><Td><Data>DV-20418</Data></Td></Tr>
-          <Tr><Td><a href="#3">Cohen, Amir</a></Td><Td>Vietnam</Td><Td><StatusBadge status="needs_info" /></Td><Td>20 May 2027</Td><Td>Waiting for traveler</Td><Td>Yoav R.</Td><Td><Data>DV-20425</Data></Td></Tr>
+          <Tr><Td><a href="#1">Peretz, Eli</a></Td><Td>India</Td><Td><StatusBadge status="filing" /></Td><Td>9 May 2027</Td><Td><Due urgency="overdue">Overdue · 1 day</Due></Td><Td>Dana K.</Td><Td><Data>DV-20391</Data></Td></Tr>
+          <Tr><Td><a href="#2">Levi, Noa</a> <TableMuted>+1</TableMuted></Td><Td>Morocco</Td><Td><StatusBadge status="filing" /></Td><Td>12 May 2027</Td><Td><Due urgency="today">Today, 17:00</Due></Td><Td>Dana K.</Td><Td><Data>DV-20418</Data></Td></Tr>
+          <Tr><Td><a href="#3">Cohen, Amir</a></Td><Td>Vietnam</Td><Td><StatusBadge status="needs_fixes" /></Td><Td>20 May 2027</Td><Td>Waiting for traveler</Td><Td>Yoav R.</Td><Td><Data>DV-20425</Data></Td></Tr>
           <Tr><Td><a href="#4">Friedman, Maya</a> <TableMuted>+2</TableMuted></Td><Td>Tanzania</Td><Td><StatusBadge status="approved" /></Td><Td>30 May 2027</Td><Td>Decided 6 May</Td><Td>Yoav R.</Td><Td><Data>DV-20446</Data></Td></Tr>
           <Tr><Td><a href="#5">Golan, Shira</a></Td><Td>Vietnam</Td><Td><StatusBadge status="rejected" /></Td><Td>25 May 2027</Td><Td>Decided 5 May</Td><Td>Michal S.</Td><Td><Data>DV-20402</Data></Td></Tr>
         </TBody>

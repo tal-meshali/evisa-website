@@ -5,7 +5,7 @@
 import { formatDate, formatIsoDate, formatTime, israelDate, isoDaysBetween, weekdayOfIsoDate } from './format';
 import { t, tn } from '../messages/en';
 
-export type AppStatus = 'draft' | 'needs_info' | 'ready_to_submit' | 'submitted' | 'approved' | 'rejected';
+export type AppStatus = 'draft' | 'needs_fixes' | 'filing' | 'submitted' | 'approved' | 'rejected';
 
 export interface DeadlineInput {
   /** Status of every application of the order (all of them, not only the rows a filter shows). */
@@ -39,7 +39,7 @@ export function deadlineView(input: DeadlineInput, now: Date): DeadlineView {
     return { rule: 1, text: t('due.decided', { date: formatIsoDate(input.decidedOn, { year: false }) }), urgency: 'later' };
   if (statuses.length > 0 && statuses.every((s) => FILED.has(s)))
     return { rule: 2, text: t('due.filed', { date: input.filedAt ? formatDate(input.filedAt, { year: false }) : '' }), urgency: 'later' };
-  if (statuses.includes('needs_info')) {
+  if (statuses.includes('needs_fixes')) {
     const safe = input.lastSafeFilingDate;
     let sub: DeadlineView['sub'];
     if (safe) {

@@ -75,7 +75,7 @@ export interface ActivityLike {
 }
 export interface ActivityWords { title: string; detail: string | null; state: 'done' | 'action' }
 
-const STATUS_KEYS = new Set(['draft', 'needs_info', 'ready_to_submit', 'submitted', 'approved', 'rejected']);
+const STATUS_KEYS = new Set(['draft', 'needs_fixes', 'filing', 'submitted', 'approved', 'rejected']);
 const statusWord = (s: string | null): string => (s && STATUS_KEYS.has(s) ? t(`status.${s}` as MessageKey) : (s ?? ''));
 const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -120,7 +120,7 @@ export function activityWords(e: ActivityLike, labelOf: (key: string) => string)
     case 'form.report_resolved': return done(t('activity.reportResolved'));
     case 'refund.recorded': return action(t('activity.refund', { line: text(m.kind) === 'government_fee' ? t('refund.line.gov') : t('refund.line.service'), amount: formatMoney(num(m.amountMinor), 'ILS') }));
     default:
-      if (e.toStatus) return (e.toStatus === 'needs_info' ? action : done)(t('activity.statusChange', { from: statusWord(e.fromStatus), to: statusWord(e.toStatus) }));
+      if (e.toStatus) return (e.toStatus === 'needs_fixes' ? action : done)(t('activity.statusChange', { from: statusWord(e.fromStatus), to: statusWord(e.toStatus) }));
       return done(t('activity.unknown', { action: e.action }), fields ? t('activity.fields', { fields }) : null);
   }
 }

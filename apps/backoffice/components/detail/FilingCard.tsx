@@ -81,7 +81,7 @@ export function FilingCard({ c }: { c: DetailCtx }) {
         </div>
       );
       break;
-    case 'needs_info':
+    case 'needs_fixes':
       state = d.openInfoRequest ? (
         <>
           <Notice tone="warning" title={t('filing.waiting', { name: c.leadName, instant: formatInstant(d.openInfoRequest.createdAt) })}>
@@ -91,7 +91,7 @@ export function FilingCard({ c }: { c: DetailCtx }) {
         </>
       ) : null;
       break;
-    case 'ready_to_submit':
+    case 'filing':
       state = (
         <>
           <Notice tone="success">{t('filing.ready')}</Notice>

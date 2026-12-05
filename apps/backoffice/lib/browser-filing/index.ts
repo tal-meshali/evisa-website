@@ -134,7 +134,7 @@ export async function startBrowserFiling(starter: StaffActor | 'auto', filingId:
   const f = fv.value;
   if (f.order.countryCode !== 'MA') return { ok: false, code: 'notMorocco' };
   if (f.submittedAt) return { ok: false, code: 'submitted' };
-  if (f.travelers.some((t) => t.status !== 'ready_to_submit')) return { ok: false, code: 'notReady' };
+  if (f.travelers.some((t) => t.status !== 'filing')) return { ok: false, code: 'notReady' };
   if (!ENV.agencyMailbox) return { ok: false, code: 'noMailbox' };
   const config = orderConfig(f.order.countryCode, f.order.configVersion);
   if (!config) return { ok: false, code: 'error' };

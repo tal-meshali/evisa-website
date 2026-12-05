@@ -74,7 +74,7 @@ export default async function DetailPage({ params, searchParams }: { params: Pro
   const product = config.products.find((x) => x.code === d.order.productCode);
   const failures = d.checks?.failuresWithoutOverride ?? 0;
   const filing = d.filing;
-  const subCount = !filing ? undefined : filing.submittedAt ? t('detail.tab.filed') : d.order.travelers.filter((x) => filing.applicationIds.includes(x.applicationId)).every((x) => x.status === 'ready_to_submit') ? t('sub.filing.state.open') : t('detail.tab.locked');
+  const subCount = !filing ? undefined : filing.submittedAt ? t('detail.tab.filed') : d.order.travelers.filter((x) => filing.applicationIds.includes(x.applicationId)).every((x) => x.status === 'filing') ? t('sub.filing.state.open') : t('detail.tab.locked');
   const tabs = [
     { key: 'details', label: t('detail.tab.details'), href: c.href('details'), count: failures > 0 ? <span className="bo-danger">{failures}</span> : undefined },
     { key: 'documents', label: t('detail.tab.documents'), href: c.href('documents'), count: d.documents.length },
@@ -172,7 +172,7 @@ function renderDialog(c: DetailCtx, dialog: string | undefined, sp: SP, staff: A
       return <SubmitConfirmDialog closeHref={c.closeHref} hidden={{ ...placeFields(c), filingId }} country={c.config.content.name.en} names={names} reference={d.filing.governmentReference} />;
     }
     case 'request-info': {
-      if (d.status !== 'draft' && d.status !== 'ready_to_submit') {
+      if (d.status !== 'draft' && d.status !== 'filing') {
         return (
           <RouteDialog titleId="ri-title" closeHref={c.closeHref}>
             <DialogHeader titleId="ri-title" title={t('ri.title', { name: c.name })} closeLabel={t('common.close')} />
@@ -202,7 +202,7 @@ function renderDialog(c: DetailCtx, dialog: string | undefined, sp: SP, staff: A
             firstName={firstName.charAt(0) + firstName.slice(1).toLowerCase()}
             leadName={c.leadName}
             lastSafeDate={d.order.lastSafeFilingAt ? formatIsoDate(israelDate(d.order.lastSafeFilingAt)) : null}
-            filingStarted={!!steps && d.status === 'ready_to_submit'}
+            filingStarted={!!steps && d.status === 'filing'}
             closeHref={c.closeHref}
             send={requestInfoAction}
             preview={previewInfoAction}

@@ -7,7 +7,7 @@ import type { OfferedCountry } from '@evisa/countries';
 import { extensionOf } from './format';
 import type { AppStatus } from './deadline';
 
-export const STATUSES: readonly AppStatus[] = ['draft', 'needs_info', 'ready_to_submit', 'submitted', 'approved', 'rejected'];
+export const STATUSES: readonly AppStatus[] = ['draft', 'needs_fixes', 'filing', 'submitted', 'approved', 'rejected'];
 
 // ---------------------------------------------------------------- queue filters (DESIGN 4.2)
 

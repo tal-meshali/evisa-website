@@ -139,14 +139,14 @@ describe('B2: no edit after payment except through an info request; stale checks
     await svc.markReady(t.db, agent, { applicationId: A.appIds[0]! });
     // The reviewer's call is refused now.
     await refused(svc.saveTripAnswers(t.db, A.user, { orderId: A.orderId, expectedVersion: await tripVersion(A.orderId), answers: { 'contact.phone': 'not-a-phone' } }), 'not_editable');
-    expect(await statusOf(A.appIds[0]!)).toBe('ready_to_submit');
+    expect(await statusOf(A.appIds[0]!)).toBe('filing');
 
     // The info-request path: the agent asks for the phone on the second traveler.
     await svc.requestInfo(t.db, agent, { applicationId: A.appIds[1]!, items: [{ type: 'field', key: 'contact.phone' }], message: 'Please give a phone we can reach on the trip.' });
     await svc.saveTripAnswers(t.db, A.user, { orderId: A.orderId, expectedVersion: await tripVersion(A.orderId), answers: { 'contact.phone': 'not-a-phone' } });
     // The traveler who was ready is back in draft, through transition(), with a fresh check run for the new trip answers.
-    expect(await statusOf(A.appIds[0]!)).toBe('draft');
-    expect(await actions(A.orderId)).toContain('status.returnToDraft');
+    expect(await statusOf(A.appIds[0]!)).toBe('paid');
+    expect(await actions(A.orderId)).toContain('status.recheck');
     const detail = await svc.getApplicationDetail(t.db, agent, { applicationId: A.appIds[0]! });
     expect(detail.checks).toMatchObject({ trigger: 'traveler_edit' });
     expect(detail.checks!.failuresWithoutOverride).toBeGreaterThan(0);
@@ -154,7 +154,7 @@ describe('B2: no edit after payment except through an info request; stale checks
     // Fixed, resolved, and only then ready again.
     await svc.saveTripAnswers(t.db, A.user, { orderId: A.orderId, expectedVersion: await tripVersion(A.orderId), answers: { 'contact.phone': '+972501234568' } });
     await svc.resolveInfo(t.db, A.user, { applicationId: A.appIds[1]! });
-    for (const id of A.appIds) expect((await svc.markReady(t.db, agent, { applicationId: id })).status).toBe('ready_to_submit');
+    for (const id of A.appIds) expect((await svc.markReady(t.db, agent, { applicationId: id })).status).toBe('filing');
   });
 
   it('(b) passport scan after payment: refused while draft; through an info request it re-runs the checks', async () => {
@@ -177,7 +177,7 @@ describe('B2: no edit after payment except through an info request; stale checks
     await t.owner.query(`UPDATE applications SET answers_version = answers_version + 1 WHERE id = $1`, [appId]);
     await refused(svc.markReady(t.db, agent, { applicationId: appId }), 'checks_stale');
     expect((await svc.runChecks(t.db, agent, { applicationId: appId })).answersVersion).toBe(await appVersion(appId));
-    expect((await svc.markReady(t.db, agent, { applicationId: appId })).status).toBe('ready_to_submit');
+    expect((await svc.markReady(t.db, agent, { applicationId: appId })).status).toBe('filing');
   });
 
   it('markSubmitted refuses when any traveler of the filing has answers newer than its check run', async () => {
@@ -210,7 +210,7 @@ describe('B3: a paid order keeps the config version it was paid under', () => {
     vnVersions = [VN1, OfferedCountry.parse(v2)];
     try {
       expect((await svc.runChecks(t.db, agent, { applicationId: paid.appIds[0]! })).failuresWithoutOverride).toBe(0);
-      expect((await svc.markReady(t.db, agent, { applicationId: paid.appIds[0]! })).status).toBe('ready_to_submit');
+      expect((await svc.markReady(t.db, agent, { applicationId: paid.appIds[0]! })).status).toBe('filing');
       expect((await svc.getMyOrder(t.db, paid.user, { orderId: paid.orderId })).configVersion).toBe(1);
       // An unpaid draft is re-pinned to the newest version when it is resumed.
       expect((await svc.resumeOrder(t.db, unpaid.user, { orderId: unpaid.orderId })).configVersion).toBe(2);
@@ -346,8 +346,8 @@ describe('S3: freezePriceSnapshot runs the pay gate', () => {
   });
 });
 
-describe('S4: ticks are cleared when an application leaves ready_to_submit', () => {
-  it('the reviewer\'s round trip through needs_info: markSubmitted is refused until the steps are ticked again', async () => {
+describe('S4: ticks are cleared when an application leaves filing', () => {
+  it('the reviewer\'s round trip through needs_fixes: markSubmitted is refused until the steps are ticked again', async () => {
     const o = await paidOrder('VN', 1);
     const f = o.paid.filingIds[0]!;
     await svc.markReady(t.db, agent, { applicationId: o.appIds[0]! });
