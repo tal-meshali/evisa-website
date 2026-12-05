@@ -33,7 +33,7 @@ async function markReady(page: Page, path: string) {
     await expect(page.locator('.bo-detail__aside')).toBeVisible();
   }
   if (!(await page.getByTestId('open-mark-ready').isVisible())) {
-    if (/ready to submit/i.test(await page.locator('.dv-app__header').innerText())) return;
+    if (/filing/i.test(await page.locator('.dv-app__header').innerText())) return;
     throw new Error(`Mark ready not offered: ${await page.locator('.bo-detail__aside').innerText()}`);
   }
   await page.getByTestId('open-mark-ready').click();
@@ -50,7 +50,7 @@ async function markReady(page: Page, path: string) {
     await page.getByTestId('confirm-ready').click();
     await expect(done).toBeVisible();
   }
-  await expect(page.locator('.dv-app__header')).toContainText(/ready/i);
+  await expect(page.locator('.dv-app__header')).toContainText(/filing/i);
 }
 
 /** Ticks every current step (one button each, by a person in this staff session) and records the fee, until none is left. */

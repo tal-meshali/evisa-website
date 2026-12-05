@@ -115,7 +115,7 @@ prop to replace them from the app's messages module.
 | `TextField`, `SelectField`, `TextareaField` | Label + hint + control + message with ids and `aria-describedby` wired. |
 | `InlineStatus` | The check or error text used inline ("Complete", "Matches scan"). |
 | `Notice` | tone neutral / info / warning / success / danger, optional title, icon and action. |
-| `Badge`, `StatusBadge` | `StatusBadge` takes the six statuses: draft, needs_fixes, filing, submitted, approved, rejected. Each has its own icon and label. `label` replaces one label; `labels` takes a whole status-to-text map, which is how the traveler site passes its own wording ("With the government" and so on). |
+| `Badge`, `StatusBadge` | `StatusBadge` takes the eight statuses: draft, paid, needs_fixes, filing, submitted, in_process, approved, rejected. Each has its own icon and label. `label` replaces one label; `labels` takes a whole status-to-text map, which is how the traveler site passes its own wording ("With the government" and so on). |
 | `Stepper` | The four apply steps; done steps link back; compact "Step n of 4" form under 480px of its own width. |
 | `Card` | Surface. `variant` raised (site) or flat (back office), `compact`, `floating`, `gap`, any element through `as`. |
 | `FeeSummary` | Government fee and service fee as two required, differently typed props, plus an optional total. See below. |
