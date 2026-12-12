@@ -47,6 +47,12 @@ export interface RunInput {
    * no terms box, no sworn statement and never submits; without `agencyMailbox` it does not use the mailbox.
    */
   consent: { submitToGovernment: boolean; agencyMailbox: boolean };
+  /**
+   * Resume an existing request instead of starting a new one (live Morocco only): the run opens the portal's
+   * tracking page with this request number (ISR-26-NNNNNN) and the mailbox, reads the emailed code and reopens
+   * the request with "To Modify". No CAPTCHA. Build it with `resumeInput`.
+   */
+  resume?: { reference: string };
 }
 
 export type HandoffKind = 'captcha' | 'payment' | 'unverifiedPage' | 'portalError';
@@ -87,8 +93,9 @@ export interface RunHooks {
   /**
    * Waits for the portal's email in the agency mailbox, sent after `since`. Resolves null when nothing came
    * before `signal` aborts. The back office reads the mailbox and completes the step from the message.
+   * `exclude`: message ids this run already used (a resumed run asks for a second code).
    */
-  mailbox(kind: 'emailLink' | 'otp', opts: { since: Date; signal: AbortSignal }): Promise<MailboxFind | null>;
+  mailbox(kind: 'emailLink' | 'otp', opts: { since: Date; signal: AbortSignal; exclude?: readonly string[] }): Promise<MailboxFind | null>;
 }
 
 export type RunStatus =

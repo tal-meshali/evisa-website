@@ -2,6 +2,6 @@ export type { RunInput, RunTraveler, RunHooks, RunEvent, RunResult, RunStatus, S
 export type { Driver, DriverRunOptions } from './drivers';
 export { runFiling, preflight, defaultChromium, RunRefused, type RunOptions } from './run';
 export { maMockDriver } from './morocco/mock';
-export { maLiveDriver, looksLikeTestData, LIVE_HOSTS as MA_LIVE_HOSTS } from './morocco/live';
+export { maLiveDriver, looksLikeTestData, resumeInput, LIVE_HOSTS as MA_LIVE_HOSTS, LIVE_TRACKING_URL as MA_LIVE_TRACKING_URL } from './morocco/live';
 export { hostAllowed } from './portal';
 export { ageOn, defaultOccupation } from './drivers';
