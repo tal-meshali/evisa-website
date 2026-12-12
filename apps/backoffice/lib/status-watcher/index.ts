@@ -21,7 +21,7 @@ import { mailboxSource } from '../agency-mailbox/source';
 import { offeredCountries } from '../countries';
 import { ENV } from '../env';
 import { watcherApply, watcherAttention, watcherFilings, watcherHandled, watcherNoNews, type WatchedFiling } from '../services';
-import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders, PORTAL_EMAIL_FORMATS } from './classify';
+import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders, PORTAL_EMAIL_FORMATS, referenceSuffix, travelersBySuffix } from './classify';
 
 export interface WatcherRun {
   state: 'off' | 'ok' | 'unreadable';
@@ -35,6 +35,8 @@ export const statusWatcherOn = (): boolean => (env.BO_STATUS_WATCHER ?? 'on') !=
 
 /** A status-looking email that names no request we filed is flagged only once it is this old (a reference is saved minutes after filing). */
 const UNMATCHED_AFTER_MS = 30 * 60_000;
+/** A family's approvals arrive one email per traveler. An approval waits this long for the rest of its set before a person gets it. */
+const FAMILY_SET_WAIT_MS = 24 * 3600_000;
 const DAY = 24 * 3600_000;
 
 /** Portal hosts per offered country (the official site's host; the development override counts for every country). */
@@ -68,6 +70,18 @@ export async function runStatusWatcher(now: Date = new Date()): Promise<WatcherR
       .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
     const handled = new Set(candidates.length ? await watcherHandled(candidates.map((m) => m.id)) : []);
 
+    // Families: one approval email per traveler, numbered by the reference's suffix. Per filing, the suffixes of
+    // every approval in the mailbox (applied before or not), so the whole set can be put next to the travelers.
+    const familySets = new Map<string, Map<string, number>>();
+    for (const m of candidates) {
+      const country = hosts.find((h) => isPortalSender(m.from, h.hosts))?.code ?? null;
+      const filing = findReference(m, country ? filings.filter((f) => f.countryCode === country) : filings);
+      if (!filing || filing.travelers.length < 2 || classifyStatusEmail(m, country) !== 'approved' || !decisionFile(m.attachments)) continue;
+      const suffix = referenceSuffix(m, filing.reference);
+      if (suffix === null) continue;
+      familySets.set(filing.filingId, (familySets.get(filing.filingId) ?? new Map<string, number>()).set(m.id, suffix));
+    }
+
     for (const m of candidates) {
       if (handled.has(m.id)) continue;
       const country = hosts.find((h) => isPortalSender(m.from, h.hosts))?.code ?? null;
@@ -77,9 +91,17 @@ export async function runStatusWatcher(now: Date = new Date()): Promise<WatcherR
       if (filing) {
         // Mail from before the filing was submitted belongs to the filing steps (the link, the code), not to its status.
         if (m.receivedAt.getTime() < filing.submittedAt.getTime() - MAILBOX_CLOCK_SKEW_MS) continue;
+        let applicationId: string | null = null;
+        const set = familySets.get(filing.filingId);
+        if (set?.has(m.id)) {
+          const byTraveler = travelersBySuffix([...set.values()], filing.travelers);
+          // The set is not complete yet: wait for the other travelers' emails (a day at most, then a person gets this one).
+          if (!byTraveler && now.getTime() - m.receivedAt.getTime() < FAMILY_SET_WAIT_MS) continue;
+          applicationId = byTraveler?.get(set.get(m.id)!) ?? null;
+        }
         const r = await watcherApply({
           messageId: m.id, receivedAt: m.receivedAt, sender: m.from, countryCode: filing.countryCode, kind, filingId: filing.filingId,
-          file: kind === 'approved' ? decisionFile(m.attachments) : null,
+          file: kind === 'approved' ? decisionFile(m.attachments) : null, applicationId,
         });
         if (r.ok && !r.value.already) out.applied[r.value.outcome] += 1;
       } else if (kind !== 'unrecognised' && now.getTime() - m.receivedAt.getTime() > UNMATCHED_AFTER_MS) {

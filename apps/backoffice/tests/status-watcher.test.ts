@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders, PORTAL_EMAIL_FORMATS } from '../lib/status-watcher/classify';
+import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders, PORTAL_EMAIL_FORMATS, referenceSuffix, travelersBySuffix } from '../lib/status-watcher/classify';
 
 const mail = (subject: string, text = '') => ({ subject, text, html: null });
 
@@ -97,5 +97,23 @@ describe('status watcher: the Morocco approval email (real format, fake numbers)
   it('keeps the attached PDF as the visa', () => {
     const pdf = { filename: 'EVISA_ISR-26-000111-05.pdf', mime: 'application/pdf', bytes: new Uint8Array([37, 80, 68, 70]) };
     expect(decisionFile([pdf])).toEqual({ bytes: pdf.bytes, mime: 'application/pdf' });
+  });
+});
+
+describe('status watcher: a family, one approval email per traveler', () => {
+  const m = (n: string) => ({ subject: 'Issuance of eVisa - ISR-26-000111', text: `Your eVisa application N° *ISR-26-000111-${n}* is accepted`, html: null });
+  it('reads the traveler number after the reference', () => {
+    expect(referenceSuffix(m('05'), 'ISR-26-000111')).toBe(5);
+    expect(referenceSuffix({ subject: 'Issuance of eVisa - ISR-26-000111', text: '', html: null }, 'ISR-26-000111')).toBeNull();
+    expect(referenceSuffix({ subject: '', text: 'ISR-26-000111-01 and ISR-26-000111-02', html: null }, 'ISR-26-000111')).toBeNull();
+  });
+  it('maps the whole set in order, wherever the numbering starts', () => {
+    expect([...travelersBySuffix([2, 1, 3], ['a', 'b', 'c'])!]).toEqual([[1, 'a'], [2, 'b'], [3, 'c']]);
+    expect([...travelersBySuffix([1, 0], ['a', 'b'])!]).toEqual([[0, 'a'], [1, 'b']]);
+  });
+  it('maps nothing until every traveler has an email, or when a number repeats', () => {
+    expect(travelersBySuffix([1, 2], ['a', 'b', 'c'])).toBeNull();
+    expect(travelersBySuffix([1, 1, 2], ['a', 'b', 'c'])).toBeNull();
+    expect(travelersBySuffix([1], ['a'])).toBeNull();
   });
 });

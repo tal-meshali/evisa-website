@@ -91,6 +91,28 @@ export function classifyStatusEmail(m: Pick<MailboxMessage, 'subject' | 'text' |
   return 'unrecognised';
 }
 
+/**
+ * The traveler number after the reference ("ISR-26-000111-05" → 5), when the message gives exactly one; null
+ * when it gives none or two different ones.
+ */
+export function referenceSuffix(m: Pick<MailboxMessage, 'subject' | 'text' | 'html'>, reference: string): number | null {
+  const re = new RegExp(`(?<![A-Za-z0-9])${escape(reference)}-(\\d{1,3})(?![A-Za-z0-9])`, 'gi');
+  const found = new Set([...bodyOf(m).matchAll(re)].map((x) => Number(x[1])));
+  return found.size === 1 ? [...found][0]! : null;
+}
+
+/**
+ * Which traveler each approval email is for (Tal 2026-12-12: the suffix follows the order the beneficiaries were
+ * added during the request). We do not assume where the numbering starts: only when one email per traveler has
+ * arrived, each with its own suffix, are the suffixes put in order next to the travelers in the order we entered
+ * them. Fewer emails than travelers, or a repeated suffix: no mapping yet (null).
+ */
+export function travelersBySuffix(suffixes: readonly number[], travelers: readonly string[]): Map<number, string> | null {
+  const distinct = [...new Set(suffixes)].sort((a, b) => a - b);
+  if (travelers.length < 2 || distinct.length !== travelers.length || distinct.length !== suffixes.length) return null;
+  return new Map(distinct.map((s, i) => [s, travelers[i]!]));
+}
+
 export interface MessageAttachment { filename: string; mime: string; bytes: Uint8Array }
 const DECISION_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 const MAX_DECISION_BYTES = 10 * 1024 * 1024;

@@ -39,6 +39,8 @@ export interface WatchedFiling {
   submittedAt: Date;
   /** Travelers of the filing still waiting for the government, with their status. */
   waiting: Array<{ applicationId: string; status: ApplicationStatus }>;
+  /** Every traveler of the filing in the order they were entered on the portal (the applicant, then each beneficiary). */
+  travelers: string[];
   /** The filing time, or the time of the last government email applied to it. */
   lastNewsAt: Date;
   governmentProcessing: GovernmentProcessing | null;
@@ -60,6 +62,7 @@ async function watched(ctx: Ctx): Promise<WatchedFiling[]> {
     return {
       filingId: f.id, orderId: o.id, orderNo: o.publicNo, countryCode: o.countryCode, productCode: o.productCode, reference: f.govReference!, submittedAt: f.submittedAt!,
       waiting: apps.filter((a) => a.filingId === f.id && WITH_GOVERNMENT_STATUSES.includes(a.status)).map((a) => ({ applicationId: a.id, status: a.status })),
+      travelers: apps.filter((a) => a.filingId === f.id).map((a) => a.id),
       lastNewsAt: lastNews && lastNews > f.submittedAt! ? lastNews : f.submittedAt!,
       governmentProcessing: (o.configVersion != null ? find(ctx.deps.countries(o.countryCode, o.configVersion)) : undefined) ?? find(ctx.deps.countries(o.countryCode)) ?? null,
     };
@@ -100,6 +103,12 @@ export interface GovernmentEmailInput {
   filingId: string | null;
   /** `approved` only: the visa file attached to the email (a PDF or an image), stored exactly as received. */
   file?: { bytes: Uint8Array; mime: string } | null;
+  /**
+   * `approved` with a file, for a filing with several travelers: the traveler this email is for, when the portal's
+   * own numbering says so (Morocco: the reference's suffix follows the order the beneficiaries were added).
+   * Must be a traveler of the filing still waiting; otherwise the email goes to a person.
+   */
+  applicationId?: string | null;
 }
 
 export type GovernmentEmailOutcome =
@@ -139,7 +148,9 @@ export async function applyGovernmentEmail(db: Db, actor: Actor, input: Governme
     // An approval with its file: the decision is recorded when exactly one traveler of the filing is waiting
     // (a family's files cannot be told apart by the job).
     const filing = (await watched(ctx)).find((f) => f.filingId === input.filingId);
-    return filing && filing.waiting.length === 1 ? { decide: { applicationId: filing.waiting[0]!.applicationId, reference: filing.reference } } : {};
+    if (!filing) return {};
+    if (input.applicationId) return filing.waiting.some((w) => w.applicationId === input.applicationId) ? { decide: { applicationId: input.applicationId, reference: filing.reference } } : {};
+    return filing.waiting.length === 1 ? { decide: { applicationId: filing.waiting[0]!.applicationId, reference: filing.reference } } : {};
   });
   if (precheck.seen) return { outcome: precheck.seen, already: true };
 

@@ -268,6 +268,13 @@ describe('status watching: government emails', () => {
     const family = await filed('MA', 2);
     expect((await svc.applyGovernmentEmail(t.db, watcher, mail({ kind: 'approved', filingId: family.filingId, file: { bytes: PDF, mime: 'application/pdf' } }))).outcome).toBe('needs_attention');
     for (const id of family.appIds) expect(await statusOf(id)).toBe('submitted');
+    // With the traveler named (the portal's own numbering), each family member's approval is recorded for that traveler.
+    const second = mail({ kind: 'approved', filingId: family.filingId, file: { bytes: PDF, mime: 'application/pdf' }, applicationId: family.appIds[1]! });
+    expect(await svc.applyGovernmentEmail(t.db, watcher, second)).toEqual({ outcome: 'approved', already: false });
+    expect(await statusOf(family.appIds[1]!)).toBe('approved');
+    expect(await statusOf(family.appIds[0]!)).not.toBe('approved');
+    // A traveler who is not waiting any more: a person gets the email.
+    expect((await svc.applyGovernmentEmail(t.db, watcher, mail({ kind: 'approved', filingId: family.filingId, file: { bytes: PDF, mime: 'application/pdf' }, applicationId: family.appIds[1]! }))).outcome).toBe('needs_attention');
 
     const notVisa = await filed('VN', 1);
     expect((await svc.applyGovernmentEmail(t.db, watcher, mail({ kind: 'approved', filingId: notVisa.filingId, file: { bytes: Buffer.from('<html>hello</html>'), mime: 'text/html' } }))).outcome).toBe('needs_attention');
