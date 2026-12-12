@@ -231,7 +231,7 @@ export async function autoStartReadyFilings(): Promise<number> {
 
 /**
  * Keeps the automatic start going in this server process (every BO_BROWSER_FILING_POLL_MS, default 15 s).
- * Called from the signed-in layout, so it begins at the first staff page view after the back office starts.
+ * Started with the server (`instrumentation.ts`), so it runs with nobody signed in. Idempotent: one per process.
  */
 export function ensureAutoFiler(): void {
   if (!autoStartOn() || g.__evisaAutoFiler) return;

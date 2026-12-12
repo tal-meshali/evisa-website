@@ -12,7 +12,7 @@
  * a message is logged or stored apart from its Message-ID, sender, time and kind; an approval's attachment is
  * stored as the decision file, exactly as received.
  *
- * Runs in this server process every BO_STATUS_WATCHER_POLL_MS (default 5 minutes) once a staff page was opened,
+ * Runs in this server process every BO_STATUS_WATCHER_POLL_MS (default 5 minutes) from the server's start,
  * and from POST /api/jobs/status-watcher for a scheduler (cron). BO_STATUS_WATCHER=off turns it off.
  */
 import 'server-only';
@@ -125,7 +125,7 @@ export function runStatusWatcherOnce(): Promise<WatcherRun> {
   return g.__evisaStatusWatcherRun;
 }
 
-/** Keeps the watcher going in this server process. Called from the signed-in layout, like the automatic filer. */
+/** Keeps the watcher going in this server process. Started with the server (`instrumentation.ts`), like the automatic filer. */
 export function ensureStatusWatcher(): void {
   if (g.__evisaStatusWatcher || !statusWatcherOn()) return;
   const tick = () => { void runStatusWatcherOnce().catch(() => undefined); };
