@@ -22,7 +22,7 @@ import {
   filerSubmit, settleAttention, submitFiling, switchCountry, tickStep, type ScopeRef,
 } from '@/lib/services';
 import { requireStaff, type StaffSession } from '@/lib/session';
-import { cancelBrowserFiling, claimCaptcha, startBrowserFiling } from '@/lib/browser-filing';
+import { browserRecordGuard, cancelBrowserFiling, claimBrowserValidation, claimCaptcha, finishBrowserValidation, releaseBrowserValidation, startBrowserFiling } from '@/lib/browser-filing';
 import { displayName } from '@/lib/format';
 import { t } from '@/messages/en';
 import type { FormState } from '@/components/forms';
@@ -232,6 +232,8 @@ export async function tickStepAction(_p: FormState, d: FormData): Promise<FormSt
   if (!p || !isUuid(filingId) || !/^[A-Za-z][A-Za-z0-9]{0,60}$/.test(stepKey)) return fail(t('step.refused.other'));
   const no = await unpaid(p, { filingId });
   if (no) return no;
+  const mine = browserRecordGuard(s.actor.id, filingId);
+  if (!mine.ok) return fail(t(`browser.validate.record.${mine.code}`));
   // Decision 1 (Tal): no first-person statement any more. The tick itself is the person's act: it comes only from
   // this staff session, and the service decides from the filing's step row whether the step is by hand and refuses
   // anyone but a staff member with a second factor for it (review S4). Nothing in the form says "by hand".
@@ -274,13 +276,56 @@ export async function claimCaptchaAction(_p: FormState, d: FormData): Promise<Fo
 }
 
 export async function cancelBrowserFilingAction(_p: FormState, d: FormData): Promise<FormState> {
-  await requireStaff();
+  const s = await requireStaff();
   const p = place(d);
   const filingId = str(d, 'filingId');
   if (!p || !isUuid(filingId)) return fail(t('error.generic'));
   const no = await unpaid(p, { filingId });
   if (no) return no;
-  cancelBrowserFiling(filingId);
+  const r = await cancelBrowserFiling(s.actor, filingId);
+  if (!r.ok && r.code !== 'notWaiting' && r.code !== 'noRun') return fail(t(`browser.validate.${r.code === 'claimed' ? 'claimed' : 'notYours'}`));
+  return goFiling(p, d, filingId, 'browser');
+}
+
+/**
+ * "Validate & pay" (lib/browser-filing/validation.ts): a staff member takes the window the run handed over on the
+ * portal's file page. The window comes to the front; they validate, choose the processing and pay in it, by hand.
+ */
+export async function claimValidationAction(_p: FormState, d: FormData): Promise<FormState> {
+  const s = await requireStaff();
+  const p = place(d);
+  const filingId = str(d, 'filingId');
+  if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
+  if (!s.mfaFresh) return fail(t('error.stepUp.required'), { stepUp: true });
+  const r = await claimBrowserValidation(s.actor, filingId);
+  if (!r.ok) return fail(t(`browser.validate.${r.code}`));
+  return goFiling(p, d, filingId, 'browser');
+}
+
+export async function releaseValidationAction(_p: FormState, d: FormData): Promise<FormState> {
+  const s = await requireStaff();
+  const p = place(d);
+  const filingId = str(d, 'filingId');
+  if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
+  const r = releaseBrowserValidation(s.actor, filingId);
+  if (!r.ok) return fail(t(`browser.validate.${r.code}`));
+  return goFiling(p, d, filingId, 'browser');
+}
+
+/** The claimer recorded validation, payment and reference in the checklist: the window closes. */
+export async function finishValidationAction(_p: FormState, d: FormData): Promise<FormState> {
+  const s = await requireStaff();
+  const p = place(d);
+  const filingId = str(d, 'filingId');
+  if (!p || !isUuid(filingId)) return fail(t('error.generic'));
+  const no = await unpaid(p, { filingId });
+  if (no) return no;
+  const r = await finishBrowserValidation(s.actor, filingId);
+  if (!r.ok) return fail(t(`browser.validate.${r.code}`));
   return goFiling(p, d, filingId, 'browser');
 }
 
@@ -291,6 +336,8 @@ export async function saveReferenceAction(_p: FormState, d: FormData): Promise<F
   if (!p || !isUuid(filingId)) return fail(t('error.generic'));
   const no = await unpaid(p, { filingId });
   if (no) return no;
+  const mine = browserRecordGuard(s.actor.id, filingId);
+  if (!mine.ok) return fail(t(`browser.validate.record.${mine.code}`));
   const reference = str(d, 'reference');
   if (!reference) return fieldFail({ reference: t('ref.required') });
   const r = await saveReference(s.actor, { filingId, reference });
@@ -305,6 +352,8 @@ export async function savePaymentAction(_p: FormState, d: FormData): Promise<For
   if (!p || !isUuid(filingId)) return fail(t('error.generic'));
   const no = await unpaid(p, { filingId });
   if (no) return no;
+  const mine = browserRecordGuard(s.actor.id, filingId);
+  if (!mine.ok) return fail(t(`browser.validate.record.${mine.code}`));
   const currency = str(d, 'currency').toUpperCase();
   const cardLabel = str(d, 'cardLabel');
   const note = str(d, 'note');

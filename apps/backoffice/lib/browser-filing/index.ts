@@ -12,7 +12,14 @@
  *   BO_BROWSER_FILING_SUBMIT=0  stop on the review page instead of submitting (a dry run)
  *   BO_BROWSER_FILING_AUTO=0    no automatic start: a staff member starts each run from the submission panel
  *   BO_BROWSER_FILING_MAX       runs open at once (default 2), so a worker is not handed a wall of windows
- *   BO_BROWSER_FILING_WAIT_MIN  minutes a run waits for the CAPTCHA or the payment (default 120)
+ *   BO_BROWSER_FILING_WAIT_MIN  minutes a run waits for the CAPTCHA or the payment, and minutes a handed-over
+ *                               window stays open for "Validate & pay" (default 120; a claim starts it again)
+ *
+ * Live, with submitting allowed, the run ends on the portal's file page before validation ("handedOver" at
+ * "review"): the run is over and never touches the page again, and the window stays open as
+ * "awaitingValidation" for the person step "Validate & pay" (./validation.ts). A staff member claims it (the
+ * window comes to the front), checks, clicks Enter, chooses the processing and pays in that window, ticks the
+ * steps in the panel and presses Finish (the window closes). Nothing in the back office clicks on that page.
  *
  * An automatic start is recorded once per filing in the database (`startAutoFiling`), so a restart of the back
  * office never files the same travelers on the portal twice; a stopped run is started again by a person. The
@@ -37,6 +44,10 @@ import {
   type FilingView, type StaffActor,
 } from '../services';
 import { FilingInputError, portalDocument, toRunInput } from './input';
+import {
+  claimValidation, closeValidation, enterValidation, finishValidation, isValidationHandover, mayRecord, releaseValidation, validationRecorded,
+  type ValidationRefusal, type ValidationRun,
+} from './validation';
 
 type Page = Parameters<NonNullable<Parameters<typeof runFiling>[2]['onPage']>>[0];
 
@@ -62,8 +73,8 @@ export interface BrowserRunView {
   auto: boolean;
   startedBy: string;
   startedAt: Date;
-  /** running | awaitingPayment | paid | handedOver | stopped */
-  status: 'running' | RunResult['status'];
+  /** running | awaitingPayment | awaitingValidation | paid | handedOver | stopped */
+  status: 'running' | 'awaitingValidation' | RunResult['status'];
   step: string | null;
   /** What the person is asked to do now (CAPTCHA, payment, a page), or null. */
   waitingFor: { kind: string; message: string } | null;
@@ -76,11 +87,16 @@ export interface BrowserRunView {
   detail: string | null;
   reference: string | null;
   endedAt: Date | null;
+  /** "Validate & pay": the staff member who took the window (id), or null. */
+  validationBy: string | null;
+  /** "Validate & pay": when the window closes if nobody finishes. */
+  validationUntil: Date | null;
   /** Mock only: the browser's debugging port, for the end-to-end test that plays the person. */
   debugPort: number | null;
 }
 
-interface RunEntry extends BrowserRunView {
+interface RunEntry extends BrowserRunView, ValidationRun<StaffActor> {
+  status: BrowserRunView['status'];
   abort: AbortController;
   page: Page | null;
   claimer: StaffActor | null;
@@ -96,7 +112,7 @@ const g = globalThis as unknown as { __evisaBrowserRuns?: Map<string, RunEntry>;
 const runs = (g.__evisaBrowserRuns ??= new Map<string, RunEntry>());
 
 function view(r: RunEntry): BrowserRunView {
-  const { abort: _a, page: _p, claimer: _c, captchaDone: _d, captchaTicked: _t, pending: _q, settle: _s, ...v } = r;
+  const { abort: _a, page: _p, claimer: _c, captchaDone: _d, captchaTicked: _t, pending: _q, settle: _s, validator: _v, validation: _w, ...v } = r;
   return v;
 }
 
@@ -105,10 +121,13 @@ export function browserRun(filingId: string): BrowserRunView | null {
   return r ? view(r) : null;
 }
 
-/** Runs waiting for a person (CAPTCHA or payment), for the queue. */
+/** Runs waiting for a person (CAPTCHA, validation or payment), for the queue. */
 export function runsWaiting(): BrowserRunView[] {
-  return [...runs.values()].filter((r) => (r.status === 'running' && r.waitingFor) || r.captchaUnclaimed || r.status === 'awaitingPayment').map(view);
+  return [...runs.values()].filter((r) => (r.status === 'running' && r.waitingFor) || r.captchaUnclaimed || r.status === 'awaitingPayment' || r.status === 'awaitingValidation').map(view);
 }
+
+/** A run whose browser is still in someone's hands: never started again over it (that would file twice). */
+const busy = (r: RunEntry | undefined) => r?.status === 'running' || r?.status === 'awaitingValidation';
 
 export type StartRefusal = 'off' | 'notMorocco' | 'running' | 'submitted' | 'notReady' | 'noMailbox' | 'refused' | 'error' | 'busy';
 
@@ -126,7 +145,7 @@ export async function startBrowserFiling(starter: StaffActor | 'auto', filingId:
   const mode = browserFilingMode();
   if (mode === 'off') return { ok: false, code: 'off' };
   const existing = runs.get(filingId);
-  if (existing && existing.status === 'running') return { ok: false, code: 'running' };
+  if (busy(existing)) return { ok: false, code: 'running' };
   const auto = starter === 'auto';
   if (auto && [...runs.values()].filter((r) => r.status === 'running').length >= maxOpen()) return { ok: false, code: 'busy' };
   const fv = auto ? await filerFilingView(filingId) : await filingView(starter, filingId);
@@ -173,7 +192,7 @@ export async function startBrowserFiling(starter: StaffActor | 'auto', filingId:
 
     const entry: RunEntry = {
       filingId, orderNo: f.order.orderNo, applicationId: f.travelers[0]!.applicationId, auto, startedBy: auto ? 'auto' : starter.id, startedAt: new Date(), status: 'running', step: null, waitingFor: null, reason: null, detail: null, reference: null, endedAt: null,
-      claimedBy: auto ? null : starter.id, captchaUnclaimed: false, debugPort,
+      claimedBy: auto ? null : starter.id, captchaUnclaimed: false, debugPort, validationBy: null, validationUntil: null, validator: null, validation: null,
       abort: new AbortController(), page: null, claimer: auto ? null : starter, captchaDone: false, captchaTicked: false, pending: [], settle: async () => undefined,
     };
     runs.set(filingId, entry);
@@ -188,11 +207,40 @@ export async function startBrowserFiling(starter: StaffActor | 'auto', filingId:
   }
 }
 
-export function cancelBrowserFiling(filingId: string): boolean {
+/** Stops a running run, or closes the window of one waiting on "Validate & pay" (its claimer, or anyone while unclaimed). */
+export async function cancelBrowserFiling(actor: StaffActor, filingId: string): Promise<{ ok: true } | { ok: false; code: 'noRun' | ValidationRefusal }> {
   const r = runs.get(filingId);
-  if (!r || r.status !== 'running') return false;
+  if (!r) return { ok: false, code: 'noRun' };
+  if (r.status === 'awaitingValidation') return closeValidation(r, actor);
+  if (r.status !== 'running') return { ok: false, code: 'notWaiting' };
   r.abort.abort();
-  return true;
+  return { ok: true };
+}
+
+/** "Validate & pay": a staff member takes the handed-over window (it comes to the front). */
+export async function claimBrowserValidation(actor: StaffActor, filingId: string): Promise<{ ok: true } | { ok: false; code: 'noRun' | ValidationRefusal }> {
+  const r = runs.get(filingId);
+  return r ? claimValidation(r, actor) : { ok: false, code: 'noRun' };
+}
+
+/** "Validate & pay": the claimer gives the window back; it stays open for someone else. */
+export function releaseBrowserValidation(actor: StaffActor, filingId: string): { ok: true } | { ok: false; code: 'noRun' | ValidationRefusal } {
+  const r = runs.get(filingId);
+  return r ? releaseValidation(r, actor) : { ok: false, code: 'noRun' };
+}
+
+/** "Validate & pay": the claimer recorded validation, payment and reference; the run is paid and the window closes. */
+export async function finishBrowserValidation(actor: StaffActor, filingId: string): Promise<{ ok: true } | { ok: false; code: 'noRun' | ValidationRefusal }> {
+  const r = runs.get(filingId);
+  if (!r) return { ok: false, code: 'noRun' };
+  if (r.status !== 'awaitingValidation' || r.validator?.id !== actor.id) return finishValidation(r, actor, false);
+  const fv = await filingView(actor, filingId);
+  return finishValidation(r, actor, fv.ok && validationRecorded(fv.value));
+}
+
+/** Records after the hand-over (ticks, payment, reference) are the claimer's while a run waits on "Validate & pay". */
+export function browserRecordGuard(actorId: string, filingId: string) {
+  return mayRecord(runs.get(filingId), actorId);
 }
 
 export type ClaimRefusal = 'noRun' | 'claimed' | 'notWaiting';
@@ -307,6 +355,19 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
     endedAt: new Date(),
   });
   await entry.settle();
+  // Handed over on the file page with submitting allowed: the window stays open for "Validate & pay". The run
+  // is over (runFiling returned and the driver never touches the page again). A person task is raised only if
+  // nobody finishes in time; the queue shows the window meanwhile.
+  if (isValidationHandover(result, submitAllowed()) && !entry.abort.signal.aborted && entry.page && !entry.page.isClosed()) {
+    enterValidation(entry, {
+      waitMs: waitMs(),
+      onTimeout: () => void filerAttention({
+        kind: 'run_stopped', orderId: f.order.orderId, filingId: f.filingId, countryCode: f.order.countryCode, basis: `validation:${f.filingId}:${entry.startedAt.getTime()}`,
+        detail: `"Validate & pay" not finished in time at "review": the window was closed. Check on the portal whether the request was validated or paid, and record it.`.slice(0, 300),
+      }).catch(() => undefined),
+    });
+    return;
+  }
   // A run that did not reach the payment page needs a person: one "needs attention" task on the filing. A run
   // the worker cancelled is theirs already. The wording is the runner's (step names, never a value).
   if ((result.status === 'stopped' || result.status === 'handedOver') && !entry.abort.signal.aborted)

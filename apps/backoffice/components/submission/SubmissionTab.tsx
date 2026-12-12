@@ -3,6 +3,8 @@ import { AssistSheetError, buildAssistSheet, type AssistSheet } from '@evisa/fil
 import { Checklist, ChecklistItem, Notice, type ChecklistState } from '@evisa/ui';
 import type { OfferedCountry } from '@evisa/countries';
 import { markSubmittedAction, openDocumentAction, saveReferenceAction, savePaymentAction, tickStepAction } from '@/app/(app)/orders/actions';
+import { browserRun } from '@/lib/browser-filing';
+import { validationChecklist } from '@/lib/browser-filing/validation';
 import { orderConfig } from '@/lib/countries';
 import { kindLabel, travelerName, viewerLabels } from '@/lib/detail-context';
 import { mailboxSteps } from '@/lib/agency-mailbox';
@@ -275,7 +277,10 @@ export async function SubmissionTab(p: SubmissionProps) {
     );
   });
 
-  // The built-in reference item (7.6).
+  // The built-in reference item (7.6). A filing window waiting on "Validate & pay" offers the reference the run
+  // read on the file page, for the person to confirm or correct.
+  const run = browserRun(f.filingId);
+  const runRef = run?.status === 'awaitingValidation' ? run.reference : null;
   const refEnabled = !finalStep || finalStep.done;
   const refState: ChecklistState = f.governmentReference ? 'done' : refEnabled && !submitted ? 'current' : 'upcoming';
   const missing = f.missing.filter((m) => !(m.code === 'step_not_ticked' && m.stepKey && doneNow.has(m.stepKey)));
@@ -292,7 +297,7 @@ export async function SubmissionTab(p: SubmissionProps) {
           <ActionForm action={saveReferenceAction}>
             <Hidden values={place} />
             <TextInput name="reference" label={f.governmentReference ? t('ref.change') : t('ref.label')} size="sm" latin autoComplete="off" spellCheck={false}
-              defaultValue={f.governmentReference ?? ''} autoFocus={!f.governmentReference && (lastDone?.kind === 'payment' || lastDone?.kind === 'finalSubmit')} data-testid="reference-input" />
+              defaultValue={f.governmentReference ?? runRef ?? ''} autoFocus={!f.governmentReference && (lastDone?.kind === 'payment' || lastDone?.kind === 'finalSubmit')} data-testid="reference-input" />
             <SubmitButton size="sm" variant="secondary">{t('ref.save')}</SubmitButton>
           </ActionForm>
         ) : null}
@@ -325,7 +330,8 @@ export async function SubmissionTab(p: SubmissionProps) {
         </Notice>
       ) : null}
       {others ? <Notice tone="warning">{t('sub.othersNotReady')}</Notice> : null}
-      <BrowserFilingCard countryCode={order.countryCode} filingId={f.filingId} ready={!mailboxBlocked && !sheetError} submitted={submitted} hidden={place} refreshHref={p.selfHref({})} me={p.s.actor.id} />
+      <BrowserFilingCard countryCode={order.countryCode} filingId={f.filingId} ready={!mailboxBlocked && !sheetError} submitted={submitted} hidden={place} refreshHref={p.selfHref({})} me={p.s.actor.id}
+        checklist={run?.status === 'awaitingValidation' ? validationChecklist({ steps, urgentTrack: order.urgentTrack, productCode: order.productCode, feeDue: f.feeDue.original, cards: ENV.govFeeCardLabels, reference: f.governmentReference ?? run.reference }) : null} />
       {submitted ? <Notice tone="success" data-testid="filed-notice">{t('sub.filedBy', { instant: formatInstant(f.submittedAt!), name: p.staffName([...steps].reverse().find((x) => x.doneByStaffId)?.doneByStaffId) })}</Notice> : null}
       <Checklist>{items}</Checklist>
       {submitted ? (
