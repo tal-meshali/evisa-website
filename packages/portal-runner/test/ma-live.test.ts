@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { defaultChromium, looksLikeTestData, maLiveDriver, maMockDriver, preflight, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
+import { ageOn, defaultChromium, defaultOccupation, looksLikeTestData, maLiveDriver, maMockDriver, preflight, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
+import { phoneParts } from '../src/morocco/live';
 import { fakeInput } from './stand-in';
 
 const FIXTURE = fs.readFileSync(path.join(import.meta.dirname, 'live-fixture.html'), 'utf8');
@@ -45,6 +46,27 @@ describe('live driver guards (no browser)', () => {
     bad.travelers[0]!.passport.type = 'diplomatic';
     bad.travelers[0]!.mobile = '055-555';
     expect(() => preflight(bad, { driver: maLiveDriver(), allowLive: true })).toThrow(/ordinary passports.*international number|international number.*ordinary/);
+    const uk = realLooking();
+    uk.travelers[0]!.mobile = '+44 20 7946 0000';
+    expect(maLiveDriver().check(uk).join()).toMatch(/telephone country/);
+  });
+});
+
+describe('occupation and telephone rules (no browser)', () => {
+  it('counts whole years on the arrival date', () => {
+    expect(ageOn('2009-06-15', '2027-06-14')).toBe(17);
+    expect(ageOn('2009-06-15', '2027-06-15')).toBe(18);
+    expect(ageOn('not a date', '2027-06-15')).toBeNull();
+  });
+  it('defaults to Employee from 18 on the arrival date, Unemployed under 18', () => {
+    expect(defaultOccupation('1990-03-15', '2027-01-10')).toBe('Employee');
+    expect(defaultOccupation('2009-06-15', '2027-06-14')).toBe('Unemployed');
+    expect(defaultOccupation('', '2027-06-14')).toBeNull();
+  });
+  it('splits an Israeli mobile into the flag-list entry and the national number; unknown codes are refused', () => {
+    expect(phoneParts('+972 55-555-0110')).toEqual({ iso2: 'il', dial: '972', national: '0555550110' });
+    expect(phoneParts('00972555550110')).toEqual({ iso2: 'il', dial: '972', national: '0555550110' });
+    expect(phoneParts('+44 20 7946 0000')).toBeNull();
   });
 });
 
@@ -76,9 +98,7 @@ describe('live driver against a local fixture of the portal pages', () => {
         event: async (e: RunEvent) => {
           events.push(e);
           if (e.type !== 'handoff' || e.state !== 'waiting') return;
-          if (e.step === 'eligibilityCheck') { await page.click('text=CHECK'); await page.click('#apply'); }
           if (e.step === 'captcha') await page.click('#enter');
-          if (e.step === 'personalInformation') await page.click('#persNext');
         },
         mailbox: async (kind: 'emailLink' | 'otp', { signal }: { since: Date; signal: AbortSignal }) => {
           if (kind === 'otp') return { value: '482913', messageId: '<otp@fixture>' };
@@ -89,7 +109,10 @@ describe('live driver against a local fixture of the portal pages', () => {
     };
   }
 
-  it('fills every confirmed page, hands the unconfirmed clicks to the person, and hands over at Further information', async () => {
+  const run = (page: Page, input: RunInput, who: ReturnType<typeof person>) =>
+    runFiling(input, who.hooks, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000, mailboxTimeoutMs: 15_000 });
+
+  it('fills every confirmed page (profession, telephone and email included), leaves only the CAPTCHA to the person, and hands over at Further information', async () => {
     const { context, page, hits } = await fixturePage();
     const who = person(page);
     const r = await runFiling(realLooking(), who.hooks, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000, mailboxTimeoutMs: 15_000 });
@@ -102,9 +125,54 @@ describe('live driver against a local fixture of the portal pages', () => {
     expect(await val('eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom')).toBe('LEVI');
     expect(await val('eVisaCrtl.demandeIndividuel.refInfoPasseport.refPaysDelivrance')).toBe('ISR');
     expect(await val('eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.refProfession')).toBe('PR14');
+    expect(await val('eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.mail')).toBe('filing-dv00001@agency-mail.co.il');
+    expect(await val('eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.telephone')).toBe('0555550110');
+    expect(await page.getAttribute('.selected-flag', 'title')).toContain('+972');
     expect(await val('eVisaCrtl.demandeIndividuel.refInfoVoyage.dateArrivee')).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
     const asked = who.events.filter((e) => e.type === 'handoff' && e.state === 'waiting').map((e) => (e as { kind: string }).kind);
-    expect(asked).toEqual(['unverifiedPage', 'captcha', 'unverifiedPage']);
+    expect(asked).toEqual(['captcha']);
+    await context.close();
+  });
+
+  it('picks Unemployed for a 17-year-old who gave no occupation', async () => {
+    const { context, page } = await fixturePage();
+    const who = person(page);
+    const input = realLooking();
+    const arrival = input.trip.arrivalDate;
+    input.travelers[0]!.dateOfBirth = `${Number(arrival.slice(0, 4)) - 17}${arrival.slice(4)}`;
+    input.travelers[0]!.occupation = '';
+    const r = await run(page, input, who);
+    expect(r).toMatchObject({ status: 'handedOver', step: 'furtherInformation' });
+    expect(await page.inputValue('[ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.refProfession"]')).toBe('PR99');
+    await context.close();
+  });
+
+  it('stops with the portal\'s own message when it finds the passport valid for 90 days or less', async () => {
+    const { context, page } = await fixturePage((h) => h.replace('window.__passport90 = false', 'window.__passport90 = true'));
+    const who = person(page);
+    const r = await run(page, realLooking(), who);
+    expect(r).toMatchObject({ status: 'stopped', reason: 'badInput', step: 'personalInformation' });
+    expect(r.detail).toContain('The validity of your passport must be greater than 90 days');
+    await context.close();
+  });
+
+  it('reloads once when the eligibility lists fail to load, and stops quoting the toast when the reload does not help', async () => {
+    const once = await fixturePage((h) => h.replace("window.__listsFail = 'never'", "window.__listsFail = 'once'"));
+    const r1 = await run(once.page, realLooking(), person(once.page));
+    expect(r1).toMatchObject({ status: 'handedOver', step: 'furtherInformation' });
+    await once.context.close();
+    const always = await fixturePage((h) => h.replace("window.__listsFail = 'never'", "window.__listsFail = 'always'"));
+    const r2 = await run(always.page, realLooking(), person(always.page));
+    expect(r2).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'confirmEligibility' });
+    expect(r2.detail).toContain('Technical error occurred');
+    await always.context.close();
+  });
+
+  it('names the invalid fields when Next stays disabled, instead of timing out on the click', async () => {
+    const { context, page } = await fixturePage((h) => h.replace('window.__dobRejected = false', 'window.__dobRejected = true'));
+    const r = await run(page, realLooking(), person(page));
+    expect(r).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'confirmEligibility' });
+    expect(r.detail).toContain('dateNaissance (required)');
     await context.close();
   });
 
