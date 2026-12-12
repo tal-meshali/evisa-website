@@ -36,6 +36,7 @@ import {
   documentLink, filerAttention, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
   type FilingView, type StaffActor,
 } from '../services';
+import { captchaAlert, sendAlert } from './alert';
 import { FilingInputError, portalDocument, toRunInput } from './input';
 
 type Page = Parameters<NonNullable<Parameters<typeof runFiling>[2]['onPage']>>[0];
@@ -272,6 +273,10 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
   const event = async (e: RunEvent) => {
     if (e.type === 'step' && e.state === 'started') entry.step = e.step;
     if (e.type === 'handoff') entry.waitingFor = e.state === 'waiting' ? { kind: e.kind, message: e.message } : null;
+    // Tal 2026-12-12: a person is alerted on the phone when the run waits on the CAPTCHA (ids and a link only).
+    if (e.type === 'handoff' && e.kind === 'captcha' && e.state === 'waiting') {
+      void sendAlert(captchaAlert({ country: 'Morocco', orderNo: entry.orderNo, applicationId: entry.applicationId, backofficeUrl: ENV.backofficeUrl }));
+    }
     // The CAPTCHA is done once the page moved on (mock) or the portal's email arrived (live), whichever the
     // run reports first. It is the tick of the worker who took it.
     if ((e.type === 'handoff' && e.kind === 'captcha' && e.state === 'done') || (e.type === 'mailbox' && e.kind === 'emailLink' && e.state === 'done')) entry.captchaDone = true;
