@@ -29,6 +29,7 @@ export function maMockDriver(startUrl = 'http://127.0.0.1:8212/'): Driver {
         if (!t.sex) out.push(`traveler ${i + 1}: sex is missing`);
       }
       if (!input.mailbox.endsWith('.test')) out.push('the mock takes only .test email addresses');
+      if (input.resume) out.push('the mock cannot resume a request');
       return out;
     },
     run: (p, input, opts) => runMock(p, input, opts),

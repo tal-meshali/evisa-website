@@ -107,7 +107,7 @@ export async function runFiling(input: RunInput, hooks: RunHooks, opts: RunOptio
   });
   let result: RunResult;
   try {
-    await page.goto(driver.startUrl);
+    await page.goto(driver.startUrlFor?.(input) ?? driver.startUrl);
     const out = await driver.run(portal, input, opts);
     result = { status: out.status, reference: out.reference, step: out.step, detail: out.detail, screenshots: portal.screenshots };
   } catch (e) {

@@ -16,6 +16,15 @@
  * does); with `allowSubmit: true` it hands over at "review", because validation, the processing choice
  * (standard or express, probably at payment) and payment are not confirmed for automation yet.
  *
+ * Session expiry (seen live 2026-12-12): the portal's session ends about 15 minutes after the emailed code, and
+ * the next click then lands on the tracking page (#/e-visa/recherche). The request number exists from Personal
+ * information on (read from the form's state, emitted as 'reference'), so the run resumes it there without a
+ * CAPTCHA: File Number and email, "Track", the emailed code, "Verify", the file page, "To Modify", then the form
+ * steps again from Eligibility (every value written again; a file uploaded only where its row still shows
+ * "Select file"). At most MAX_RESUMES times per run. An expiry before a request number exists stops with
+ * `timeout`: nothing to resume, the run starts again from the home page. `input.resume` starts a run that way
+ * for a request saved earlier.
+ *
  * NOT automated yet: family members (added one by one with "Add beneficiary" on the file page, not seen
  * beyond the button), validation and payment. A filing with family members is handed over before Save.
  * Elsewhere a navigation button is clicked only when exactly one visible button carries the expected text;
@@ -24,11 +33,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultOccupation, dmy, e164, fromMailbox, moroccoInputProblems, type Driver, type DriverOutcome, type DriverRunOptions } from '../drivers';
-import { hostAllowed, type Portal } from '../portal';
+import { hostAllowed, StopRun, type Portal } from '../portal';
 import type { RunInput } from '../types';
 
 export const LIVE_HOSTS = ['acces-maroc.ma'] as const;
 export const LIVE_START_URL = 'https://www.acces-maroc.ma/#/';
+/** The portal's tracking page: resumes a saved request with its number, the email and an emailed code. */
+export const LIVE_TRACKING_URL = 'https://www.acces-maroc.ma/#/e-visa/recherche';
+/** Resumes after a session expiry in one run; a third expiry stops the run. */
+const MAX_RESUMES = 2;
 
 /** Option values read from the live home page on 2026-11-27. */
 const HOME = {
@@ -54,6 +67,11 @@ const PROFESSION_EMPLOYEE = 'Employee';
 const PROFESSION_UNEMPLOYED = 'Unemployed';
 /** The portal's toast when its lists fail to load (seen live 2026-12-12; a page reload fixed it). */
 const TECHNICAL_ERROR = /technical error/i;
+/**
+ * A toast that says the session ended. NOT seen live (on 2026-12-12 the portal only moved to the tracking page);
+ * these are the usual wordings, so an expiry that shows one is not mistaken for a form change.
+ */
+const SESSION_EXPIRED = /session[^.]{0,40}(expir|ended|timed? ?out)|expired session|unauthori[sz]ed|\b401\b|(log|sign) ?in again/i;
 
 const ng = (model: string, tag = '') => `${tag}[ng-model="${model}"]`;
 const D = 'eVisaCrtl.demandeIndividuel.';
@@ -121,8 +139,16 @@ const SEL = {
     /** Messages the portal may show next to a refused file (none were seen with valid files). */
     messages: '.toast, .help-block',
   },
+  /** The tracking page (#/e-visa/recherche), seen live 2026-12-12: buttons "Track", then "Verify" / "Resend code". */
+  tracking: {
+    number: ng('rechercheCtrl.numDossier', 'input'),
+    email: ng('rechercheCtrl.email', 'input'),
+    otp: ng('rechercheCtrl.otpCode', 'input'),
+  },
   /** The file page after Save, seen live 2026-12-12: the review before validation. */
   file: {
+    /** "To Modify": reopens the request's form at Eligibility. */
+    edit: '[ng-click="eVisaCrtl.editDemande(demande)"]',
     /** A request row (Application Number | Family Name | First name | Passport number | Action). */
     row: 'tr:has([ng-click="eVisaCrtl.editDemande(demande)"])',
     message: 'text=/Before validating your request/i',
@@ -172,6 +198,7 @@ export function maLiveDriver(): Driver {
     country: 'MA',
     environment: 'live',
     startUrl: LIVE_START_URL,
+    startUrlFor: (input) => (input.resume ? LIVE_TRACKING_URL : LIVE_START_URL),
     allowedHosts: LIVE_HOSTS,
     check(input) {
       const out = moroccoInputProblems(input);
@@ -185,6 +212,15 @@ export function maLiveDriver(): Driver {
     },
     run: (p, input, opts) => runLive(p, input, opts),
   };
+}
+
+/**
+ * The input for a run that resumes a request saved on the portal earlier (the back office has its number): the
+ * run opens the tracking page instead of the home page, so no CAPTCHA. The driver's check refuses a number that
+ * is not like ISR-26-NNNNNN.
+ */
+export function resumeInput(input: RunInput, reference: string): RunInput {
+  return { ...input, resume: { reference: reference.trim().toUpperCase() } };
 }
 
 /** The national number and country-list entry for an international mobile number; null for an unknown code. */
@@ -207,6 +243,8 @@ export function phoneParts(mobile: string): { iso2: string; dial: string; nation
  */
 async function clickButton(p: Portal, text: string, until: () => Promise<boolean>, selector?: string): Promise<void> {
   p.onPortal();
+  // An expired session sends the browser to the tracking page: stop waiting as soon as that shows.
+  const movedOrExpired = async () => (await until()) || !!(await sessionExpired(p));
   const buttons = selector
     ? p.find(selector)
     : p.page.locator('button:visible, a.btn:visible, input[type="button"]:visible, input[type="submit"]:visible').filter({ hasText: new RegExp(`^\\s*${text}\\s*$`, 'i') });
@@ -217,10 +255,59 @@ async function clickButton(p: Portal, text: string, until: () => Promise<boolean
       p.stop('formChanged', `"${text}" stays disabled${invalid.length ? `; the portal marks these fields invalid: ${invalid.join(', ')}` : ' and no field is marked invalid'}`);
     }
     await buttons.click({ timeout: p.stepTimeoutMs });
-    const moved = await waitUntil(until, p.stepTimeoutMs);
+    const moved = await waitUntil(movedOrExpired, p.stepTimeoutMs);
+    await throwIfExpired(p, until);
     if (moved) return;
   }
-  await p.handoff('unverifiedPage', `Click "${text}" on this page (the automatic run could not confirm which button it is).`, until);
+  await p.handoff('unverifiedPage', `Click "${text}" on this page (the automatic run could not confirm which button it is).`, movedOrExpired);
+  await throwIfExpired(p, until);
+}
+
+/** The portal ended the session: the run resumes the request (or stops when there is none yet). */
+class SessionExpired extends Error {
+  constructor(readonly how: string) {
+    super(`session expired: ${how}`);
+    this.name = 'SessionExpired';
+  }
+}
+
+/**
+ * What shows the session ended, or null: the tracking page's URL or form (seen live 2026-12-12, after Next), or
+ * a session toast (not seen live). Read only.
+ */
+async function sessionExpired(p: Portal): Promise<string | null> {
+  if (p.page.isClosed()) return null;
+  let hash = '';
+  try {
+    hash = new URL(p.page.url()).hash;
+  } catch {
+    /* no URL: not the tracking page */
+  }
+  if (hash.startsWith('#/e-visa/recherche')) return 'the portal sent the browser to its tracking page';
+  if ((await p.find(SEL.tracking.number).count().catch(() => 0)) > 0) return 'the portal shows its tracking form';
+  const t = p.find(SEL.toast).filter({ hasText: SESSION_EXPIRED });
+  if ((await t.count().catch(() => 0)) > 0) return `the portal shows "${((await t.first().textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim().slice(0, 150)}"`;
+  return null;
+}
+
+/** Throws SessionExpired when the page did not reach `until` because the session ended. */
+async function throwIfExpired(p: Portal, until: () => Promise<boolean>): Promise<void> {
+  if (await until().catch(() => false)) return;
+  const how = await sessionExpired(p);
+  if (how) throw new SessionExpired(how);
+}
+
+/** The session expiry behind an error of a form step, or null when it is something else. */
+async function expiryBehind(p: Portal, e: unknown): Promise<string | null> {
+  if (e instanceof SessionExpired) return e.how;
+  if (e instanceof StopRun && e.reason !== 'formChanged' && e.reason !== 'timeout') return null;
+  return sessionExpired(p);
+}
+
+/** The visible toasts' text, for a stop message ('' when none). */
+async function toastText(p: Portal): Promise<string> {
+  const all = (await p.find(SEL.toast).allTextContents().catch(() => [] as string[])).map((m) => m.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return all.length ? `; the portal shows "${all.join(' / ').slice(0, 200)}"` : '';
 }
 
 async function waitUntil(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
@@ -267,6 +354,14 @@ async function eligibilityListsLoaded(p: Portal): Promise<string | null> {
 
 const present = (p: Portal, selector: string) => async () => (await p.find(selector).count()) > 0;
 
+/** What a live run knows across a resume. */
+interface LiveRun {
+  /** The request number (ISR-26-NNNNNN), once the portal created it. */
+  reference: string | null;
+  /** Mailbox messages whose code was used already (a resume asks for a new one). */
+  usedCodes: string[];
+}
+
 async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Promise<DriverOutcome> {
   const lead = input.travelers[0]!;
   const mailboxMs = opts.mailboxTimeoutMs ?? 15 * 60_000;
@@ -277,6 +372,40 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   const fileProblems = attachmentProblems(lead.files);
   if (fileProblems.length) p.stop('badInput', fileProblems.join('; '));
 
+  const run: LiveRun = { reference: input.resume?.reference ?? null, usedCodes: [] };
+  const noNumber = (how: string): never =>
+    p.stop('timeout', `the portal session expired (${how}) before a request number existed: there is nothing to resume, so the run must start again from the home page (with a new CAPTCHA)`);
+  if (input.resume) await resumeRequest(p, input, run, mailboxMs);
+  else {
+    try {
+      await startRequest(p, input, run, mailboxMs);
+    } catch (e) {
+      const how = await expiryBehind(p, e);
+      if (!how) throw e;
+      noNumber(how);
+    }
+  }
+
+  // The form, from Eligibility to the file page. An expired session is resumed with the request number.
+  let resumes = 0;
+  for (;;) {
+    try {
+      return await formSteps(p, input, opts, run);
+    } catch (e) {
+      const how = await expiryBehind(p, e);
+      if (!how) throw e;
+      if (!run.reference) noNumber(how);
+      if (resumes >= MAX_RESUMES)
+        p.stop('timeout', `the portal session expired again (${how}) after ${MAX_RESUMES} resumes in this run; request ${run.reference} is kept by the portal and can be resumed from its tracking page`);
+      resumes++;
+      await resumeRequest(p, input, run, mailboxMs);
+    }
+  }
+}
+
+/** Home page, email, CAPTCHA (a person), the emailed link and code: a new request, at its Eligibility step. */
+async function startRequest(p: Portal, input: RunInput, run: LiveRun, mailboxMs: number): Promise<void> {
+  const lead = input.travelers[0]!;
   // 1. Home page: "Do I need a visa?"
   await p.begin('eligibilityCheck');
   const h = SEL.home;
@@ -345,10 +474,71 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   await p.begin('oneTimeCode');
   await p.expectPage('One-time code page', [{ selector: SEL.otp, what: 'Code box' }]);
   const code = await fromMailbox(p, 'otp', opened, mailboxMs);
+  run.usedCodes.push(code.messageId);
   await p.fill(SEL.otp, code.value, 'Code box');
   await clickButton(p, 'Verify', present(p, SEL.eligibility.dateOfBirth));
   await p.end();
+}
 
+/**
+ * Reopens a saved request through the tracking page (seen live 2026-12-12, no CAPTCHA): File Number and email,
+ * "Track", the emailed code, "Verify", the file page, then "To Modify", which opens the form at Eligibility.
+ * Any surprise stops the run: there is nobody to hand a page to in the middle of a resume.
+ */
+async function resumeRequest(p: Portal, input: RunInput, run: LiveRun, mailboxMs: number): Promise<void> {
+  const reference = run.reference!;
+  await p.begin('resume');
+  const t = SEL.tracking;
+  if (!(await p.find(t.number).count())) await p.page.goto(LIVE_TRACKING_URL);
+  await p.expectPage('Tracking page', [
+    { selector: t.number, what: 'File Number' },
+    { selector: t.email, what: 'Email' },
+  ]);
+  await p.fill(t.number, reference, 'File Number');
+  await p.fill(t.email, input.mailbox, 'Email');
+  const since = new Date();
+  await clickOnly(p, 'Track', present(p, t.otp), 'the code field');
+  const code = await fromMailbox(p, 'otp', since, mailboxMs, run.usedCodes);
+  run.usedCodes.push(code.messageId);
+  await p.fill(t.otp, code.value, 'Code');
+  await clickOnly(p, 'Verify', present(p, SEL.file.row), 'the file page');
+  // The file page: exactly this request's row (a request with family members is not resumed automatically).
+  const rows = p.find(SEL.file.row);
+  const n = await rows.count();
+  if (n !== 1) p.stop('formChanged', `File page after tracking: expected the request's one row, found ${n}`);
+  const first = ((await rows.locator('td').first().textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  if (!first.startsWith(`${reference}-`)) p.stop('formChanged', `File page after tracking: the row is not request ${reference}`);
+  await rows.locator(SEL.file.edit).first().click({ timeout: p.stepTimeoutMs });
+  if (!(await waitUntil(present(p, SEL.eligibility.dateOfBirth), p.stepTimeoutMs)))
+    p.stop('formChanged', `"To Modify" did not open the form at Eligibility${await toastText(p)}`);
+  await p.end();
+}
+
+/** Clicks the one visible button with this text and waits for `until`; stops (no hand-off) otherwise. */
+async function clickOnly(p: Portal, text: string, until: () => Promise<boolean>, what: string): Promise<void> {
+  p.onPortal();
+  const b = p.page.locator('button:visible, a.btn:visible, input[type="submit"]:visible').filter({ hasText: new RegExp(`^\\s*${text}\\s*$`, 'i') });
+  const n = await b.count();
+  if (n !== 1) p.stop('formChanged', `Tracking page: ${n === 0 ? 'no' : n} "${text}" button${n > 1 ? 's' : ''}`);
+  await b.click({ timeout: p.stepTimeoutMs });
+  if (!(await waitUntil(until, p.stepTimeoutMs))) p.stop('formChanged', `Tracking page: "${text}" did not lead to ${what}${await toastText(p)}`);
+}
+
+/** Records the request number once the form holds one (emitted once per new number). */
+async function noteReference(p: Portal, run: LiveRun): Promise<void> {
+  const code = await liveRequestCode(p);
+  if (!code || code === run.reference) return;
+  run.reference = code;
+  await p.emit({ type: 'reference', reference: code });
+}
+
+/**
+ * The form from Eligibility to the file page. Entered after the emailed code or after "To Modify" on a resume,
+ * so every step writes its values again (a resumed form came back with Personal information empty) and an
+ * attachment is uploaded only where its row still shows "Select file".
+ */
+async function formSteps(p: Portal, input: RunInput, opts: DriverRunOptions, run: LiveRun): Promise<DriverOutcome> {
+  const lead = input.travelers[0]!;
   // 6. Eligibility step of the form (the link carries the lists; it asks for the date of birth)
   await p.begin('confirmEligibility');
   const e = SEL.eligibility;
@@ -372,7 +562,7 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   await clickButton(p, 'Next', present(p, SEL.personal.surname));
   await p.end();
 
-  // 8. Personal information and passport (the request code is created on "Next")
+  // 8. Personal information and passport (the request code is created here)
   await p.begin('personalInformation');
   const s = SEL.personal;
   const issuing = ISSUING_COUNTRY[lead.passport.issuingCountry ?? lead.nationality];
@@ -411,6 +601,9 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   }
   await p.fill(s.mail, input.mailbox, 'Email');
   await fillPhone(p, phone);
+  // Seen live 2026-12-12: the request number exists once this page is filled, before Next (the portal emailed
+  // it then). Read it now, so an expiry on Next can still be resumed.
+  await noteReference(p, run);
   // The profession list has 124 entries; our answer is free text. An exact label is used; otherwise the owner's
   // rule (2026-12-12): Employee from 18 on the arrival date, Unemployed under 18.
   const professions = await p.find(s.profession).evaluate((el) => [...(el as HTMLSelectElement).options].map((o) => o.text.trim().toUpperCase()));
@@ -423,8 +616,7 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   } else {
     await p.handoff('unverifiedPage', `On this page, pick the profession closest to "${lead.occupation || wanted}" (the list has no "${wanted}"). Then click "Next".`, present(p, SEL.trip.arrival));
   }
-  const reference = await liveRequestCode(p);
-  if (reference) await p.emit({ type: 'reference', reference });
+  await noteReference(p, run);
   await p.end();
 
   // 9. Further information: only the arrival and exit dates (seen live 2026-12-12).
@@ -452,7 +644,7 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
     await p.banner('Automatic filing handed over: the lead traveler is filled and the files are uploaded. Click Save, then add each family member with "Add beneficiary" on the file page, using the assist sheet. Validation and payment stay yours.', 'person');
     return {
       status: 'handedOver',
-      reference,
+      reference: run.reference,
       step: 'attachments',
       detail: 'the lead traveler is filled and uploaded, Save not clicked; family members are added with Add beneficiary on the file page: not automated yet',
     };
@@ -461,9 +653,7 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   await p.end();
 
   // 11. The file page: the review before validation. "Enter" (validateDossier) is never clicked here.
-  // A request left here can be resumed later at #/e-visa/recherche (File Number + email, "Track", then the
-  // emailed OTP and "Verify", which leads to this page; "To Modify" reopens the form). Not automated: there is
-  // no session-expiry recovery in this driver yet, and resuming would be where it starts.
+  // A request left here can be resumed later at #/e-visa/recherche (resumeInput, see resumeRequest).
   await p.begin('review');
   const f = SEL.file;
   // After Save the portal shows "Your eVisa will be valid until ..." with Ok; close it when it comes.
@@ -482,7 +672,10 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   if (!number) p.stop('formChanged', 'File page: the request row does not start with an application number (XXX-26-NNNNNN-01)');
   if ((cells[1] ?? '').toUpperCase() !== lead.surname.trim().toUpperCase()) p.stop('formChanged', 'File page: the request row\'s family name is not this traveler\'s');
   const fileReference = number[1]!;
-  if (fileReference !== reference) await p.emit({ type: 'reference', reference: fileReference });
+  if (fileReference !== run.reference) {
+    run.reference = fileReference;
+    await p.emit({ type: 'reference', reference: fileReference });
+  }
   await p.shot('review');
   if (!opts.allowSubmit) p.stop('submitDisabled', 'submitting is switched off for this run; the request is saved and waits on the file page, before validation ("Enter" not clicked)');
   await p.banner('Automatic filing handed over on the file page: check the request against the passport, then validate ("Enter"), choose the processing and pay with the assist sheet. The run never validates.', 'person');
@@ -501,8 +694,11 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
  */
 async function uploadChecked(p: Portal, slot: (typeof SLOTS)[number], file: string): Promise<void> {
   const a = SEL.attachments;
-  await p.upload(slot.input, file, `${slot.what} upload`);
   const row = p.page.locator('tr', { has: p.page.locator(slot.input) });
+  // A resumed request keeps its files: upload only where the row still offers "Select file".
+  const kept = (await row.locator(a.view).filter({ visible: true }).count()) === 1 && (await row.locator(a.remove).filter({ visible: true }).count()) === 1;
+  if (kept && !(await row.getByText(/select file/i).filter({ visible: true }).count())) return;
+  await p.upload(slot.input, file, `${slot.what} upload`);
   const done = await waitUntil(async () => {
     const shown = (await row.locator(a.view).filter({ visible: true }).count()) === 1 && (await row.locator(a.remove).filter({ visible: true }).count()) === 1;
     if (!shown || slot.key !== 'photo') return shown;

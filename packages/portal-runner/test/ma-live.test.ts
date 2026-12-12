@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { ageOn, defaultChromium, defaultOccupation, looksLikeTestData, maLiveDriver, maMockDriver, preflight, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
+import { ageOn, defaultChromium, defaultOccupation, looksLikeTestData, maLiveDriver, maMockDriver, preflight, resumeInput, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
 import { attachmentProblems, phoneParts } from '../src/morocco/live';
 import { fakeInput } from './stand-in';
 
@@ -62,6 +62,11 @@ describe('live driver guards (no browser)', () => {
     const uk = realLooking();
     uk.travelers[0]!.mobile = '+44 20 7946 0000';
     expect(maLiveDriver().check(uk).join()).toMatch(/telephone country/);
+  });
+  it('resumes only a request number like ISR-26-NNNNNN, and only on the live driver', () => {
+    expect(() => preflight(resumeInput(realLooking(), ' isr-26-000123 '), { driver: maLiveDriver(), allowLive: true })).not.toThrow();
+    expect(() => preflight(resumeInput(realLooking(), 'ISR-26-123'), { driver: maLiveDriver(), allowLive: true })).toThrow(/request number to resume/);
+    expect(maMockDriver().check(resumeInput(fakeInput(), 'ISR-26-000123')).join()).toMatch(/cannot resume/);
   });
 });
 
@@ -119,16 +124,20 @@ describe('live driver against a local fixture of the portal pages', () => {
   /** Plays the person on the fixture: the clicks the driver leaves to a person, and the mailbox. */
   function person(page: Page) {
     const events: RunEvent[] = [];
+    const mailboxCalls: Array<{ kind: string; exclude?: readonly string[] }> = [];
+    let otpNo = 0;
     return {
       events,
+      mailboxCalls,
       hooks: {
         event: async (e: RunEvent) => {
           events.push(e);
           if (e.type !== 'handoff' || e.state !== 'waiting') return;
           if (e.step === 'captcha') await page.click('#enter');
         },
-        mailbox: async (kind: 'emailLink' | 'otp', { signal }: { since: Date; signal: AbortSignal }) => {
-          if (kind === 'otp') return { value: '482913', messageId: '<otp@fixture>' };
+        mailbox: async (kind: 'emailLink' | 'otp', { signal, exclude }: { since: Date; signal: AbortSignal; exclude?: readonly string[] }) => {
+          mailboxCalls.push({ kind, exclude });
+          if (kind === 'otp') return { value: '482913', messageId: `<otp-${++otpNo}@fixture>` };
           while (!signal.aborted && !(await page.evaluate('!!window.__sent').catch(() => false))) await new Promise((r) => setTimeout(r, 200));
           return signal.aborted ? null : { value: 'https://www.acces-maroc.ma/#/e-visa/formulaire?token=fixture', messageId: '<link@fixture>' };
         },
@@ -288,5 +297,83 @@ describe('live driver against a local fixture of the portal pages', () => {
     const r = await runFiling(realLooking(), { ...who.hooks, mailbox: async () => ({ value: 'https://evil.example/#/e-visa/formulaire', messageId: '<x>' }) }, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000 });
     expect(r).toMatchObject({ status: 'stopped', reason: 'offPortal', step: 'openEmailLink' });
     await context.close();
+  });
+
+  describe('session expiry', () => {
+    const expiring = (at: 'condNext' | 'persNext', times = 1) => fixturePage((h) => h.replace("window.__expireAt = ''", `window.__expireAt = '${at}'`).replace('window.__expireTimes = 1', `window.__expireTimes = ${times}`));
+    const steps = (events: RunEvent[]) => events.filter((e) => e.type === 'step' && e.state === 'started').map((e) => (e as { step: string }).step);
+
+    it('resumes through the tracking page when the session expires after Personal information, and finishes on the file page', async () => {
+      const { context, page, hits } = await expiring('persNext');
+      const who = person(page);
+      const r = await run(page, realLooking(), who);
+      expect(r).toMatchObject({ status: 'stopped', reason: 'submitDisabled', step: 'review' });
+      expect(await page.evaluate('window.__validated')).toBe(false);
+      // Resumed once, then the form again from Eligibility; Personal information was empty and is filled again.
+      expect(steps(who.events)).toEqual([
+        'eligibilityCheck', 'enterEmail', 'captcha', 'openEmailLink', 'oneTimeCode', 'confirmEligibility', 'travelConditions', 'personalInformation',
+        'resume', 'confirmEligibility', 'travelConditions', 'personalInformation', 'furtherInformation', 'attachments', 'review',
+      ]);
+      expect(who.events).toContainEqual({ type: 'step', step: 'resume', state: 'done' });
+      expect(who.events.filter((e) => e.type === 'reference')).toEqual([{ type: 'reference', reference: 'ISR-26-000123' }]);
+      // A second code, read after Track, with the first one excluded.
+      expect(who.events.filter((e) => e.type === 'mailbox' && e.kind === 'otp' && e.state === 'done').map((e) => (e as { messageId?: string }).messageId)).toEqual(['<otp-1@fixture>', '<otp-2@fixture>']);
+      expect(who.mailboxCalls.filter((c) => c.kind === 'otp').map((c) => c.exclude)).toEqual([undefined, ['<otp-1@fixture>']]);
+      expect(await page.inputValue('#recherche [name="numDossier"]')).toBe('ISR-26-000123');
+      expect(await page.inputValue('#recherche [name="email"]')).toBe('filing-dv00001@agency-mail.co.il');
+      expect(await page.inputValue('[ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom"]')).toBe('LEVI');
+      expect(await page.locator('#cond input:checked').count()).toBe(7);
+      expect(await page.evaluate('window.__uploads')).toBe(2); // the kept files were not uploaded again
+      expect(await page.textContent('#rowName')).toBe('LEVI');
+      expect(new Set(hits)).toEqual(new Set(['www.acces-maroc.ma']));
+      await context.close();
+    });
+
+    it('stops with a clear reason when the session expires before a request number exists', async () => {
+      const { context, page } = await expiring('condNext');
+      const who = person(page);
+      const r = await run(page, realLooking(), who);
+      expect(r).toMatchObject({ status: 'stopped', reason: 'timeout', step: 'travelConditions' });
+      expect(r.detail).toContain('before a request number existed');
+      expect(r.detail).toContain('must start again from the home page (with a new CAPTCHA)');
+      expect(steps(who.events)).not.toContain('resume');
+      expect(await page.inputValue('#recherche [name="numDossier"]')).toBe('');
+      await context.close();
+    });
+
+    it('resumes at most twice in one run, then stops', async () => {
+      const { context, page } = await expiring('persNext', 3);
+      const who = person(page);
+      const r = await run(page, realLooking(), who);
+      expect(r).toMatchObject({ status: 'stopped', reason: 'timeout', step: 'personalInformation' });
+      expect(r.detail).toContain('after 2 resumes in this run; request ISR-26-000123');
+      expect(steps(who.events).filter((s) => s === 'resume')).toHaveLength(2);
+      expect(await page.evaluate('window.__validated')).toBe(false);
+      await context.close();
+    });
+
+    it('a run in resume mode starts on the tracking page: no home page, no CAPTCHA', async () => {
+      const { context, page, hits } = await fixturePage();
+      const who = person(page);
+      const r = await run(page, resumeInput(realLooking(), 'ISR-26-000123'), who);
+      expect(r).toMatchObject({ status: 'stopped', reason: 'submitDisabled', step: 'review' });
+      expect(steps(who.events)).toEqual(['resume', 'confirmEligibility', 'travelConditions', 'personalInformation', 'furtherInformation', 'attachments', 'review']);
+      expect(who.events.some((e) => e.type === 'handoff')).toBe(false);
+      expect(who.mailboxCalls.map((c) => c.kind)).toEqual(['otp']);
+      expect(who.events.filter((e) => e.type === 'reference')).toEqual([]); // the number was known already
+      expect(await page.inputValue('[ng-model="IndexCtrl.nationaliteSelected"]')).toBe('');
+      expect(await page.evaluate('window.__uploads')).toBe(2);
+      expect(await page.evaluate('window.__validated')).toBe(false);
+      expect(new Set(hits)).toEqual(new Set(['www.acces-maroc.ma']));
+      await context.close();
+    });
+
+    it('stops on the tracking page when the portal does not know the request', async () => {
+      const { context, page } = await fixturePage();
+      const r = await run(page, resumeInput(realLooking(), 'ISR-26-000999'), person(page));
+      expect(r).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'resume' });
+      expect(r.detail).toContain('"Verify" did not lead to the file page; the portal shows "Invalid code or file number"');
+      await context.close();
+    });
   });
 });

@@ -26,6 +26,8 @@ export interface Driver {
   country: 'MA';
   environment: 'mock' | 'live';
   startUrl: string;
+  /** The first page for this input when it is not `startUrl` (a resumed request starts on the tracking page). */
+  startUrlFor?(input: RunInput): string;
   /** Hosts the run may act on. */
   allowedHosts: readonly string[];
   /** Problems with the input for this portal, found before a browser opens. Never contains a value. */
@@ -73,7 +75,7 @@ export function defaultOccupation(dob: string, arrivalDate: string): 'Employee' 
 }
 
 /** Waits for the portal's email in the agency mailbox; stops the run when it does not come. */
-export async function fromMailbox(p: Portal, kind: 'emailLink' | 'otp', since: Date, timeoutMs: number): Promise<{ value: string; messageId: string }> {
+export async function fromMailbox(p: Portal, kind: 'emailLink' | 'otp', since: Date, timeoutMs: number, exclude: readonly string[] = []): Promise<{ value: string; messageId: string }> {
   await p.emit({ type: 'mailbox', kind, state: 'waiting' });
   await p.banner(`Automatic filing: waiting for the portal's ${kind === 'otp' ? 'code' : 'link'} in the agency mailbox.`, 'info');
   const ac = new AbortController();
@@ -81,7 +83,7 @@ export async function fromMailbox(p: Portal, kind: 'emailLink' | 'otp', since: D
   const onAbort = () => ac.abort();
   p.opts.signal?.addEventListener('abort', onAbort);
   try {
-    const found = await p.opts.hooks.mailbox(kind, { since, signal: ac.signal });
+    const found = await p.opts.hooks.mailbox(kind, { since, signal: ac.signal, ...(exclude.length ? { exclude: [...exclude] } : {}) });
     p.checkAborted();
     if (!found) p.stop('timeout', `no ${kind === 'otp' ? 'code' : 'link'} from the portal reached the agency mailbox in ${Math.round(timeoutMs / 60_000)} minutes`);
     await p.emit({ type: 'mailbox', kind, state: 'done', messageId: found.messageId });
@@ -99,6 +101,7 @@ export function moroccoInputProblems(input: RunInput): string[] {
   if (input.travelers[0] && input.travelers[0].role !== 'applicant') out.push('the first traveler must be the applicant');
   if (input.travelers.slice(1).some((t) => t.role !== 'beneficiary')) out.push('every traveler after the first must be a family member');
   if (!input.mailbox.includes('@')) out.push('the agency mailbox is missing');
+  if (input.resume && !/^[A-Z]{3}-\d{2}-\d{6}$/.test(input.resume.reference)) out.push('the request number to resume is not like ISR-26-NNNNNN');
   if (input.travelers.some((t) => t.passport.type !== 'ordinary')) out.push('only ordinary passports can apply');
   for (const [i, t] of input.travelers.entries()) {
     for (const [k, v] of [['date of birth', t.dateOfBirth], ['passport issue date', t.passport.issueDate], ['passport expiry date', t.passport.expiryDate]] as const)
