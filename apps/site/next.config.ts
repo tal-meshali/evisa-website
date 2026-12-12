@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import type { NextConfig } from 'next';
 import { copyOcrAssets } from './ocr-assets';
 
@@ -11,9 +11,12 @@ if (existsSync(rootEnv)) {
   Object.assign(process.env, before);
 }
 // Relative data directories in .env are relative to the repo root, also when the app runs from apps/site.
-for (const key of ['FILE_STORE_DIR', 'PAYMENT_STUB_STORE_DIR', 'MAIL_OUTBOX_DIR']) {
-  const value = process.env[key];
-  if (value && !value.startsWith('/')) process.env[key] = resolve(process.cwd(), '../..', value);
+// Same rule as the back office (lib/env.ts) and the packages/db scripts: packages/db/src/dataDir.ts (inline here,
+// the config file cannot import workspace TypeScript). The outbox default matches the back office's.
+const DATA_DIR_DEFAULTS: Record<string, string | undefined> = { FILE_STORE_DIR: undefined, PAYMENT_STUB_STORE_DIR: undefined, MAIL_OUTBOX_DIR: '.data/outbox' };
+for (const [key, fallback] of Object.entries(DATA_DIR_DEFAULTS)) {
+  const value = process.env[key] || fallback;
+  if (value) process.env[key] = isAbsolute(value) ? value : resolve(process.cwd(), '../..', value);
 }
 
 // The passport reader's engine is served from /ocr (see ocr-assets.ts).

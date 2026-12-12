@@ -164,13 +164,15 @@ Environment variables read by `createDbFromEnv`, the migrate script and the seed
 | `ANSWERS_MASTER_KEY` | 32 bytes, base64. Wraps the per-order data keys (local wrapper; production uses a KMS-backed `KeyWrapper`) |
 | `PASSPORT_HMAC_KEY` | 32 bytes, base64. Key of the passport-number blind index |
 | `FILE_LINK_SIGNING_KEY` | 32 bytes, base64. Signs short-lived file links |
-| `FILE_STORE_DIR` | local-disk file store directory, default `.data/files` |
+| `FILE_STORE_DIR` | local-disk file store directory, default `.data/files`; a relative value is relative to the repo root (`src/dataDir.ts`), also for migrate/seed |
 | `FILE_ENCRYPTION_KEY` | 32 bytes, base64. **Required.** Every stored file is sealed with it (AES-256-GCM) |
 | `FILE_ENCRYPTION_KEY_ID` | id of that key, written in each file's header and in `documents.enc_key_id` (default `k1`; dev `dev1`) |
 | `FILE_ENCRYPTION_OLD_KEYS` | older keys still needed for reading during a rotation: `id:base64,id:base64` |
 | `FILE_STORE_LEGACY_PLAINTEXT` | development only: `read` (default) serves files stored before encryption; `refuse` does not. Production always refuses |
 | `TEST_DATABASE_ADMIN_URL` | used by `createTestDatabase`, default `postgres://evisa:evisa@127.0.0.1:5432/postgres` |
 | `TEST_DATABASE_APP_ROLE` / `TEST_DATABASE_APP_PASSWORD` | the login role tests connect as, default `evisa_app_test` / `evisa_app_test_dev_only` |
+
+Relative data directories (`FILE_STORE_DIR`, `PAYMENT_STUB_STORE_DIR`, `MAIL_OUTBOX_DIR`) are now resolved against the repo root everywhere (before, the seed wrote to `packages/db/.data`); if you seeded before, move the old files once from the repo root: `mv packages/db/.data/* .data/`.
 
 Migrations are hand-written SQL in `migrations/` (`0001_init.sql` tables and CHECKs, `0002_guards.sql`
 triggers, `0003_grants.sql` the `evisa_app` role, `0004_review.sql` the review fixes, `0005_followups.sql` rate

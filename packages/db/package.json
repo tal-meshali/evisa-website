@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./schema": "./src/schema.ts",
+    "./data-dir": "./src/dataDir.ts",
     "./*": "./src/*"
   },
   "scripts": {

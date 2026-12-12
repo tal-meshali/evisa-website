@@ -3,18 +3,15 @@
  * Values come from the repo-root `.env` (the package scripts load it); nothing here is sent to a browser.
  */
 import 'server-only';
-import { isAbsolute, resolve } from 'node:path';
+import { resolveDataDir } from '@evisa/db/data-dir';
 
 const env = process.env;
 
-/** Repo root, from the app's working directory (`apps/backoffice`). */
-const repoRoot = resolve(process.cwd(), '..', '..');
-
-/** Relative data directories are resolved against `packages/db`, where the migrate and seed scripts run. */
-const dataDir = (value: string | undefined, fallback: string): string => {
-  const v = value || fallback;
-  return isAbsolute(v) ? v : resolve(repoRoot, 'packages', 'db', v);
-};
+/**
+ * Relative data directories are resolved against the repo root, as in the site (next.config.ts) and the
+ * packages/db scripts (`createDbFromEnv`): one rule, see packages/db/src/dataDir.ts.
+ */
+const dataDir = (value: string | undefined, fallback: string): string => resolveDataDir(value, fallback);
 
 export const ENV = {
   isProduction: env.NODE_ENV === 'production',

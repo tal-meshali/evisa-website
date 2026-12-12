@@ -11,12 +11,12 @@
  */
 import 'server-only';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { resolveDataDir } from '@evisa/db/data-dir';
 import { simpleParser, type AddressObject, type ParsedMail } from 'mailparser';
 import type { MailboxMessage } from './extract';
 
 const env = process.env;
-const repoRoot = resolve(process.cwd(), '..', '..');
 
 export type MailboxSourceKind = 'imap' | 'dir';
 
@@ -30,7 +30,7 @@ export function mailboxSource(): MailboxSource | null {
   const host = (env.BO_AGENCY_MAILBOX_IMAP_HOST ?? '').trim();
   if (host) return imapSource(host);
   const dir = (env.BO_AGENCY_MAILBOX_DIR ?? '').trim();
-  if (dir && env.NODE_ENV !== 'production') return dirSource(isAbsolute(dir) ? dir : resolve(repoRoot, dir));
+  if (dir && env.NODE_ENV !== 'production') return dirSource(resolveDataDir(dir, dir)); // relative = repo root (packages/db/src/dataDir.ts)
   return null;
 }
 
