@@ -4,7 +4,11 @@
      https://www.acces-maroc.ma/ ; no request reaches the real portal. Not a copy of the portal.
      Additions from the live pages seen 2026-12-12: the result dialog, the eligibility step's lists (and their
      "Technical error" toast), the email field, the intl-tel-input telephone and the 90-day passport message.
-     Switches for tests (replace the text): __listsFail ('never' | 'once' | 'always'), __dobRejected, __passport90. -->
+     Further information's Next, the Attachments page (hidden file inputs whose rows switch to View/delete) and
+     the file page after Save (request row, validity dialog, Enter, Add beneficiary) follow the pages seen live
+     2026-12-12. "Enter" records a click in window.__validated (it must never be clicked).
+     Switches for tests (replace the text): __listsFail ('never' | 'once' | 'always'), __dobRejected, __passport90,
+     __uploadRefused ('' | 'PHT' | 'PSP': that upload shows a message and no View/delete), __uploadSilent (same, no message). -->
 <html><head><meta charset="utf-8"><title>fixture</title></head><body>
 <section id="home">
   <select ng-model="IndexCtrl.nationaliteSelected"><option value="">-</option><option value="615">ISRAEL</option><option value="1">OTHER</option></select>
@@ -61,7 +65,30 @@
     <button id="persNext" ng-click="eVisaCrtl.goToInfoVoyage()" onclick="show('trip')">Next</button>
   </div>
   <div id="trip" hidden>
-    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateArrivee"><input ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateSortie">
+    <input name="dateArrivee" ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateArrivee"><input name="dateSortie" ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateSortie">
+    <button ng-click="eVisaCrtl.prevStep()">Previous</button>
+    <button ng-click="eVisaCrtl.goToPj()" onclick="show('pj')">Next</button>
+  </div>
+  <div id="pj" hidden>
+    <img id="imageProfileEVisa" alt="">
+    <table>
+      <tr><td>PHOTO *</td><td>JPEG,JPG</td><td>1 Mo</td><td class="act"><label for="file-PHT">Select file</label><input type="file" id="file-PHT" name="PHT" nv-file-select style="display:none" onchange="uploaded(this)"></td></tr>
+      <tr><td>PASSPORT *</td><td>PDF,JPEG,JPG</td><td>1 Mo</td><td class="act"><label for="file-PSP">Select file</label><input type="file" id="file-PSP" name="PSP" nv-file-select style="display:none" onchange="uploaded(this)"></td></tr>
+    </table>
+    <button ng-click="eVisaCrtl.prevStep()">Previous</button>
+    <button type="submit" onclick="if(document.querySelectorAll('#pj [ng-click^=\'eVisaCrtl.deleteAttachment\']').length===2) saved()">Save</button>
+  </div>
+  <div id="dossier" hidden>
+    <table>
+      <tr><th>Application Number</th><th>Family Name</th><th>First name</th><th>Passport number</th><th>Action</th></tr>
+      <tr><td id="rowNo">ISR-26-000123-01</td><td id="rowName"></td><td id="rowFirst"></td><td id="rowPsp"></td>
+        <td><a ng-click="eVisaCrtl.deleteDemande(demande)">To Delete</a> <a ng-click="eVisaCrtl.editDemande(demande)">To Modify</a></td></tr>
+    </table>
+    <p>Before validating your request, check the accuracy of the information entered</p>
+    <button ng-click="eVisaCrtl.validateDossier()" onclick="window.__validated=true">Enter</button>
+    <button ng-click="eVisaCrtl.addBeneficiaire()">Add beneficiary</button>
+    <div id="validity" class="modal" hidden><p>Your eVisa will be valid until 01/01/2030 for a single entry and a stay of 30 days maximum</p>
+      <button ng-click="$ctrl.cancel()" onclick="document.getElementById('validity').hidden=true">Ok</button></div>
   </div>
 </section>
 <div id="toasts"></div>
@@ -69,6 +96,9 @@
   window.__listsFail = 'never';
   window.__dobRejected = false;
   window.__passport90 = false;
+  window.__uploadRefused = '';
+  window.__uploadSilent = '';
+  window.__validated = false;
   // The eligibility lists arrive after the page shows; on a failure the portal shows a toast and an empty list.
   setTimeout(() => {
     const fail = window.__listsFail === 'always' || (window.__listsFail === 'once' && !sessionStorage.getItem('listsFailed'));
@@ -77,6 +107,23 @@
       document.getElementById('toasts').innerHTML = '<div class="toast">Technical error occurred, please refresh the page and try again</div>';
     } else document.querySelector('[name="nationaliteSelected"]').insertAdjacentHTML('beforeend', '<option value="615">ISRAEL</option>');
   }, 200);
+  // An upload: the row's "Select file" becomes View and delete; the photo preview becomes a data: URL.
+  function uploaded(input) {
+    const cell = input.closest('td');
+    if (window.__uploadSilent === input.name) return;
+    if (window.__uploadRefused === input.name) { cell.insertAdjacentHTML('beforeend', '<span class="help-block">The file extension is not allowed</span>'); return; }
+    cell.querySelector('label').remove();
+    cell.insertAdjacentHTML('beforeend', '<a ng-click="eVisaCrtl.downloadAttachment(item)">View</a> <a ng-click="eVisaCrtl.deleteAttachment(item)">delete</a>');
+    if (input.name === 'PHT') { const r = new FileReader(); r.onload = () => { document.getElementById('imageProfileEVisa').src = r.result; }; r.readAsDataURL(input.files[0]); }
+  }
+  function saved() {
+    const v = (m) => document.querySelector(`[ng-model="eVisaCrtl.demandeIndividuel.${m}"]`).value;
+    document.getElementById('rowName').textContent = v('refInfoBeneficiairesVisa.nom');
+    document.getElementById('rowFirst').textContent = v('refInfoBeneficiairesVisa.prenom');
+    document.getElementById('rowPsp').textContent = v('refInfoPasseport.numPasseport');
+    show('dossier');
+    setTimeout(() => { document.getElementById('validity').hidden = false; }, 300);
+  }
   function pick(li) {
     const w = li.closest('.intl-tel-input');
     w.querySelector('.selected-flag').title = `${li.dataset.name}: +${li.dataset.dialCode}`;
