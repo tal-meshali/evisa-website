@@ -23,6 +23,8 @@
  * LK v5, MA v4 and VN v4: superseded on 2026-12-03 (Tal: the traveler's consent covers the portal's terms,
  * declarations, review and final submit, and reading the agency mailbox; edition 2 of `submitToGovernment` and
  * `agencyMailbox`). History files use `serviceDeclarationsV1`, the wording they were published with.
+ * MA v5: superseded on 2026-12-12 (the live portal refused a passport valid less than 90 days past the trip; v6
+ * requires more than 90 days after exit).
  */
 import type { CountryConfigInput } from '../../types';
 import { lkV1 } from './lk.v1';
@@ -38,5 +40,6 @@ import { vnV3 } from './vn.v3';
 import { lkV5 } from './lk.v5';
 import { maV4 } from './ma.v4';
 import { vnV4 } from './vn.v4';
+import { maV5 } from './ma.v5';
 
-export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3, lkV5, maV4, vnV4];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3, lkV5, maV4, vnV4, maV5];

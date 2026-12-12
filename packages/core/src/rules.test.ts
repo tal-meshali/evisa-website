@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getOffered } from '@evisa/countries';
 import { fixtureAnswers, fixtureFamily } from './fixtures';
 import { compileValidator, RULES, RULE_NAMES, unknownRules, validateField, type RuleContext } from './rules';
 import { checkApplyWindow, checkPassportValidity, ageOn, isIsoDate } from './timing';
@@ -114,6 +115,19 @@ describe('timing rules', () => {
     expect(checkPassportValidity(e, { passportExpiry: '2027-03-01', arrivalDate: '2027-01-10', exitDate: '2027-01-30' }).ok).toBe(true);
     expect(checkPassportValidity(e, { passportExpiry: '2027-02-28', arrivalDate: '2027-01-10', exitDate: '2027-01-30' }).ok).toBe(false);
     expect(checkPassportValidity(e, { passportExpiry: '2030-01-01', arrivalDate: '2027-01-10' })).toMatchObject({ ok: false, reason: 'exit_date_missing' });
+  });
+  it('Morocco: passport valid more than 90 days after exit (the live portal refuses 90 or fewer)', () => {
+    const ma = getOffered('MA').timing;
+    const trip = { arrivalDate: '2027-03-01', exitDate: '2027-03-14' };
+    // Exit + 91 days: just over 90, passes.
+    expect(checkPassportValidity(ma, { ...trip, passportExpiry: '2027-06-13' })).toEqual({ ok: true, requiredUntil: '2027-06-13' });
+    // Exactly 90 days after exit, and under: refused.
+    expect(checkPassportValidity(ma, { ...trip, passportExpiry: '2027-06-12' })).toMatchObject({ ok: false, reason: 'expires_too_soon', requiredUntil: '2027-06-13' });
+    expect(checkPassportValidity(ma, { ...trip, passportExpiry: '2027-06-11' }).ok).toBe(false);
+    // Like the case the portal refused on 2026-12-12: expiry 10 days after exit.
+    expect(checkPassportValidity(ma, { ...trip, passportExpiry: '2027-03-24' }).ok).toBe(false);
+    // No exit date yet: not passed.
+    expect(checkPassportValidity(ma, { arrivalDate: '2027-03-01', passportExpiry: '2030-01-01' })).toMatchObject({ ok: false, reason: 'exit_date_missing' });
   });
   it('age and date helpers', () => {
     expect(ageOn('2000-02-29', '2026-02-28')).toBe(25);
