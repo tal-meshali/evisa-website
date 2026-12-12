@@ -307,14 +307,6 @@ describe('live driver against a local fixture of the portal pages', () => {
     await context.close();
   });
 
-  it('calls a page that is not as expected while the portal shows a technical error a portal outage', async () => {
-    const { context, page } = await fixturePage((h) => h.replace('<option value="615">ISRAEL</option>', '').replace('<div id="toasts"></div>', '<div id="toasts"><div class="toast">Technical error occurred, please refresh the page and try again</div></div>'));
-    const r = await runFiling(realLooking(), person(page).hooks, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000 });
-    expect(r).toMatchObject({ status: 'stopped', reason: 'portalUnavailable', step: 'eligibilityCheck', retryable: true });
-    expect(r.detail).toMatch(/^"Technical error occurred, please refresh the page and try again" \(the run could not go on: .*option "615" not offered/);
-    await context.close();
-  });
-
   it('stops when a travel condition is added, before ticking any', async () => {
     const { context, page } = await fixturePage((h) => h.replace('i < 7', 'i < 8'));
     const who = person(page);

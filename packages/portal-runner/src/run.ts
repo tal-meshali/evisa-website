@@ -111,12 +111,9 @@ export async function runFiling(input: RunInput, hooks: RunHooks, opts: RunOptio
     const out = await driver.run(portal, input, opts);
     result = { status: out.status, reference: out.reference, step: out.step, detail: out.detail, screenshots: portal.screenshots };
   } catch (e) {
-    let stop = e instanceof StopRun ? e : new StopRun(page.isClosed() ? 'closed' : 'formChanged', portal.step, page.isClosed() ? 'the browser was closed' : `unexpected: ${String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)}`);
-    // A page that is "not what we expect" while the portal shows its own technical error is the portal failing.
-    if (stop.reason === 'formChanged' && !page.isClosed()) {
-      const technical = await portal.technicalError().catch(() => null);
-      if (technical) stop = new StopRun('portalUnavailable', stop.step, `"${technical}" (the run could not go on: ${stop.detail})`);
-    }
+    const stop = e instanceof StopRun ? e : new StopRun(page.isClosed() ? 'closed' : 'formChanged', portal.step, page.isClosed() ? 'the browser was closed' : `unexpected: ${String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)}`);
+    // No blanket formChanged -> portalUnavailable here: the portal's error toasts outlive hash navigation, so a
+    // stale toast could label a real form change as retryable. Each step decides with the toast it just caused.
     const retryable = isRetryable(stop.reason);
     await portal.emit({ type: 'stopped', reason: stop.reason, step: stop.step, detail: stop.detail, retryable });
     await portal.shot(`stopped-${stop.step}`);
