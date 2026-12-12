@@ -27,7 +27,7 @@ import 'server-only';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { maLiveDriver, maMockDriver, preflight, runFiling, RunRefused, type Driver, type MailboxFind, type RunEvent, type RunResult } from '@evisa/portal-runner';
+import { maLiveDriver, maMockDriver, preflight, runFiling, RunRefused, type Driver, type MailboxFind, type RunEvent, type RunResult, type StopReason } from '@evisa/portal-runner';
 import { allowedHostsFor, pickMessages, type MailboxMessage } from '../agency-mailbox/extract';
 import { mailboxSource } from '../agency-mailbox/source';
 import { orderConfig } from '../countries';
@@ -37,6 +37,7 @@ import {
   type FilingView, type StaffActor,
 } from '../services';
 import { FilingInputError, portalDocument, toRunInput } from './input';
+import { stopReasonText } from './reason';
 
 type Page = Parameters<NonNullable<Parameters<typeof runFiling>[2]['onPage']>>[0];
 
@@ -71,9 +72,11 @@ export interface BrowserRunView {
   claimedBy: string | null;
   /** The CAPTCHA was solved in the browser before anyone took it: the panel asks who did. */
   captchaUnclaimed: boolean;
-  /** For stopped / handedOver: why, in words that hold no passport value. */
-  reason: string | null;
+  /** For stopped / handedOver: why, in words that hold no passport value (lib/browser-filing/reason.ts reads it). */
+  reason: StopReason | null;
   detail: string | null;
+  /** For stopped: starting again later with the same data may get further (a portal outage); null when unknown. */
+  retryable: boolean | null;
   reference: string | null;
   endedAt: Date | null;
   /** Mock only: the browser's debugging port, for the end-to-end test that plays the person. */
@@ -172,7 +175,7 @@ export async function startBrowserFiling(starter: StaffActor | 'auto', filingId:
     if (auto && !(await filerStart(filingId)).ok) return { ok: false, code: 'running' };
 
     const entry: RunEntry = {
-      filingId, orderNo: f.order.orderNo, applicationId: f.travelers[0]!.applicationId, auto, startedBy: auto ? 'auto' : starter.id, startedAt: new Date(), status: 'running', step: null, waitingFor: null, reason: null, detail: null, reference: null, endedAt: null,
+      filingId, orderNo: f.order.orderNo, applicationId: f.travelers[0]!.applicationId, auto, startedBy: auto ? 'auto' : starter.id, startedAt: new Date(), status: 'running', step: null, waitingFor: null, reason: null, detail: null, retryable: null, reference: null, endedAt: null,
       claimedBy: auto ? null : starter.id, captchaUnclaimed: false, debugPort,
       abort: new AbortController(), page: null, claimer: auto ? null : starter, captchaDone: false, captchaTicked: false, pending: [], settle: async () => undefined,
     };
@@ -301,6 +304,7 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
     status: result.status,
     reason: result.reason ?? null,
     detail: result.detail ?? null,
+    retryable: result.retryable ?? null,
     step: result.step ?? entry.step,
     reference: result.reference ?? entry.reference,
     waitingFor: result.status === 'awaitingPayment' ? { kind: 'payment', message: 'Pay the government fee in the filing browser, then record the payment below.' } : null,
@@ -312,7 +316,7 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
   if ((result.status === 'stopped' || result.status === 'handedOver') && !entry.abort.signal.aborted)
     await filerAttention({
       kind: 'run_stopped', orderId: f.order.orderId, filingId: f.filingId, countryCode: f.order.countryCode, basis: `run:${f.filingId}`,
-      detail: `${result.status === 'handedOver' ? 'Handed over' : 'Stopped'} at "${result.step ?? entry.step ?? 'start'}"${result.detail ? `: ${result.detail}` : ''}`.slice(0, 300),
+      detail: `${result.status === 'handedOver' ? 'Handed over' : 'Stopped'} at "${result.step ?? entry.step ?? 'start'}"${result.status === 'stopped' && result.reason ? `: ${stopReasonText(result.reason, result.detail ?? null)}` : result.detail ? `: ${result.detail}` : ''}`.slice(0, 300),
     }).catch(() => undefined);
 }
 

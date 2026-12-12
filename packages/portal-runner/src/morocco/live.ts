@@ -5,6 +5,8 @@
  * application on 2026-11-27 (ISR-26-017644), recorded in morocco-evisa-family/targets/live.js. Each one is
  * checked on the page before use (form-change detection): anything missing, renamed or with a different option
  * list stops the run on that page with `formChanged`, and a person carries on with the assist sheet.
+ * When the portal itself says what is wrong, the stop quotes it instead: `portalRefused` (it refuses our data:
+ * a field's validation message, a refused upload) or `portalUnavailable` (its "Technical error" toasts).
  *
  * Pages seen live on 2026-12-12 (a supervised run that went as far as the file page) and
  * automated here: Further information (arrival and exit dates only, then Next), Attachments (the photo and the
@@ -24,7 +26,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultOccupation, dmy, e164, fromMailbox, moroccoInputProblems, type Driver, type DriverOutcome, type DriverRunOptions } from '../drivers';
-import { hostAllowed, type Portal } from '../portal';
+import { hostAllowed, PORTAL_TECHNICAL_ERROR, quotePortal, type Portal } from '../portal';
 import type { RunInput } from '../types';
 
 export const LIVE_HOSTS = ['acces-maroc.ma'] as const;
@@ -52,8 +54,6 @@ const PHONE_COUNTRIES: Record<string, { iso2: string; trunk: string }> = { '972'
 /** The profession list has no free text; these are the labels the owner's rule falls back to (2026-12-12). */
 const PROFESSION_EMPLOYEE = 'Employee';
 const PROFESSION_UNEMPLOYED = 'Unemployed';
-/** The portal's toast when its lists fail to load (seen live 2026-12-12; a page reload fixed it). */
-const TECHNICAL_ERROR = /technical error/i;
 
 const ng = (model: string, tag = '') => `${tag}[ng-model="${model}"]`;
 const D = 'eVisaCrtl.demandeIndividuel.';
@@ -83,8 +83,6 @@ const SEL = {
     nationality: 'select[name="nationaliteSelected"]',
     next: '[ng-click="eVisaCrtl.goToClause()"]',
   },
-  /** The portal's toasts ("Technical error occurred, please refresh the page and try again"). Seen 2026-12-12. */
-  toast: '.toast',
   conditions: ng('eVisaCrtl.options[$index]', 'input'),
   personal: {
     surname: ng(`${D}refInfoBeneficiairesVisa.nom`, 'input'),
@@ -118,8 +116,6 @@ const SEL = {
     /** The photo preview: its src becomes a data: URL once the photo is uploaded. */
     photoPreview: '#imageProfileEVisa',
     save: 'button[type="submit"]:has-text("Save")',
-    /** Messages the portal may show next to a refused file (none were seen with valid files). */
-    messages: '.toast, .help-block',
   },
   /** The file page after Save, seen live 2026-12-12: the review before validation. */
   file: {
@@ -203,7 +199,8 @@ export function phoneParts(mobile: string): { iso2: string; dial: string; nation
 /**
  * Clicks the one visible button (by `selector`, else by its text); asks the person when there is not exactly one.
  * A disabled button stops the run naming the fields the portal marks invalid (seen live 2026-12-12: the
- * eligibility step's Next stayed disabled, and a plain click only timed out).
+ * eligibility step's Next stayed disabled, and a plain click only timed out): `portalRefused` quoting the
+ * portal's messages next to those fields, or `formChanged` when the portal shows none.
  */
 async function clickButton(p: Portal, text: string, until: () => Promise<boolean>, selector?: string): Promise<void> {
   p.onPortal();
@@ -214,7 +211,9 @@ async function clickButton(p: Portal, text: string, until: () => Promise<boolean
     // Angular enables the button in its next digest: give it a moment before calling it disabled.
     if (!(await waitUntil(() => buttons.isEnabled(), 5_000))) {
       const invalid = await invalidFields(p);
-      p.stop('formChanged', `"${text}" stays disabled${invalid.length ? `; the portal marks these fields invalid: ${invalid.join(', ')}` : ' and no field is marked invalid'}`);
+      const said = invalid.filter((f) => f.messages.length);
+      if (said.length) p.stop('portalRefused', quotePortal(`${said.map((f) => `${f.field}: "${f.messages.join(' / ')}"`).join('; ')} ("${text}" stays disabled)`, 300));
+      p.stop('formChanged', `"${text}" stays disabled${invalid.length ? `; the portal marks these fields invalid: ${invalid.map((f) => f.label).join(', ')}` : ' and no field is marked invalid'}`);
     }
     await buttons.click({ timeout: p.stepTimeoutMs });
     const moved = await waitUntil(until, p.stepTimeoutMs);
@@ -232,37 +231,53 @@ async function waitUntil(fn: () => Promise<boolean>, ms: number): Promise<boolea
   return false;
 }
 
-/** Visible form fields AngularJS marks invalid: their name (or model) and the failing rules. Read only. */
-async function invalidFields(p: Portal): Promise<string[]> {
-  return p.page
-    .evaluate(() =>
-      [...document.querySelectorAll('input.ng-invalid, select.ng-invalid, textarea.ng-invalid')]
-        .filter((el) => (el as HTMLElement).offsetParent !== null)
-        .map((el) => {
-          const rules = [...el.classList].filter((c) => c.startsWith('ng-invalid-')).map((c) => c.slice('ng-invalid-'.length));
-          return `${el.getAttribute('name') || el.getAttribute('ng-model') || el.tagName.toLowerCase()}${rules.length ? ` (${rules.join(', ')})` : ''}`;
-        }),
-    )
-    .catch(() => []);
-}
+/**
+ * Where a field's own validation message sits: the field's group (Bootstrap `.form-group`, or the table cell),
+ * else its parent; inside it, the help text or ng-messages the portal shows (seen live 2026-12-12: `.help-block`).
+ */
+const FIELD_BOX = '.form-group, td';
+const FIELD_MESSAGES = '.help-block, [ng-messages] > *, .text-danger';
 
-/** The visible "Technical error" toast's text, if any. */
-async function technicalError(p: Portal): Promise<string | null> {
-  const t = p.find(SEL.toast).filter({ hasText: TECHNICAL_ERROR });
-  return (await t.count()) ? ((await t.first().textContent()) ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) : null;
+/**
+ * Reads one field in the page: its name (or model), the failing AngularJS rules and the visible validation
+ * messages next to it (whitespace collapsed, no duplicates). Self-contained: it runs inside the page.
+ */
+const readField = (el: Element, { box, msgs }: { box: string; msgs: string }) => {
+  const rules = [...el.classList].filter((c) => c.startsWith('ng-invalid-')).map((c) => c.slice('ng-invalid-'.length));
+  const field = el.getAttribute('name') || el.getAttribute('ng-model') || el.tagName.toLowerCase();
+  const group = el.closest(box) ?? el.parentElement;
+  const texts = group
+    ? [...group.querySelectorAll(msgs)].filter((m) => (m as HTMLElement).offsetParent !== null).map((m) => (m.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+    : [];
+  return { field, label: `${field}${rules.length ? ` (${rules.join(', ')})` : ''}`, messages: [...new Set(texts)] };
+};
+const FIELD_ARGS = { box: FIELD_BOX, msgs: FIELD_MESSAGES };
+
+/**
+ * Visible form fields AngularJS marks invalid: `label` is the name (or model) with the failing rules, `field`
+ * the name alone, `messages` what the portal shows next to the field. Read only.
+ */
+async function invalidFields(p: Portal): Promise<Array<{ field: string; label: string; messages: string[] }>> {
+  const loc = p.find('input.ng-invalid, select.ng-invalid, textarea.ng-invalid');
+  const out: Array<{ field: string; label: string; messages: string[] }> = [];
+  for (let i = 0, n = await loc.count().catch(() => 0); i < n; i++) {
+    const f = await loc.nth(i).evaluate(readField, FIELD_ARGS).catch(() => null);
+    if (f) out.push({ ...f, messages: f.messages.map((m) => quotePortal(m)) });
+  }
+  return out;
 }
 
 /**
  * Waits for the eligibility step's lists. Seen live 2026-12-12: they sometimes fail to load (a "Technical error"
  * toast, a nationality list of one entry, Next disabled) and a page reload fixed it. Returns null when loaded,
- * else what went wrong.
+ * else the portal's technical-error message (null when it shows none).
  */
-async function eligibilityListsLoaded(p: Portal): Promise<string | null> {
+async function eligibilityListsLoaded(p: Portal): Promise<{ toast: string | null } | null> {
   const loaded = async () => (await p.find(SEL.eligibility.nationality).evaluate((el) => (el as HTMLSelectElement).options.length).catch(() => 0)) > 1;
-  await waitUntil(async () => (await loaded()) || !!(await technicalError(p)), p.stepTimeoutMs);
-  const toast = await technicalError(p);
-  if (toast) return `the portal shows "${toast}"`;
-  return (await loaded()) ? null : 'the nationality list did not load';
+  await waitUntil(async () => (await loaded()) || !!(await p.technicalError()), p.stepTimeoutMs);
+  const toast = await p.technicalError();
+  if (toast) return { toast };
+  return (await loaded()) ? null : { toast: null };
 }
 
 const present = (p: Portal, selector: string) => async () => (await p.find(selector).count()) > 0;
@@ -359,7 +374,8 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
     await p.page.reload({ waitUntil: 'domcontentloaded' });
     await p.expectPage('Eligibility step after a reload', [{ selector: e.dateOfBirth, what: 'Date of birth' }]);
     const again = await eligibilityListsLoaded(p);
-    if (again) p.stop('formChanged', `Eligibility step: the portal's lists did not load, also after a reload (${again})`);
+    if (again?.toast) p.stop('portalUnavailable', `Eligibility step: the portal's lists did not load, also after a reload: "${again.toast}"`);
+    if (again) p.stop('formChanged', 'Eligibility step: the nationality list did not load, also after a reload, and the portal shows no message');
   }
   await p.setQuietly(e.dateOfBirth, dmy(lead.dateOfBirth), 'Date of birth');
   await clickButton(p, 'Next', present(p, SEL.conditions), e.next);
@@ -406,8 +422,11 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   // must be greater than 90 days"). Its reference date is not known, so there is no pre-check: report its message.
   await p.page.waitForTimeout(300);
   if (await p.find(s.expiryDate).evaluate((el, c) => el.classList.contains(c), s.expiryTooShort)) {
-    const msg = await p.find('*:not(:has(*))').filter({ hasText: /validity of your passport/i }).first().textContent().catch(() => null);
-    p.stop('badInput', `the portal refuses the passport expiry date: "${(msg ?? 'The validity of your passport must be greater than 90 days').replace(/\s+/g, ' ').trim()}"`);
+    const near = (await p.find(s.expiryDate).evaluate(readField, FIELD_ARGS).catch(() => null))?.messages ?? [];
+    const msg = near.find((m) => /validity of your passport/i.test(m))
+      ?? (await p.find('*:not(:has(*))').filter({ hasText: /validity of your passport/i }).first().textContent().catch(() => null))
+      ?? 'The validity of your passport must be greater than 90 days';
+    p.stop('portalRefused', `Passport expiry date: "${quotePortal(msg)}"`);
   }
   await p.fill(s.mail, input.mailbox, 'Email');
   await fillPhone(p, phone);
@@ -497,7 +516,8 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
 /**
  * Uploads one file into its hidden input and confirms the portal took it, as seen live 2026-12-12: the row
  * (the `tr` around the input) shows "View" and "delete" instead of "Select file", and for the photo the
- * preview's src becomes a data: URL. Stops quoting the portal's message when the upload does not show.
+ * preview's src becomes a data: URL. When the upload does not show, stops quoting the portal's message
+ * (`portalRefused`, or `portalUnavailable` for a technical error), or `formChanged` when it shows none.
  */
 async function uploadChecked(p: Portal, slot: (typeof SLOTS)[number], file: string): Promise<void> {
   const a = SEL.attachments;
@@ -509,8 +529,12 @@ async function uploadChecked(p: Portal, slot: (typeof SLOTS)[number], file: stri
     return ((await p.page.locator(a.photoPreview).first().getAttribute('src')) ?? '').startsWith('data:');
   }, p.stepTimeoutMs);
   if (done) return;
-  const msgs = (await p.find(a.messages).allTextContents().catch(() => [] as string[])).map((m) => m.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  if (msgs.length) p.stop('badInput', `${slot.what}: the portal did not take the file: "${msgs.join(' / ').slice(0, 250)}"`);
+  // The row's own message first (a .help-block next to the file), then the page's (a toast).
+  const inRow = await p.portalMessages(row);
+  const msgs = inRow.length ? inRow : await p.portalMessages();
+  const technical = msgs.find((m) => PORTAL_TECHNICAL_ERROR.test(m));
+  if (technical) p.stop('portalUnavailable', `${slot.what} upload: "${technical}"`);
+  if (msgs.length) p.stop('portalRefused', `${slot.what}: the portal did not take the file: "${quotePortal(msgs.join(' / '))}"`);
   p.stop('formChanged', `${slot.what}: the upload was not confirmed (no "View" and "delete" in its row${slot.key === 'photo' ? ', or no photo preview' : ''}) and the portal shows no message`);
 }
 
