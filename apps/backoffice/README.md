@@ -41,6 +41,20 @@ pnpm --filter @evisa/backoffice staff:reset-mfa --email <email>    # lost phone 
 | `BO_COUNTRIES_AS_IS` | `1` serves the country configs unverified outside production (tests of the Live refusal). |
 | `FILE_STORE_DIR`, `MAIL_OUTBOX_DIR`, keys | Same as the traveler site (see `packages/db/README.md`). |
 
+## Background jobs (start with the server)
+
+`instrumentation.ts` starts two loops when the server process starts (`next dev` and `next start`, before the
+first request), so they run with nobody signed in; only the CAPTCHA (and the government payment) need a person:
+
+- the automatic Morocco filer (`lib/browser-filing`, `ensureAutoFiler`): a paid and ready filing starts filing
+  on its own. `BO_BROWSER_FILING=off|mock|live` (default off), `BO_BROWSER_FILING_AUTO=0` turns the automatic
+  start off. Each filing is started automatically once, ever (recorded in the database).
+- the mailbox status watcher (`lib/status-watcher`, `ensureStatusWatcher`): `BO_STATUS_WATCHER=off` turns it off;
+  it also needs `BO_AGENCY_MAILBOX` and a readable mailbox.
+
+Both run once per process and log one `[startup]` line with their modes. They run as the system actors, never
+with a staff session.
+
 ## Tests
 
 ```sh

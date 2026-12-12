@@ -4,19 +4,14 @@ import { BackofficeShell } from '@evisa/ui';
 import { IdleGuard } from '@/components/IdleGuard';
 import { LiveRegion } from '@/components/LiveRegion';
 import { ShellNav } from '@/components/ShellNav';
-import { ensureAutoFiler } from '@/lib/browser-filing';
 import { requireStaff } from '@/lib/session';
-import { ensureStatusWatcher } from '@/lib/status-watcher';
 import { t } from '@/messages/en';
 import { keepAliveAction, signOutAction } from '../(auth)/actions';
 
 /** The shell of every authenticated page. Each page calls `requireStaff()` again: a layout is not a gate. */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const { staff } = await requireStaff();
-  // Automatic filing (Tal 2026-12-05): ready Morocco filings start on their own in this server process.
-  ensureAutoFiler();
-  // The mailbox status watcher (Tal 2026-12-05): government emails move filed requests on, on a schedule.
-  ensureStatusWatcher();
+  // The automatic filer and the mailbox status watcher start with the server (instrumentation.ts), not here.
   const user = (
     <span className="bo-nav-user">
       <Link href="/account">{t('nav.account', { name: staff.displayName, role: t(staff.role === 'admin' ? 'role.admin' : 'role.agent') })}</Link>
