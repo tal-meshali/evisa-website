@@ -221,10 +221,14 @@ pnpm --filter @evisa/portal-runner test          # needs python3 and the Morocco
 - Back office: staff sign-in with password and authenticator, task queue ("Needs a person" by default,
   `?view=all` for everything), request pages, attention panel, pricing page, countries Live/Draft switch,
   refunds, assist sheet pop-out.
-- Automatic Morocco filing: auto-ready after checks, auto-start once per filing, CAPTCHA hand-off, consent and
-  mailbox steps done by the system, push alert to staff phones (ntfy-compatible, `BO_ALERT_NTFY_URL`), a phone
-  live view of the filing browser for the CAPTCHA, live driver work through Further information, attachments and
-  the file page, session-expiry resume, portal error handling, Morocco's "passport valid 90 days after exit" rule.
+- Automatic Morocco filing: auto-ready after checks, auto-start once per filing, filer and watcher starting with
+  the back office server, CAPTCHA hand-off, consent and mailbox steps done by the system, the live driver through
+  Further information, attachments and the file page (never submits yet), Morocco's "passport valid more than 90
+  days after exit" rule (config v6).
+- Being merged into `main` on 2026-12-12 (check `git log main` before relying on them): CAPTCHA push alert to
+  staff phones (ntfy-compatible, `BO_ALERT_NTFY_URL`, `BO_ALERT_LINK_BASE`), a phone live view of the filing
+  browser for the CAPTCHA, the "Validate & pay" person step, live family members (switched off until confirmed),
+  session-expiry resume, and portal error stops (`portalRefused`, `portalUnavailable`).
 - Status watcher with the real Morocco approval email format and family suffix matching.
 
 ## Future development plan
@@ -234,8 +238,8 @@ Roughly in priority order. Check with Tal before starting a large item; he may h
 1. **Finish Morocco live filing.** Confirm the pages not yet seen live (family members, Express choice, review,
    validate) at one supervised real filing, then extend `src/morocco/live.ts` and `test/live-fixture.html`, and
    switch the family-members step on once confirmed.
-2. **Production flow on the filing station.** Run the back office with the filer and watcher starting with the
-   server, the real agency mailbox over IMAP, and phone alerts, so an order runs from payment to "payment
+2. **Production flow on the filing station.** Run the back office with the real agency mailbox over IMAP and
+   phone alerts, so an order runs from payment to "payment
    waiting" without anyone opening the back office first.
 3. **Learn every portal's emails.** Record senders and subjects for received / in process / correction /
    refusal emails per country from real filings, fill `BO_STATUS_WATCHER_SENDERS` and the patterns in
