@@ -19,7 +19,7 @@ describe('schema', () => {
     // Owner view: the application role cannot even see schema_migrations.
     const { rows } = await oq(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`);
     const names = rows.map((r) => r.table_name).sort();
-    expect(names).toEqual([...CONTRACT_TABLES, 'form_reports', 'rate_limits', 'decision_reasons', 'schema_migrations', 'service_price_rules', 'order_price_options'].sort());
+    expect(names).toEqual([...CONTRACT_TABLES, 'form_reports', 'rate_limits', 'decision_reasons', 'schema_migrations', 'service_price_rules', 'order_price_options', 'attention_flags', 'mailbox_events'].sort());
   });
 
   it('Drizzle tables and the migrated database have the same columns', async () => {
@@ -38,7 +38,7 @@ async function rawOrder(paid = true) {
   await q(`INSERT INTO orders (id, email, country_code, product_code, nationality, config_version, paid_at) VALUES ($1, 'raw@example.test', 'MA', 'p', 'ISR', 1, $2)`, [orderId, paid ? new Date() : null]);
   await q(`INSERT INTO filings (id, order_id, position, unit) VALUES ($1, $2, 0, 'family')`, [filingId, orderId]);
   await q(`INSERT INTO applications (id, order_id, position, filing_id) VALUES ($1, $2, 0, $3)`, [appId, orderId, filingId]);
-  // A check run for the current answers (version 0): the trigger wants one before ready_to_submit.
+  // A check run for the current answers (version 0): the trigger wants one before filing.
   await q(`INSERT INTO check_runs (application_id, trigger, answers_version, trip_answers_version, created_by_kind, created_by_id) VALUES ($1, 'staff', 0, 0, 'staff', $2)`, [appId, staffId]);
   return { staffId, orderId, appId, filingId };
 }
@@ -59,6 +59,8 @@ async function withToken(appId: string, status: string, set = 'status = $2') {
     c.release();
   }
 }
+/** draft → paid → filing, the way the payment and the checks move a request. */
+const toFiling = async (appId: string) => { await withToken(appId, 'paid'); await withToken(appId, 'filing'); };
 async function rawDecision(o: { orderId: string; appId: string; staffId: string }, outcome = 'approved') {
   const docId = randomUUID(), decId = randomUUID();
   await q(`INSERT INTO documents (id, order_id, application_id, kind, source, storage_key, sha256, mime, bytes, uploaded_by_kind, uploaded_by_id)
@@ -70,7 +72,7 @@ async function rawDecision(o: { orderId: string; appId: string; staffId: string 
 describe('status guard: direct writes are refused', () => {
   it('refuses a plain UPDATE of applications.status, for every target status', async () => {
     const o = await rawOrder();
-    for (const s of ['needs_info', 'ready_to_submit', 'submitted', 'approved', 'rejected'])
+    for (const s of ['paid', 'needs_fixes', 'filing', 'submitted', 'in_process', 'approved', 'rejected'])
       await expect(q(`UPDATE applications SET status = $2 WHERE id = $1`, [o.appId, s]), s).rejects.toThrow(/only be changed by transition\(\)/);
     expect((await q(`SELECT status FROM applications WHERE id = $1`, [o.appId])).rows[0].status).toBe('draft');
   });
@@ -80,36 +82,37 @@ describe('status guard: direct writes are refused', () => {
     const c = await t.db.pool.connect();
     try {
       await c.query('BEGIN');
-      await c.query(`SELECT set_config('evisa.transition', $1, true)`, [`${other.appId}:ready_to_submit`]);
-      await expect(c.query(`UPDATE applications SET status = 'ready_to_submit' WHERE id = $1`, [o.appId])).rejects.toThrow(/transition\(\)/);
+      await c.query(`SELECT set_config('evisa.transition', $1, true)`, [`${other.appId}:filing`]);
+      await expect(c.query(`UPDATE applications SET status = 'filing' WHERE id = $1`, [o.appId])).rejects.toThrow(/transition\(\)/);
       await c.query('ROLLBACK');
       await c.query('BEGIN');
-      await c.query(`SELECT set_config('evisa.transition', $1, true)`, [`${o.appId}:needs_info`]);
-      await expect(c.query(`UPDATE applications SET status = 'ready_to_submit' WHERE id = $1`, [o.appId])).rejects.toThrow(/transition\(\)/);
+      await c.query(`SELECT set_config('evisa.transition', $1, true)`, [`${o.appId}:needs_fixes`]);
+      await expect(c.query(`UPDATE applications SET status = 'filing' WHERE id = $1`, [o.appId])).rejects.toThrow(/transition\(\)/);
       await c.query('ROLLBACK');
     } finally { c.release(); }
   });
 
   it('the token does not outlive its transaction', async () => {
     const o = await rawOrder();
-    await withToken(o.appId, 'ready_to_submit');
-    await expect(q(`UPDATE applications SET status = 'needs_info' WHERE id = $1`, [o.appId])).rejects.toThrow(/transition\(\)/);
+    await toFiling(o.appId);
+    await expect(q(`UPDATE applications SET status = 'needs_fixes' WHERE id = $1`, [o.appId])).rejects.toThrow(/transition\(\)/);
   });
 
   it('even with a token, illegal pairs are refused', async () => {
     const o = await rawOrder();
     for (const s of ['submitted', 'approved', 'rejected']) await expect(withToken(o.appId, s), s).rejects.toThrow(/illegal status change|needs|gov_reference|decision/);
-    await withToken(o.appId, 'ready_to_submit');
+    await toFiling(o.appId);
     await expect(withToken(o.appId, 'rejected')).rejects.toThrow(/illegal status change/);
-    // ready_to_submit -> draft is legal since review B2 (an edit after "ready" sends the application back).
-    await withToken(o.appId, 'draft');
+    // filing -> paid is legal (an edit after "filing" sends the request back to be checked); back to draft never is.
+    await expect(withToken(o.appId, 'draft')).rejects.toThrow(/illegal status change/);
+    await withToken(o.appId, 'paid');
     await expect(withToken(o.appId, 'submitted')).rejects.toThrow(/illegal status change/);
     await expect(withToken(o.appId, 'approved')).rejects.toThrow(/illegal status change|decision/);
   });
 
   it('submitted needs a government reference', async () => {
     const o = await rawOrder();
-    await withToken(o.appId, 'ready_to_submit');
+    await toFiling(o.appId);
     await expect(withToken(o.appId, 'submitted')).rejects.toThrow(/applications_gov_reference_required|government reference of the filing/);
     await expect(withToken(o.appId, 'submitted', `status = $2, gov_reference = '  '`)).rejects.toThrow(/applications_gov_reference_required|government reference of the filing/);
     await filingRef(o, 'REF-1');
@@ -119,14 +122,14 @@ describe('status guard: direct writes are refused', () => {
 
   it('approved and rejected need a decision row for this application with that outcome', async () => {
     const o = await rawOrder();
-    await withToken(o.appId, 'ready_to_submit');
+    await toFiling(o.appId);
     await filingRef(o, 'REF-1');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-1'`);
     await expect(withToken(o.appId, 'approved')).rejects.toThrow(/applications_decision_required|recorded decision/);
     await expect(withToken(o.appId, 'rejected')).rejects.toThrow(/applications_decision_required|recorded decision/);
     // A decision that belongs to another application is refused.
     const other = await rawOrder();
-    await withToken(other.appId, 'ready_to_submit');
+    await toFiling(other.appId);
     await filingRef(other, 'REF-2');
     await withToken(other.appId, 'submitted', `status = $2, gov_reference = 'REF-2'`);
     const foreign = await rawDecision(other, 'approved');
@@ -141,7 +144,7 @@ describe('status guard: direct writes are refused', () => {
   it('a decision cannot be inserted for an application that is not submitted, or with a non-government file', async () => {
     const o = await rawOrder();
     await expect(rawDecision(o)).rejects.toThrow(/submitted application/);
-    await withToken(o.appId, 'ready_to_submit');
+    await toFiling(o.appId);
     await filingRef(o, 'R');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'R'`);
     const docId = randomUUID();
@@ -152,8 +155,69 @@ describe('status guard: direct writes are refused', () => {
   it('applications cannot be inserted in any status but draft, and status cannot change on an unpaid order', async () => {
     const o = await rawOrder(false);
     await expect(q(`INSERT INTO applications (order_id, position, status) VALUES ($1, 5, 'submitted')`, [o.orderId])).rejects.toThrow(/created as draft|gov_reference/);
-    await expect(q(`INSERT INTO applications (order_id, position, status) VALUES ($1, 5, 'ready_to_submit')`, [o.orderId])).rejects.toThrow(/created as draft/);
-    await expect(withToken(o.appId, 'ready_to_submit')).rejects.toThrow(/unpaid order/);
+    await expect(q(`INSERT INTO applications (order_id, position, status) VALUES ($1, 5, 'filing')`, [o.orderId])).rejects.toThrow(/created as draft/);
+    await expect(withToken(o.appId, 'paid')).rejects.toThrow(/unpaid order/);
+  });
+});
+
+describe('the automatic flow (0011)', () => {
+  it('in_process follows submitted, keeps the reference rules, and a decision can follow it', async () => {
+    const o = await rawOrder();
+    await toFiling(o.appId);
+    await expect(withToken(o.appId, 'in_process')).rejects.toThrow(/illegal status change/);
+    await filingRef(o, 'REF-IP');
+    await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-IP'`);
+    await withToken(o.appId, 'in_process');
+    await expect(q(`UPDATE applications SET gov_reference = 'OTHER' WHERE id = $1`, [o.appId])).rejects.toThrow(/cannot change after submission/);
+    await expect(withToken(o.appId, 'submitted')).rejects.toThrow(/illegal status change/);
+    const d = await rawDecision(o, 'approved');
+    await withToken(o.appId, 'approved', `status = $2, decision_id = '${d.decId}'`);
+  });
+
+  it('a filed request can go to needs_fixes and back through paid and filing, with its reference kept', async () => {
+    const o = await rawOrder();
+    await toFiling(o.appId);
+    await filingRef(o, 'REF-FX');
+    await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-FX'`);
+    await withToken(o.appId, 'needs_fixes');
+    await expect(withToken(o.appId, 'filing')).rejects.toThrow(/illegal status change/);
+    await withToken(o.appId, 'paid');
+    await withToken(o.appId, 'filing');
+    await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-FX'`);
+  });
+
+  it('a decision without a staff author needs a basis; a fix request without one too', async () => {
+    const o = await rawOrder();
+    await toFiling(o.appId);
+    await filingRef(o, 'REF-B');
+    await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-B'`);
+    const docId = randomUUID();
+    await q(`INSERT INTO documents (id, order_id, application_id, kind, source, storage_key, sha256, mime, bytes, uploaded_by_kind, uploaded_by_id)
+             VALUES ($1, $2, $3, 'decision', 'government', 'k', $4, 'application/pdf', 3, 'system', 'x')`, [docId, o.orderId, o.appId, 'c'.repeat(64)]);
+    const ins = (basis: string | null) => q(`INSERT INTO decisions (application_id, outcome, gov_reference, decision_date, document_id, recorded_basis) VALUES ($1, 'approved', 'REF-B', '2026-12-01', $2, $3)`, [o.appId, docId, basis]);
+    await expect(ins(null)).rejects.toThrow(/decisions_author/);
+    await ins('mailbox:<m1@portal.example>');
+    await expect(q(`INSERT INTO info_requests (application_id, from_status, items) VALUES ($1, 'submitted', '[{"type":"field","key":"surname","replacedAt":null}]')`, [o.appId])).rejects.toThrow(/info_requests_author/);
+    await expect(q(`INSERT INTO info_requests (application_id, from_status, items, created_basis) VALUES ($1, 'draft', '[{"type":"field","key":"surname","replacedAt":null}]', 'checks:x')`, [o.appId])).rejects.toThrow(/from_status/);
+  });
+
+  it('one open attention flag of a kind per request, one per message; handled emails are insert-only', async () => {
+    const o = await rawOrder();
+    const flag = (kind: string, basis: string | null = null, filing: string | null = o.filingId) => q(`INSERT INTO attention_flags (kind, order_id, filing_id, basis, raised_by) VALUES ($1, $2, $3, $4, 'system:test')`, [kind, filing ? o.orderId : null, filing, basis]);
+    await flag('run_stopped');
+    await expect(flag('run_stopped')).rejects.toThrow(/attention_flags_one_open/);
+    await flag('no_news');
+    await q(`UPDATE attention_flags SET resolved_at = now(), resolved_by = $2, resolution = 'done' WHERE filing_id = $1 AND kind = 'run_stopped'`, [o.filingId, o.staffId]);
+    await flag('run_stopped');
+    await expect(flag('nonsense')).rejects.toThrow(/attention_flags_kind_check/);
+    const mid = `mailbox:<${randomUUID()}@x>`;
+    await flag('email_unmatched', mid, null);
+    await expect(flag('email_unmatched', mid, null)).rejects.toThrow(/attention_flags_basis_once/);
+    await expect(q(`DELETE FROM attention_flags`)).rejects.toThrow(/permission denied/);
+    const id = `<${randomUUID()}@portal.example>`;
+    await q(`INSERT INTO mailbox_events (message_id, received_at, sender, kind, outcome) VALUES ($1, now(), 'a@portal.example', 'in_process', 'acknowledged')`, [id]);
+    await expect(q(`INSERT INTO mailbox_events (message_id, received_at, sender, kind, outcome) VALUES ($1, now(), 'a@portal.example', 'in_process', 'again')`, [id])).rejects.toThrow(/mailbox_events_pkey/);
+    await expect(q(`UPDATE mailbox_events SET outcome = 'x'`)).rejects.toThrow(/permission denied/);
   });
 });
 
@@ -215,7 +279,7 @@ describe('insert-only tables', () => {
   const tables = ['activity_log', 'access_log', 'decisions'] as const;
   beforeAll(async () => {
     const o = await rawOrder();
-    await withToken(o.appId, 'ready_to_submit');
+    await toFiling(o.appId);
     await filingRef(o, 'R');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'R'`);
     await rawDecision(o);
@@ -292,18 +356,19 @@ describe('application role (review B1)', () => {
   });
 });
 
-// Review S9: a forged token alone is no longer enough for ready_to_submit or submitted.
+// Review S9: a forged token alone is no longer enough for filing or submitted.
 describe('status guard repeats the service rules (review S9)', () => {
-  it('ready_to_submit needs a check run made for the current answers version', async () => {
+  it('filing needs a check run made for the current answers version', async () => {
     const o = await rawOrder();
     await oq(`UPDATE applications SET answers_version = 3 WHERE id = $1`, [o.appId]);
-    await expect(withToken(o.appId, 'ready_to_submit')).rejects.toThrow(/check run for the current answers/);
+    await withToken(o.appId, 'paid');
+    await expect(withToken(o.appId, 'filing')).rejects.toThrow(/check run for the current answers/);
   });
 
   it('submitted needs the filing\'s own reference and every by-hand step ticked by staff', async () => {
     const o = await rawOrder();
     await q(`INSERT INTO filing_steps (filing_id, position, step_key, label, kind, by_hand) VALUES ($1, 0, 'captcha', 'c', 'captcha', true)`, [o.filingId]);
-    await withToken(o.appId, 'ready_to_submit');
+    await toFiling(o.appId);
     await filingRef(o, 'REF-OK');
     await expect(withToken(o.appId, 'submitted', `status = $2, gov_reference = 'INVENTED'`)).rejects.toThrow(/government reference of the filing/);
     await expect(withToken(o.appId, 'submitted', `status = $2, gov_reference = 'REF-OK'`)).rejects.toThrow(/by-hand step ticked by staff/);
@@ -313,7 +378,7 @@ describe('status guard repeats the service rules (review S9)', () => {
 
   it('answers cannot be rewritten by SQL once submitted (only nulled by the purge)', async () => {
     const o = await rawOrder();
-    await withToken(o.appId, 'ready_to_submit');
+    await toFiling(o.appId);
     await filingRef(o, 'R9');
     await withToken(o.appId, 'submitted', `status = $2, gov_reference = 'R9'`);
     await expect(q(`UPDATE applications SET answers_enc = '\\x01' WHERE id = $1`, [o.appId])).rejects.toThrow(/answers cannot change after submission/);

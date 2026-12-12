@@ -117,7 +117,7 @@ export async function storeDocument(ctx: Ctx, actor: Actor, order: OrderRow, inp
 /**
  * Store a file exactly as given and register it, returning its id and SHA-256.
  *  - Traveler (owner): `source: 'traveler'`, a kind from the country config, checked against the config's
- *    accepted types and size; only while the application is draft or needs_info. Replaces (supersedes) the
+ *    accepted types and size; only while the application is draft or needs_fixes. Replaces (supersedes) the
  *    earlier upload of the same kind, marks a matching info-request item as replaced, and re-runs the checks
  *    when the order is paid.
  *  - Staff: `government` or `derived` documents (decision file, fee receipt, a converted photo).
@@ -144,9 +144,9 @@ export function registerDocument(db: Db, actor: Actor, input: RegisterDocumentIn
       if (source !== 'traveler' || !loaded) refuse('forbidden');
       if (!TRAVELER_EDITABLE.includes(loaded!.app.status)) refuse('not_editable', { status: loaded!.app.status });
       const spec = configFor(ctx, order).documents.find((d) => d.kind === input.kind) ?? refuse('unknown_document_kind', { kind: input.kind });
-      // After payment only the info-request path is open: needs_info, and only a document that was asked for.
+      // After payment only the info-request path is open: needs_fixes, and only a document that was asked for.
       if (order.paidAt) {
-        if (loaded!.app.status !== 'needs_info') refuse('not_editable', { status: loaded!.app.status, reason: 'paid' });
+        if (loaded!.app.status !== 'needs_fixes') refuse('not_editable', { status: loaded!.app.status, reason: 'paid' });
         await requireRequested(ctx, order.id, loaded!.app.id, [input.kind], 'document');
       }
       // The type is what the bytes say, and it must be both what the caller claimed and what the country accepts.

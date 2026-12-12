@@ -53,12 +53,20 @@ export { FILER_ID } from './services/internal';
 // Back office.
 export {
   assignOrder, assignToMe, FORM_CHANGE_KINDS, getApplicationDetail, getFiling, getFilingOrder, getOrderOverview, listActivity, listFormReports, listStaff, markReady,
-  markSubmitted, previewInfoRequest, queryQueue, recordDecision, recordGovFeePayment, reportFormChanged, requestInfo, resolveFormReport, resolveInfo,
+  acknowledgeFiling, markSubmitted, previewInfoRequest, queryQueue, recordDecision, recordGovFeePayment, reportFormChanged, requestInfo, resolveFormReport, resolveInfo,
   setGovernmentReference, tickFilingStep, completeMailboxStep, transition, listFilingsToFile, startAutoFiling,
   type ActivityEntry, type ApplicationDetail, type FilingOrderRef, type FilingStepView, type FilingSummary, type FilingView, type FormChangeKind, type FormReportView,
   type InfoRequestInput, type InfoRequestPreview, type OrderOverview, type QueueInput, type QueueResult, type QueueRow, type RecordDecisionInput,
   type StaffView, type TransitionInput,
 } from './services/backoffice';
+export type { QueueTask } from './services/backoffice';
+// Status watching: the scheduled mailbox watcher.
+export {
+  applyGovernmentEmail, GOVERNMENT_EMAIL_KINDS, handledMessages, listGovernmentEmails, listWatchedFilings, processingMs, raiseNoNewsAlarms, WATCHER_ACTOR, WATCHER_ID,
+  type GovernmentEmailInput, type GovernmentEmailKind, type GovernmentEmailOutcome, type WatchedFiling,
+} from './services/watch';
+// Needs attention: what the automation hands to a person.
+export { ATTENTION_KINDS, listAttention, raiseAttention, resolveAttention, type AttentionKind, type AttentionView, type RaiseAttention } from './services/attention';
 // Admin and jobs.
 export {
   claimOutbox, completeOutbox, countOpenOrders, getCountryStates, isCountryLive, logEmail, purgeExpired, purgeExpiredAuth, recordStaffAdminEvent,

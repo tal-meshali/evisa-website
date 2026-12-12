@@ -105,10 +105,10 @@ describe('happy path: draft → paid → ready → submitted → decision → tr
     expect(price).toMatchObject({ governmentTotalMinor: 28582, serviceTotalMinor: 29800, totalMinor: 58382 });
     expect(price.fx).toEqual([FIXTURE_FX[1]]);
 
-    // Payment sets paid_at and changes no status.
+    // Payment sets paid_at and moves every traveler draft → paid.
     expect(paid.alreadyProcessed).toBe(false);
     expect(paid.filingIds).toHaveLength(1);
-    for (const id of d.appIds) expect(await statusOf(id)).toBe('draft');
+    for (const id of d.appIds) expect(await statusOf(id)).toBe('paid');
     // Paid Sunday 10:00, promise 8 working hours → Monday 10:00.
     expect(paid.filingDeadlineAt).toEqual(il(2026, 11, 30, 10));
     const again = await svc.markPaidFromPaymentEvent(t.db, system, event);
@@ -124,7 +124,7 @@ describe('happy path: draft → paid → ready → submitted → decision → tr
     const detail = await svc.getApplicationDetail(t.db, agent, { applicationId: d.appIds[0]! });
     expect(detail.checks).toMatchObject({ trigger: 'payment', failuresWithoutOverride: 0 });
     expect(detail.answers['passport.number']).toMatch(/^ZZ\d{7}$/);
-    for (const id of d.appIds) expect((await svc.markReady(t.db, agent, { applicationId: id })).status).toBe('ready_to_submit');
+    for (const id of d.appIds) expect((await svc.markReady(t.db, agent, { applicationId: id })).status).toBe('filing');
 
     // Checklist, fee, reference, submit.
     const filingId = paid.filingIds[0]!;
@@ -183,20 +183,24 @@ describe('happy path: draft → paid → ready → submitted → decision → tr
 });
 
 describe('transition(): every status x command pair through the service layer', () => {
-  const reach: Record<ApplicationStatus, (o: Awaited<ReturnType<typeof paidOrder>>) => Promise<void>> = {
-    draft: async () => {},
-    needs_info: async (o) => { await svc.requestInfo(t.db, agent, { applicationId: o.appIds[0]!, items: [{ type: 'field', key: 'surname' }], message: 'Please check the spelling.' }); },
-    ready_to_submit: async (o) => { await svc.markReady(t.db, agent, { applicationId: o.appIds[0]! }); },
+  const decide = (o: Awaited<ReturnType<typeof paidOrder>>, outcome: 'approved' | 'rejected') => svc.recordDecision(t.db, agent, { applicationId: o.appIds[0]!, outcome, govReference: 'R', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } });
+  // An unpaid order never leaves draft: every command is refused there (order_not_paid), so draft is reached by not paying.
+  const reach: Record<Exclude<ApplicationStatus, 'draft'>, (o: Awaited<ReturnType<typeof paidOrder>>) => Promise<void>> = {
+    paid: async () => {},
+    needs_fixes: async (o) => { await svc.requestInfo(t.db, agent, { applicationId: o.appIds[0]!, items: [{ type: 'field', key: 'surname' }], message: 'Please check the spelling.' }); },
+    filing: async (o) => { await svc.markReady(t.db, agent, { applicationId: o.appIds[0]! }); },
     submitted: async (o) => { await submitted(o); },
-    approved: async (o) => { await submitted(o); await svc.recordDecision(t.db, agent, { applicationId: o.appIds[0]!, outcome: 'approved', govReference: 'R', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } }); },
-    rejected: async (o) => { await submitted(o); await svc.recordDecision(t.db, agent, { applicationId: o.appIds[0]!, outcome: 'rejected', govReference: 'R', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } }); },
+    in_process: async (o) => { await submitted(o); await svc.acknowledgeFiling(t.db, agent, { filingId: o.paid.filingIds[0]! }); },
+    approved: async (o) => { await submitted(o); await decide(o, 'approved'); },
+    rejected: async (o) => { await submitted(o); await decide(o, 'rejected'); },
   };
   const LEGAL: Record<string, ApplicationStatus> = {
-    'requestInfo:draft': 'needs_info', 'requestInfo:ready_to_submit': 'needs_info', 'travelerResolved:needs_info': 'draft',
-    'markReady:draft': 'ready_to_submit', 'markSubmitted:ready_to_submit': 'submitted', 'recordDecision:submitted': 'approved',
+    'requestInfo:paid': 'needs_fixes', 'requestInfo:filing': 'needs_fixes', 'requestInfo:submitted': 'needs_fixes', 'requestInfo:in_process': 'needs_fixes',
+    'travelerResolved:needs_fixes': 'paid', 'markReady:paid': 'filing', 'markSubmitted:filing': 'submitted', 'acknowledge:submitted': 'in_process',
+    'recordDecision:submitted': 'approved', 'recordDecision:in_process': 'approved',
   };
 
-  for (const status of APPLICATION_STATUSES) {
+  for (const status of APPLICATION_STATUSES.filter((x): x is Exclude<ApplicationStatus, 'draft'> => x !== 'draft')) {
     it(`from ${status}: only the legal commands change the status`, async () => {
       for (const command of COMMANDS) {
         const o = await paidOrder('VN', 1);
@@ -214,8 +218,9 @@ describe('transition(): every status x command pair through the service layer', 
             case 'markReady': return svc.transition(t.db, agent, { command, applicationId: appId });
             case 'markSubmitted': return svc.transition(t.db, agent, { command, filingId });
             case 'recordDecision': return svc.transition(t.db, agent, { command, applicationId: appId, outcome: 'approved', govReference: 'R', decisionDate: '2026-11-29', file: { bytes: PDF, mime: 'application/pdf' } });
-            // Internal command (an edit after "ready" causes it): not reachable through transition().
-            case 'returnToDraft': return svc.transition(t.db, agent, { command, applicationId: appId } as unknown as svc.TransitionInput);
+            case 'acknowledge': return svc.transition(t.db, agent, { command, filingId });
+            // Internal commands (the payment event; an edit after "filing"): not reachable through transition().
+            case 'markPaid': case 'recheck': return svc.transition(t.db, agent, { command, applicationId: appId } as unknown as svc.TransitionInput);
           }
         };
         if (expected) {
@@ -236,7 +241,7 @@ describe('transition(): every status x command pair through the service layer', 
 describe('guards on the way', () => {
   it('markReady: refused before payment, with a failed check, and for non-staff; an admin override unblocks it', async () => {
     const d = await draft('VN', 1, { over: { 'passport.expiryDate': '2027-02-10' } }); // exit 2027-01-30 + 30 days needed
-    await refused(svc.markReady(t.db, agent, { applicationId: d.appIds[0]! }), 'order_not_paid');
+    await refused(svc.markReady(t.db, agent, { applicationId: d.appIds[0]! }), 'illegal_transition');
     await pay(d);
     const appId = d.appIds[0]!;
     await refused(svc.markReady(t.db, agent, { applicationId: appId }), 'check_failures');
@@ -250,7 +255,7 @@ describe('guards on the way', () => {
     await refused(svc.overrideCheck(t.db, admin, { checkResultId: fail.id, reason: `passport ${detail.answers['passport.number']} is fine` }), 'sensitive_data_in_text');
     await refused(svc.overrideCheck(t.db, admin, { checkResultId: fail.id, reason: ' ' }), 'invalid_input');
     expect((await svc.overrideCheck(t.db, admin, { checkResultId: fail.id, reason: 'Embassy confirmed in writing' })).failuresWithoutOverride).toBe(0);
-    expect((await svc.markReady(t.db, agent, { applicationId: appId })).status).toBe('ready_to_submit');
+    expect((await svc.markReady(t.db, agent, { applicationId: appId })).status).toBe('filing');
   });
 
   it('a traveler edit after payment (through an info request) re-runs the checks', async () => {
@@ -330,7 +335,7 @@ describe('guards on the way', () => {
     await svc.recordGovFeePayment(t.db, agent, { filingId, amountMinor: 77000, currency: 'MAD', cardLabel: 'gov-card-1' });
     await svc.requestInfo(t.db, agent, { applicationId: o.appIds[1]!, items: [{ type: 'document', key: 'photo' }], message: 'The photo is too dark.' });
     expect((await refused(svc.markSubmitted(t.db, agent, { filingId }), 'not_ready')).details).toEqual({ applicationId: o.appIds[1] });
-    expect(await statusOf(o.appIds[0]!)).toBe('ready_to_submit');
+    expect(await statusOf(o.appIds[0]!)).toBe('filing');
   });
 
   it('recordDecision: needs reference, date and file; a failure leaves no decision, no status change and no file', async () => {
@@ -578,7 +583,7 @@ describe('info requests', () => {
       expect(JSON.stringify(e.details)).not.toContain(second);
       await refused(svc.previewInfoRequest(t.db, agent, { ...base, message }), 'sensitive_data_in_text');
     }
-    expect(await statusOf(o.appIds[0]!)).toBe('draft');
+    expect(await statusOf(o.appIds[0]!)).toBe('paid');
     expect((await q(`SELECT count(*)::int AS n FROM info_requests WHERE application_id = $1`, [o.appIds[0]])).rows[0].n).toBe(0);
     await refused(svc.requestInfo(t.db, agent, { ...base, items: [{ type: 'field', key: 'nope' }], message: 'x' }), 'unknown_field');
     await refused(svc.requestInfo(t.db, agent, { ...base, items: [], message: 'x' }), 'invalid_input');
@@ -586,7 +591,7 @@ describe('info requests', () => {
     expect((await svc.previewInfoRequest(t.db, agent, { ...base, message: 'Please check the spelling.' })).labels).toEqual(['Surname']);
   });
 
-  it('needs_info pauses the promise clock, the traveler must replace every item, and resolving resumes it', async () => {
+  it('needs_fixes pauses the promise clock, the traveler must replace every item, and resolving resumes it', async () => {
     const o = await paidOrder('MA', 1); // paid Sunday 10:00, promise 8 h → Monday 10:00
     const appId = o.appIds[0]!;
     const deadlines = async () => (await q(`SELECT promise_deadline_at AS p, hard_deadline_at AS h, filing_deadline_at AS f, promise_paused_at AS paused, promise_remaining_ms AS left FROM orders WHERE id = $1`, [o.orderId])).rows[0];
@@ -596,12 +601,12 @@ describe('info requests', () => {
 
     t.setNow(il(2026, 11, 29, 12));
     const req = await svc.requestInfo(t.db, agent, { applicationId: appId, items: [{ type: 'field', key: 'givenNames' }, { type: 'document', key: 'photo' }], message: 'The photo is blurred and the given names differ from the passport.' });
-    expect(req).toMatchObject({ status: 'needs_info', labels: ['Given names', 'Photo'] });
+    expect(req).toMatchObject({ status: 'needs_fixes', labels: ['Given names', 'Photo'] });
     const paused = await deadlines();
     expect(Number(paused.left)).toBe(6 * 3_600_000);
     expect(paused.f).toEqual(before.h); // only the country's hard deadline counts while paused
     expect(paused.h).toEqual(before.h);
-    expect((await svc.queryQueue(t.db, agent, { term: o.publicNo })).rows[0]).toMatchObject({ promisePaused: true, status: 'needs_info' });
+    expect((await svc.queryQueue(t.db, agent, { term: o.publicNo })).rows[0]).toMatchObject({ promisePaused: true, status: 'needs_fixes' });
 
     // The email event carries labels only; the agent's message is not in the outbox.
     const ev = (await q(`SELECT payload FROM outbox WHERE order_id = $1 AND topic = 'info.requested'`, [o.orderId])).rows[0].payload;
@@ -621,7 +626,7 @@ describe('info requests', () => {
 
     t.setNow(il(2026, 12, 2, 16)); // Wednesday 16:00; six working hours left → Thursday 14:00
     const res = await svc.resolveInfo(t.db, o.user, { applicationId: appId });
-    expect(res).toEqual({ status: 'draft', failuresWithoutOverride: 0 });
+    expect(res).toEqual({ status: 'paid', failuresWithoutOverride: 0 });
     const resumed = await deadlines();
     expect(resumed.paused).toBeNull();
     expect(resumed.p).toEqual(il(2026, 12, 3, 14));
@@ -721,14 +726,14 @@ describe('admin: countries, staff, form reports', () => {
     await svc.resolveFormReport(t.db, admin, { formReportId, note: 'Config updated in version 2.' });
     await refused(svc.resolveFormReport(t.db, admin, { formReportId }), 'conflict');
     expect(await svc.listFormReports(t.db, agent, { countryCode: 'VN' })).toEqual([]);
-    expect(await statusOf(o.appIds[0]!)).toBe('draft');
+    expect(await statusOf(o.appIds[0]!)).toBe('paid');
   });
 
   it('getOrderOverview lists travelers and filings without touching the access log', async () => {
     const o = await paidOrder('VN', 2);
     const ov = await svc.getOrderOverview(t.db, agent, { orderNo: o.publicNo });
     expect(ov).toMatchObject({ filingUnit: 'person', orderNo: o.publicNo, promisePaused: false });
-    expect(ov.travelers.map((x) => x.status)).toEqual(['draft', 'draft']);
+    expect(ov.travelers.map((x) => x.status)).toEqual(['paid', 'paid']);
     expect(ov.filings.map((f) => f.applicationIds)).toEqual([[o.appIds[0]], [o.appIds[1]]]);
     expect((await q(`SELECT count(*)::int AS n FROM access_log WHERE order_id = $1`, [o.orderId])).rows[0].n).toBe(0);
   });
@@ -854,7 +859,7 @@ describe('traveler site calls', () => {
     const stranger = await traveler();
     const appId = o.appIds[0]!;
     const mine = await svc.listMyOrders(t.db, o.user);
-    expect(mine).toMatchObject([{ orderId: o.orderId, publicNo: o.publicNo, applications: [{ status: 'draft', hasDecision: false }] }]);
+    expect(mine).toMatchObject([{ orderId: o.orderId, publicNo: o.publicNo, applications: [{ status: 'paid', hasDecision: false }] }]);
     expect(await svc.listMyOrders(t.db, stranger)).toEqual([]);
     await refused(svc.getMyOrder(t.db, stranger, { publicNo: o.publicNo }), 'not_found');
     await refused(svc.getMyOrder(t.db, agent, { publicNo: o.publicNo }), 'traveler_required');
@@ -867,7 +872,7 @@ describe('traveler site calls', () => {
     await refused(svc.resolveInfo(t.db, o.user, { infoRequestId: req.infoRequestId }), 'info_items_not_replaced');
     await svc.saveAnswer(t.db, o.user, { applicationId: appId, key: 'givenNames', value: 'FAKE RIGHT', expectedVersion: 1 });
     expect((await svc.listMyInfoRequests(t.db, o.user, { orderId: o.orderId }))[0]!.canResolve).toBe(true);
-    expect((await svc.resolveInfo(t.db, o.user, { infoRequestId: req.infoRequestId })).status).toBe('draft');
+    expect((await svc.resolveInfo(t.db, o.user, { infoRequestId: req.infoRequestId })).status).toBe('paid');
     expect(await svc.listMyInfoRequests(t.db, o.user)).toEqual([]);
 
     // Before filing the traveler sees no reference; after, the reference and the filed date.

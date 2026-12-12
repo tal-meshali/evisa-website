@@ -33,7 +33,7 @@ async function markReady(page: Page, path: string) {
     await expect(page.locator('.bo-detail__aside')).toBeVisible();
   }
   if (!(await page.getByTestId('open-mark-ready').isVisible())) {
-    if (/ready to submit/i.test(await page.locator('.dv-app__header').innerText())) return;
+    if (/filing/i.test(await page.locator('.dv-app__header').innerText())) return;
     throw new Error(`Mark ready not offered: ${await page.locator('.bo-detail__aside').innerText()}`);
   }
   await page.getByTestId('open-mark-ready').click();
@@ -50,7 +50,7 @@ async function markReady(page: Page, path: string) {
     await page.getByTestId('confirm-ready').click();
     await expect(done).toBeVisible();
   }
-  await expect(page.locator('.dv-app__header')).toContainText(/ready/i);
+  await expect(page.locator('.dv-app__header')).toContainText(/filing/i);
 }
 
 /** Ticks every current step (one button each, by a person in this staff session) and records the fee, until none is left. */
@@ -240,10 +240,10 @@ test('a passport-number search never reaches the address bar', async ({ page }) 
 test('a passport number typed into ?q= is dropped with 303 before any search (review S6)', async ({ page }) => {
   await signIn(page, 'agent@staff.test');
   const before = await passportSearches();
-  const r = await page.request.get('/applications?status=ready_to_submit&q=ZZ1000020', { maxRedirects: 0, failOnStatusCode: false });
+  const r = await page.request.get('/applications?status=filing&q=ZZ1000020', { maxRedirects: 0, failOnStatusCode: false });
   expect(r.status()).toBe(303);
   expect(r.headers().location).not.toMatch(PASSPORT_IN_URL);
-  expect(r.headers().location).toContain('status=ready_to_submit');
+  expect(r.headers().location).toContain('status=filing');
   expect(await r.text()).not.toMatch(PASSPORT_IN_URL);
   await page.goto('/applications?q=ZZ1000020');
   expect(page.url()).not.toMatch(PASSPORT_IN_URL);

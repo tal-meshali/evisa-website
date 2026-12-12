@@ -65,6 +65,7 @@ export function FilingCard({ c }: { c: DetailCtx }) {
   );
   switch (d.status) {
     case 'draft':
+    case 'paid':
       state = failures > 0 ? (
         <>
           <Notice tone="danger" icon="alert" title={tn('filing.failed', failures)}>{firstLabel}</Notice>
@@ -81,7 +82,7 @@ export function FilingCard({ c }: { c: DetailCtx }) {
         </div>
       );
       break;
-    case 'needs_info':
+    case 'needs_fixes':
       state = d.openInfoRequest ? (
         <>
           <Notice tone="warning" title={t('filing.waiting', { name: c.leadName, instant: formatInstant(d.openInfoRequest.createdAt) })}>
@@ -91,7 +92,7 @@ export function FilingCard({ c }: { c: DetailCtx }) {
         </>
       ) : null;
       break;
-    case 'ready_to_submit':
+    case 'filing':
       state = (
         <>
           <Notice tone="success">{t('filing.ready')}</Notice>
@@ -103,6 +104,7 @@ export function FilingCard({ c }: { c: DetailCtx }) {
       );
       break;
     case 'submitted':
+    case 'in_process':
       state = (
         <>
           <Notice>{d.filing?.submittedAt ? t('filing.filed', { instant: formatInstant(d.filing.submittedAt), reference: d.filing.governmentReference ?? '' }) : t('filing.notFiledYet')}</Notice>

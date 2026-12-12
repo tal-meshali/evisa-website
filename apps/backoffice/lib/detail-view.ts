@@ -75,7 +75,7 @@ export interface ActivityLike {
 }
 export interface ActivityWords { title: string; detail: string | null; state: 'done' | 'action' }
 
-const STATUS_KEYS = new Set(['draft', 'needs_info', 'ready_to_submit', 'submitted', 'approved', 'rejected']);
+const STATUS_KEYS = new Set(['draft', 'paid', 'needs_fixes', 'filing', 'submitted', 'in_process', 'approved', 'rejected']);
 const statusWord = (s: string | null): string => (s && STATUS_KEYS.has(s) ? t(`status.${s}` as MessageKey) : (s ?? ''));
 const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -116,11 +116,19 @@ export function activityWords(e: ActivityLike, labelOf: (key: string) => string)
     case 'filing.reference_set': return done(t('activity.reference'));
     case 'filing.submitted': return done(t('activity.submitted'));
     case 'decision.recorded': return done(t('activity.decision', { outcome: statusWord(text(m.outcome)) }));
+    case 'filing.resubmitted': return done(t('activity.resubmitted'));
+    case 'filing.in_process': return done(t('activity.inProcess'));
+    case 'filing.auto_run_started': return done(t('activity.autoRun'));
+    case 'application.auto_ready': return done(t('activity.autoReadyMove'));
+    case 'application.auto_fix_request': return action(t('activity.autoFix', { items: fields }));
+    case 'mailbox.government_email': return done(t('activity.govEmail', { kind: text(m.kind) }));
+    case 'attention.raised': return action(t('activity.attention.raised', { kind: t(`attention.kind.${text(m.kind)}` as MessageKey) }));
+    case 'attention.resolved': return done(t('activity.attention.resolved', { kind: t(`attention.kind.${text(m.kind)}` as MessageKey), name: who }));
     case 'form.change_reported': return action(t('activity.formReport'));
     case 'form.report_resolved': return done(t('activity.reportResolved'));
     case 'refund.recorded': return action(t('activity.refund', { line: text(m.kind) === 'government_fee' ? t('refund.line.gov') : t('refund.line.service'), amount: formatMoney(num(m.amountMinor), 'ILS') }));
     default:
-      if (e.toStatus) return (e.toStatus === 'needs_info' ? action : done)(t('activity.statusChange', { from: statusWord(e.fromStatus), to: statusWord(e.toStatus) }));
+      if (e.toStatus) return (e.toStatus === 'needs_fixes' ? action : done)(t('activity.statusChange', { from: statusWord(e.fromStatus), to: statusWord(e.toStatus) }));
       return done(t('activity.unknown', { action: e.action }), fields ? t('activity.fields', { fields }) : null);
   }
 }

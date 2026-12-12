@@ -7,7 +7,8 @@ import { isUrgentTrack } from '@evisa/countries';
 import type { Db } from '../client';
 import { isServiceError, refuse, ServiceError, type RefusalCode } from '../errors';
 import { applications, filings, filingSteps, orderLines, orders, outbox, payments, priceSnapshots, refunds } from '../schema';
-import { markReadyIfChecksPass, runChecksIn } from './checks';
+import { runChecksIn, settleAfterChecks } from './checks';
+import { applyTransition } from './transition';
 import {
   cleanSystemText, configFor, enqueue, inTx, needUuid, knownSensitive, loadOrder, logActivity, orderApplications, purgeAfter, refuseSensitiveText, requireStaff, requireSystem, staffPaidGate, tripEnd,
   type PaidOnlyOption,
@@ -35,7 +36,7 @@ export interface PaymentSucceededInput {
  * Apply a verified `payment.succeeded` event. System actor only (the webhook handler).
  * Idempotent on `providerRef` and on the event `id` (both persisted, both unique): a repeat of either returns
  * `{ alreadyProcessed: true }` and changes nothing, also after a restart.
- * In one transaction: records the payment, sets `orders.paid_at` (no application status changes), creates the
+ * In one transaction: records the payment, sets `orders.paid_at`, moves every application draft → paid, creates the
  * filings and their step checklists from the config's filing unit, sets the promise, hard and filing deadlines
  * and the deletion date, runs the checks for every traveler, and queues the `order.paid` event.
  * The event's lines must equal the frozen price lines exactly (per traveler and fee type).
@@ -169,7 +170,11 @@ function markPaidOnce(db: Db, actor: Actor, input: PaymentSucceededInput): Promi
     }).where(eq(orders.id, order.id)).returning();
 
     await logActivity(ctx, actor, { action: 'order.paid', orderId: order.id, meta: { provider, productCode, urgentTrack, totalMinor: snap.totalMinor, governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, filings: filingIds.length } });
-    for (const a of await orderApplications(ctx, order.id)) await markReadyIfChecksPass(ctx, updated!, a.id, await runChecksIn(ctx, actor, updated!, a, 'payment'));
+    // Paid: every request leaves draft, the checks run, and a pass sends it straight to filing.
+    for (const a of await orderApplications(ctx, order.id)) {
+      await applyTransition(ctx, actor, updated!, a, 'markPaid');
+      await settleAfterChecks(ctx, updated!, a.id, await runChecksIn(ctx, actor, updated!, a, 'payment'));
+    }
     await enqueue(ctx, 'order.paid', order.id, { orderId: order.id, publicNo: order.publicNo, priceSnapshotId: snap.id });
     // Paid when the country's last safe filing moment has already passed: an admin must look at once (review N8).
     if (deadline.hardDeadlineAt.getTime() <= ctx.now.getTime())

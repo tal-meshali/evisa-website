@@ -44,7 +44,7 @@ export async function filingStepRows(ctx: Ctx, filingId: string, lock = false): 
 /**
  * Complete the open consent steps of a filing (system, with the consent records as basis) and the "copy the
  * reference" step when the filing has a reference. Call only when every traveler of the filing is
- * ready_to_submit and the filing is not submitted. Idempotent; logs one entry when something changed.
+ * filing and the filing is not submitted. Idempotent; logs one entry when something changed.
  */
 export async function syncAutomaticSteps(ctx: Ctx, actor: Actor, order: OrderRow, filing: { id: string; govReference: string | null; govReferenceSetBy: string | null }): Promise<void> {
   const rows = await filingStepRows(ctx, filing.id, true);

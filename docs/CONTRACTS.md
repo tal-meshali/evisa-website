@@ -69,16 +69,25 @@ Dependency direction (enforced in review): `countries` ← `core` ← `db` ← a
 - No real secrets. `.env.example` lists the variables; dev keys come from `scripts/dev-keys.mjs`.
 
 ## Status model
-Application statuses: `draft`, `needs_info`, `ready_to_submit`, `submitted`, `approved`, `rejected`.
-Payment sets `orders.paid_at` and changes no status. The queue lists only paid orders.
+Application statuses (eight, since migration 0011): `draft`, `paid`, `needs_fixes`, `filing`, `submitted`,
+`in_process`, `approved`, `rejected`. The queue lists only paid orders, and by default only the requests that
+wait for a person: CAPTCHA waiting, government payment waiting, needs attention.
 
-| Command | From → to | Refused unless |
+| Command | From → to | Who, and refused unless |
 |---|---|---|
-| `requestInfo` | draft or ready_to_submit → needs_info | staff actor; creates an info request |
-| `travelerResolved` | needs_info → draft | every requested item was replaced; checks re-run |
-| `markReady` | draft → ready_to_submit | order paid; latest check run has no failure without an override |
-| `markSubmitted` | ready_to_submit → submitted | every tracked step of the filing done (CAPTCHA and payment ticked by a person in a staff session; consent and mailbox steps completed by the system with a recorded basis, see below); government reference present |
-| `recordDecision` | submitted → approved or rejected | decision row (reference, date, file) written in the same transaction |
+| `markPaid` | draft → paid | system, at payment |
+| `markReady` | paid → filing | system when the checks pass (`auto-ready`), or staff; latest check run has no failure without an override |
+| `requestInfo` | paid, filing, submitted or in_process → needs_fixes | system when a failed check maps to a field or document the traveler can fix, or staff; creates a fix request |
+| `travelerResolved` | needs_fixes → paid | every requested item was replaced; checks re-run and decide again |
+| `recheck` | filing → paid | answers changed after the checks |
+| `markSubmitted` | filing → submitted | staff or the filing run; every tracked step done (CAPTCHA and payment ticked by a person in a staff session; consent and mailbox steps completed by the system with a recorded basis); government reference present |
+| `acknowledge` | submitted → in_process | mailbox watcher (basis `mailbox:<Message-ID>`) or staff |
+| `recordDecision` | submitted or in_process → approved or rejected | staff, or the watcher for an approval email with the visa attached and one traveler waiting; decision row written in the same transaction |
+
+Anything the automation cannot do becomes an `attention_flags` row ("Needs attention"): a run that stopped, a
+failed check the traveler cannot fix, a government correction, a refusal or family approval email, an email that
+matches nothing, no news after the government's stated time. A worker closes it with a short note. Government
+emails are applied once each (`mailbox_events`, keyed by Message-ID).
 
 One function, `transition()` in `@evisa/db`, is the only code that writes `applications.status`. The database
 also refuses `approved`/`rejected` without a decision and `submitted` without a government reference.

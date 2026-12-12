@@ -19,7 +19,7 @@ import { decisionRefusal, genericRefusal, readyRefusal, referenceRefusal, stepRe
 import {
   assignToStaff, closeFormReport, decisionFileOpenedBy, documentLink, filingView, infoRequestPreview, isPaidPlace, markApplicationReady, orderOverview, orderScope,
   overrideFailedCheck, rerunChecks, saveDecision, saveGovFeePayment, saveReference, saveRefund, sendFormReport, sendInfoRequest, storeStaffFile,
-  submitFiling, switchCountry, tickStep, type ScopeRef,
+  filerSubmit, settleAttention, submitFiling, switchCountry, tickStep, type ScopeRef,
 } from '@/lib/services';
 import { requireStaff, type StaffSession } from '@/lib/session';
 import { cancelBrowserFiling, claimCaptcha, startBrowserFiling } from '@/lib/browser-filing';
@@ -325,7 +325,11 @@ export async function savePaymentAction(_p: FormState, d: FormData): Promise<For
     const { nameOf } = r.code === 'not_ready' ? await namesOf(s, filingId) : { nameOf: () => t('activity.traveler') };
     return fail(stepRefusal(r, nameOf), stepUpIfAsked(r.code));
   }
-  return goFiling(p, d, filingId, 'payment');
+  // The payment was the last thing a person does (Tal 2026-12-05). When every step is recorded and the portal's
+  // reference is saved, the request goes to Submitted on its own; while anything is missing the service refuses
+  // and the worker sees the usual "Mark as submitted".
+  const filed = await filerSubmit(filingId);
+  return goFiling(p, d, filingId, filed.ok ? 'submitted' : 'payment');
 }
 
 /** The service's refusal is authoritative and is shown as its own sentence (DESIGN 7.7). */
@@ -475,6 +479,21 @@ export async function switchCountryAction(_p: FormState, d: FormData): Promise<F
   if (!r.ok) return fail(r.code === 'cannot_go_live' ? t('countries.cannotLive', { reason: String(r.details.reason ?? '') }) : t('countries.refused', { reason: genericRefusal(r) }), stepUpIfAsked(r.code));
   revalidatePath('/countries');
   redirect(`/countries?done=${state}&country=${countryCode}`);
+}
+
+/** A worker says a "needs attention" flag is dealt with, with a short note. Returns to the request, or to the queue for a flag of no request. */
+export async function resolveAttentionAction(_p: FormState, d: FormData): Promise<FormState> {
+  const s = await requireStaff();
+  const id = str(d, 'attentionId');
+  const note = str(d, 'note');
+  if (!isUuid(id)) return fail(t('error.generic'));
+  if (note.length < 3 || note.length > 300) return fieldFail({ note: t('attention.note.required') });
+  const p = place(d);
+  const r = await settleAttention(s.actor, { attentionId: id, note });
+  if (!r.ok) return fail(genericRefusal(r));
+  revalidatePath('/applications');
+  if (p) return go(p, isTab(str(d, 'tab')) ? (str(d, 'tab') as Tab) : 'details', { done: 'attention' });
+  redirect('/applications?done=attention');
 }
 
 export async function resolveReportAction(_p: FormState, d: FormData): Promise<FormState> {

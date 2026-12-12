@@ -46,6 +46,9 @@ function toMessage(p: ParsedMail, fallbackId: string, fallbackDate: Date): Mailb
     subject: p.subject ?? '',
     text: p.text ?? '',
     html: typeof p.html === 'string' ? p.html : null,
+    attachments: (p.attachments ?? [])
+      .filter((a) => /^(application\/pdf|image\/(jpeg|png))$/i.test(a.contentType ?? '') && a.content.byteLength <= 10 * 1024 * 1024)
+      .map((a) => ({ filename: a.filename ?? '', mime: a.contentType.toLowerCase(), bytes: new Uint8Array(a.content) })),
   };
 }
 

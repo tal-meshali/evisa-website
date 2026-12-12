@@ -176,7 +176,7 @@ describe('ready at once when the checks pass (Tal 2026-12-05)', () => {
       });
       // No staff "mark ready": the payment's checks passed, so the system did it.
       const f = await svc.getFiling(t.db, agent, { filingId: paid.filingIds[0]! });
-      expect(f.travelers.map((x) => x.status)).toEqual(['ready_to_submit']);
+      expect(f.travelers.map((x) => x.status)).toEqual(['filing']);
       expect(f.steps.find((s) => s.current)!.stepKey).toBe('captcha');
       await refused(svc.markReady(t.db, agent, { applicationId: a.applicationId }), 'illegal_transition');
     } finally {

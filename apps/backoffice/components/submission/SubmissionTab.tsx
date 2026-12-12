@@ -76,7 +76,7 @@ export async function SubmissionTab(p: SubmissionProps) {
       <ul className="bo-assist__pages">
         {order.filings.map((f) => {
           const who = order.travelers.find((x) => f.applicationIds.includes(x.applicationId));
-          const ready = order.travelers.filter((x) => f.applicationIds.includes(x.applicationId)).every((x) => x.status === 'ready_to_submit');
+          const ready = order.travelers.filter((x) => f.applicationIds.includes(x.applicationId)).every((x) => x.status === 'filing');
           const state = f.submittedAt ? t('sub.filing.state.filed') : ready ? t('sub.filing.state.open') : t('sub.filing.state.locked');
           return (
             <li key={f.filingId}>
@@ -97,7 +97,7 @@ export async function SubmissionTab(p: SubmissionProps) {
       : t('sub.unit.person', { i: summary.position + 1, n: order.filings.length, name: members[0] ? travelerName(members[0]) : '' });
 
   // Locked until everyone in the filing is Ready to submit. No passport value is loaded for a locked panel.
-  const locked = !summary.submittedAt && members.some((x) => x.status !== 'ready_to_submit');
+  const locked = !summary.submittedAt && members.some((x) => x.status !== 'filing');
   if (locked) {
     return (
       <div className="bo-stack bo-stack--lg">
@@ -124,7 +124,7 @@ export async function SubmissionTab(p: SubmissionProps) {
   if (!r.ok) return <Notice tone="danger" icon="alert" role="alert">{t('error.generic')}</Notice>;
   const f = r.value;
   const submitted = !!f.submittedAt;
-  const others = unit === 'person' && order.travelers.some((x) => !summary.applicationIds.includes(x.applicationId) && x.status !== 'ready_to_submit' && !order.filings.find((y) => y.applicationIds.includes(x.applicationId))?.submittedAt);
+  const others = unit === 'person' && order.travelers.some((x) => !summary.applicationIds.includes(x.applicationId) && x.status !== 'filing' && !order.filings.find((y) => y.applicationIds.includes(x.applicationId))?.submittedAt);
   const lead = order.travelers.find((x) => x.isLead);
   const nameOf = (id: string) => { const x = order.travelers.find((y) => y.applicationId === id); return x ? travelerName(x) : t('activity.traveler'); };
   const place = { orderNo: order.orderNo, applicationId: p.applicationId, filingId: f.filingId, popout: p.popout ? '1' : undefined };
@@ -336,7 +336,7 @@ export async function SubmissionTab(p: SubmissionProps) {
               <li key={x.applicationId} className="bo-row">
                 <span>{nameOf(x.applicationId)}</span>
                 <BoStatusBadge status={x.status} />
-                {x.status === 'submitted' ? <Link className="dv-btn dv-btn--primary dv-btn--sm" href={detailHref(order.orderNo, x.applicationId, 'submission', { dialog: 'record-decision' })}>{t('sub.decision.open', { name: nameOf(x.applicationId) })}</Link> : null}
+                {x.status === 'submitted' || x.status === 'in_process' ? <Link className="dv-btn dv-btn--primary dv-btn--sm" href={detailHref(order.orderNo, x.applicationId, 'submission', { dialog: 'record-decision' })}>{t('sub.decision.open', { name: nameOf(x.applicationId) })}</Link> : null}
               </li>
             ))}
           </ul>
