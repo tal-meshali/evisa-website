@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 import type { HandoffKind, RunEvent, RunHooks, StopReason } from './types';
 
 export class StopRun extends Error {
@@ -49,6 +49,21 @@ const TONES = {
   stop: ['#b00020', '#ffffff'],
 } as const;
 export type Tone = keyof typeof TONES;
+
+/**
+ * Where the portal puts its own messages (AngularJS + Bootstrap): toasts, a field's help text, ng-messages and
+ * danger alerts. Seen live 2026-12-12: `.toast` ("Technical error occurred, please refresh the page and try
+ * again") and `.help-block` ("The validity of your passport must be greater than 90 days").
+ */
+export const PORTAL_MESSAGE_SELECTOR = '.toast, .help-block, [ng-messages] > *, .alert-danger';
+/** A portal message that means the portal itself failed (try again later), not that it refused our data. */
+export const PORTAL_TECHNICAL_ERROR = /technical error|please refresh the page|try again later|service (is )?(temporarily )?unavailable/i;
+
+/** The portal's own words as quoted in a stop: whitespace collapsed, trimmed, at most `max` characters. */
+export function quotePortal(text: string, max = 250): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
 
 export function hostAllowed(url: string, allowed: readonly string[]): boolean {
   let host: string;
@@ -114,6 +129,21 @@ export class Portal {
   /** Visible matches only: pages keep hidden copies of fields (other steps, templates) in the DOM. */
   find(selector: string) {
     return this.page.locator(selector).filter({ visible: true });
+  }
+
+  /**
+   * The portal's visible messages (see PORTAL_MESSAGE_SELECTOR), on the page or inside `within`: quoted,
+   * without empties and duplicates (the portal stacks the same toast several times). Read only.
+   */
+  async portalMessages(within?: Locator): Promise<string[]> {
+    const loc = (within ?? this.page).locator(PORTAL_MESSAGE_SELECTOR).filter({ visible: true });
+    const texts = await loc.allTextContents().catch(() => [] as string[]);
+    return [...new Set(texts.map((t) => quotePortal(t)).filter(Boolean))];
+  }
+
+  /** The visible technical-error message (a toast or an alert), or null. */
+  async technicalError(): Promise<string | null> {
+    return (await this.portalMessages()).find((m) => PORTAL_TECHNICAL_ERROR.test(m)) ?? null;
   }
 
   // ------------------------------------------------------------ form-change detection

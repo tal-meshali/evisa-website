@@ -16,7 +16,7 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import type { Driver, DriverRunOptions } from './drivers';
 import { Portal, StopRun } from './portal';
-import type { RunHooks, RunInput, RunResult } from './types';
+import { isRetryable, type RunHooks, type RunInput, type RunResult } from './types';
 
 export interface RunOptions extends DriverRunOptions {
   driver: Driver;
@@ -112,10 +112,13 @@ export async function runFiling(input: RunInput, hooks: RunHooks, opts: RunOptio
     result = { status: out.status, reference: out.reference, step: out.step, detail: out.detail, screenshots: portal.screenshots };
   } catch (e) {
     const stop = e instanceof StopRun ? e : new StopRun(page.isClosed() ? 'closed' : 'formChanged', portal.step, page.isClosed() ? 'the browser was closed' : `unexpected: ${String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)}`);
-    await portal.emit({ type: 'stopped', reason: stop.reason, step: stop.step, detail: stop.detail });
+    // No blanket formChanged -> portalUnavailable here: the portal's error toasts outlive hash navigation, so a
+    // stale toast could label a real form change as retryable. Each step decides with the toast it just caused.
+    const retryable = isRetryable(stop.reason);
+    await portal.emit({ type: 'stopped', reason: stop.reason, step: stop.step, detail: stop.detail, retryable });
     await portal.shot(`stopped-${stop.step}`);
     await portal.banner(`Automatic filing STOPPED at "${stop.step}": ${stop.detail}. Nothing more will be done automatically; carry on by hand with the assist sheet.`, 'stop');
-    result = { status: 'stopped', reason: stop.reason, step: stop.step, detail: stop.detail, reference: null, screenshots: portal.screenshots };
+    result = { status: 'stopped', reason: stop.reason, step: stop.step, detail: stop.detail, retryable, reference: null, screenshots: portal.screenshots };
   }
   if (browser && opts.keepOpen === false) await browser.close().catch(() => undefined);
   return result;

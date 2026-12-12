@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Notice } from '@evisa/ui';
 import { cancelBrowserFilingAction, claimCaptchaAction, startBrowserFilingAction } from '@/app/(app)/orders/actions';
 import { autoStartOn, browserFilingMode, browserRun } from '@/lib/browser-filing';
+import { stopReasonText } from '@/lib/browser-filing/reason';
 import { t, type MessageKey } from '@/messages/en';
 import { ActionForm, SubmitButton } from '../forms';
 import { Hidden } from '../detail/Hidden';
@@ -26,8 +27,7 @@ export function BrowserFilingCard(p: {
   if (mode === 'off' || p.countryCode !== 'MA' || p.submitted) return null;
   const run = browserRun(p.filingId);
   const running = run?.status === 'running';
-  const reason = run?.reason ? t(`browser.reason.${run.reason}` as MessageKey) : null;
-  const detail = [reason, run?.detail].filter(Boolean).join(': ');
+  const detail = stopReasonText(run?.reason ?? null, run?.detail ?? null);
   const captchaWaiting = running && run?.waitingFor?.kind === 'captcha';
   const mine = run?.claimedBy === p.me;
   const other = !!run?.claimedBy && !mine;
@@ -41,7 +41,7 @@ export function BrowserFilingCard(p: {
       : t(`browser.status.${run.status}` as MessageKey);
     const tone = run.status === 'stopped' ? 'danger' : run.status === 'running' ? undefined : 'warning';
     status = (
-      <Notice tone={tone} role="status" data-testid="browser-status" data-status={run.status} data-reason={run.reason ?? ''} data-claimed={run.claimedBy ? (mine ? 'me' : 'other') : ''} data-debug-port={run.debugPort ?? undefined}>
+      <Notice tone={tone} role="status" data-testid="browser-status" data-status={run.status} data-reason={run.reason ?? ''} data-retryable={run.retryable === null ? undefined : String(run.retryable)} data-claimed={run.claimedBy ? (mine ? 'me' : 'other') : ''} data-debug-port={run.debugPort ?? undefined}>
         {text}
         {run.auto ? <><br /><span className="bo-small">{t('browser.auto')}</span></> : null}
         {run.waitingFor && running ? <><br /><strong data-testid="browser-waiting">{t('browser.waiting', { message: run.waitingFor.message })}</strong></> : null}

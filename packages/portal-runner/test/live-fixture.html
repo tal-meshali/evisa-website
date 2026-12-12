@@ -15,7 +15,9 @@
      with Verify and Resend code; Verify with code 482913 and request ISR-26-000123 leads to the file page, whose
      "To Modify" reopens the form at Eligibility with Personal information and the travel conditions empty and
      the uploaded files kept. A stand-in `angular` gives the request number (numDemande) once the family name is
-     typed. window.__uploads counts uploads. -->
+     typed. window.__uploads counts uploads.
+     __uploadToast (same, with two "Technical error" toasts instead), __dobMessage (with __dobRejected: the help text
+     shown next to the date of birth). -->
 <html><head><meta charset="utf-8"><title>fixture</title></head><body>
 <section id="home">
   <select ng-model="IndexCtrl.nationaliteSelected"><option value="">-</option><option value="615">ISRAEL</option><option value="1">OTHER</option></select>
@@ -42,8 +44,11 @@
   <div id="otp"><input ng-model="eVisaCrtl.otpCode"><button onclick="if(document.querySelector('[ng-model=\'eVisaCrtl.otpCode\']').value==='482913'){show('elig')}">Verify</button></div>
   <div id="elig" hidden>
     <select name="nationaliteSelected"><option value="">-</option></select>
+    <div class="form-group"><label>Date of Birth *</label>
     <input name="dateNaissance" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance" class="dob1 ng-invalid ng-invalid-required"
-      oninput="const ok=!!this.value&&!window.__dobRejected; this.classList.toggle('ng-invalid',!ok); this.classList.toggle('ng-invalid-required',!ok); document.getElementById('eligNext').disabled=!ok">
+      oninput="const ok=!!this.value&&!window.__dobRejected; this.classList.toggle('ng-invalid',!ok); this.classList.toggle('ng-invalid-required',!ok); document.getElementById('eligNext').disabled=!ok;
+        const m=document.getElementById('dobMsg'); m.textContent=window.__dobMessage; m.hidden=ok||!window.__dobMessage">
+    <span id="dobMsg" class="help-block" hidden></span></div>
     <button id="eligNext" disabled ng-click="eVisaCrtl.goToClause()" onclick="show('cond')">Next</button>
   </div>
   <div id="cond" hidden>
@@ -111,6 +116,8 @@
   window.__passport90 = false;
   window.__uploadRefused = '';
   window.__uploadSilent = '';
+  window.__dobMessage = '';
+  window.__uploadToast = '';
   window.__validated = false;
   window.__expireAt = '';
   window.__expireTimes = 1;
@@ -162,6 +169,7 @@
     window.__uploads++;
     const cell = input.closest('td');
     if (window.__uploadSilent === input.name) return;
+    if (window.__uploadToast === input.name) { document.getElementById('toasts').insertAdjacentHTML('beforeend', '<div class="toast">Technical error occurred,\n   please refresh the page and try again</div>'.repeat(2)); return; }
     if (window.__uploadRefused === input.name) { cell.insertAdjacentHTML('beforeend', '<span class="help-block">The file extension is not allowed</span>'); return; }
     cell.querySelector('label').remove();
     cell.insertAdjacentHTML('beforeend', '<a ng-click="eVisaCrtl.downloadAttachment(item)">View</a> <a ng-click="eVisaCrtl.deleteAttachment(item)">delete</a>');

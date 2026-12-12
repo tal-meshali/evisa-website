@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { ageOn, defaultChromium, defaultOccupation, looksLikeTestData, maLiveDriver, maMockDriver, preflight, resumeInput, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
+import { ageOn, defaultChromium, defaultOccupation, isRetryable, looksLikeTestData, maLiveDriver, maMockDriver, preflight, quotePortal, resumeInput, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
 import { attachmentProblems, phoneParts } from '../src/morocco/live';
 import { fakeInput } from './stand-in';
 
@@ -67,6 +67,22 @@ describe('live driver guards (no browser)', () => {
     expect(() => preflight(resumeInput(realLooking(), ' isr-26-000123 '), { driver: maLiveDriver(), allowLive: true })).not.toThrow();
     expect(() => preflight(resumeInput(realLooking(), 'ISR-26-123'), { driver: maLiveDriver(), allowLive: true })).toThrow(/request number to resume/);
     expect(maMockDriver().check(resumeInput(fakeInput(), 'ISR-26-000123')).join()).toMatch(/cannot resume/);
+  });
+});
+
+describe('portal messages and retryable stops (no browser)', () => {
+  it('quotes the portal trimmed, whitespace collapsed, at most 250 characters', () => {
+    expect(quotePortal('  Technical error occurred,\n\t please refresh  ')).toBe('Technical error occurred, please refresh');
+    const long = quotePortal('x'.repeat(400));
+    expect(long).toHaveLength(250);
+    expect(long.endsWith('…')).toBe(true);
+  });
+  it('marks a portal outage retryable and a refusal (data must change) not', () => {
+    expect(isRetryable('portalUnavailable')).toBe(true);
+    expect(isRetryable('portalRefused')).toBe(false);
+    expect(isRetryable('formChanged')).toBe(false);
+    expect(isRetryable('badInput')).toBe(false);
+    expect(isRetryable('timeout')).toBe(true);
   });
 });
 
@@ -232,24 +248,34 @@ describe('live driver against a local fixture of the portal pages', () => {
 
   it('stops quoting the portal when an upload is not confirmed, and says so when there is no message', async () => {
     const refused = await fixturePage((h) => h.replace("window.__uploadRefused = ''", "window.__uploadRefused = 'PSP'"));
-    const r1 = await run(refused.page, realLooking(), person(refused.page));
-    expect(r1).toMatchObject({ status: 'stopped', reason: 'badInput', step: 'attachments' });
-    expect(r1.detail).toContain('Passport page: the portal did not take the file: "The file extension is not allowed"');
+    const who = person(refused.page);
+    const r1 = await run(refused.page, realLooking(), who);
+    expect(r1).toMatchObject({ status: 'stopped', reason: 'portalRefused', step: 'attachments', retryable: false });
+    expect(r1.detail).toBe('Passport page: the portal did not take the file: "The file extension is not allowed"');
+    expect(who.events.at(-1)).toMatchObject({ type: 'stopped', reason: 'portalRefused', retryable: false });
     expect(await refused.page.isVisible('#dossier')).toBe(false);
     await refused.context.close();
     const silent = await fixturePage((h) => h.replace("window.__uploadSilent = ''", "window.__uploadSilent = 'PHT'"));
     const r2 = await run(silent.page, realLooking(), person(silent.page));
-    expect(r2).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'attachments' });
+    expect(r2).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'attachments', retryable: false });
     expect(r2.detail).toContain('Photo: the upload was not confirmed');
     await silent.context.close();
+  });
+
+  it('calls an upload that fails with the portal\'s technical-error toast a portal outage (retryable), quoted once', async () => {
+    const { context, page } = await fixturePage((h) => h.replace("window.__uploadToast = ''", "window.__uploadToast = 'PHT'"));
+    const r = await run(page, realLooking(), person(page));
+    expect(r).toMatchObject({ status: 'stopped', reason: 'portalUnavailable', step: 'attachments', retryable: true });
+    expect(r.detail).toBe('Photo upload: "Technical error occurred, please refresh the page and try again"');
+    await context.close();
   });
 
   it('stops with the portal\'s own message when it finds the passport valid for 90 days or less', async () => {
     const { context, page } = await fixturePage((h) => h.replace('window.__passport90 = false', 'window.__passport90 = true'));
     const who = person(page);
     const r = await run(page, realLooking(), who);
-    expect(r).toMatchObject({ status: 'stopped', reason: 'badInput', step: 'personalInformation' });
-    expect(r.detail).toContain('The validity of your passport must be greater than 90 days');
+    expect(r).toMatchObject({ status: 'stopped', reason: 'portalRefused', step: 'personalInformation', retryable: false });
+    expect(r.detail).toBe('Passport expiry date: "The validity of your passport must be greater than 90 days"');
     await context.close();
   });
 
@@ -260,16 +286,24 @@ describe('live driver against a local fixture of the portal pages', () => {
     await once.context.close();
     const always = await fixturePage((h) => h.replace("window.__listsFail = 'never'", "window.__listsFail = 'always'"));
     const r2 = await run(always.page, realLooking(), person(always.page));
-    expect(r2).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'confirmEligibility' });
-    expect(r2.detail).toContain('Technical error occurred');
+    expect(r2).toMatchObject({ status: 'stopped', reason: 'portalUnavailable', step: 'confirmEligibility', retryable: true });
+    expect(r2.detail).toBe('Eligibility step: the portal\'s lists did not load, also after a reload: "Technical error occurred, please refresh the page and try again"');
     await always.context.close();
   });
 
   it('names the invalid fields when Next stays disabled, instead of timing out on the click', async () => {
     const { context, page } = await fixturePage((h) => h.replace('window.__dobRejected = false', 'window.__dobRejected = true'));
     const r = await run(page, realLooking(), person(page));
-    expect(r).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'confirmEligibility' });
+    expect(r).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'confirmEligibility', retryable: false });
     expect(r.detail).toContain('dateNaissance (required)');
+    await context.close();
+  });
+
+  it('quotes the portal\'s message next to an invalid field when Next stays disabled (portalRefused)', async () => {
+    const { context, page } = await fixturePage((h) => h.replace('window.__dobRejected = false', 'window.__dobRejected = true').replace("window.__dobMessage = ''", "window.__dobMessage = '  The date of birth\\n is not valid '"));
+    const r = await run(page, realLooking(), person(page));
+    expect(r).toMatchObject({ status: 'stopped', reason: 'portalRefused', step: 'confirmEligibility', retryable: false });
+    expect(r.detail).toBe('dateNaissance: "The date of birth is not valid" ("Next" stays disabled)');
     await context.close();
   });
 
