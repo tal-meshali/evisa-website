@@ -4,3 +4,4 @@ export { runFiling, preflight, defaultChromium, RunRefused, type RunOptions } fr
 export { maMockDriver } from './morocco/mock';
 export { maLiveDriver, looksLikeTestData, LIVE_HOSTS as MA_LIVE_HOSTS } from './morocco/live';
 export { hostAllowed } from './portal';
+export { ageOn, defaultOccupation } from './drivers';

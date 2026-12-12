@@ -1,7 +1,10 @@
 <!doctype html>
 <!-- TEST FIXTURE. A stand-in for the live Morocco portal's pages, built only from the ng-model names recorded
      during Tal's application on 2026-11-27. It is served by Playwright route interception in place of
-     https://www.acces-maroc.ma/ ; no request reaches the real portal. Not a copy of the portal. -->
+     https://www.acces-maroc.ma/ ; no request reaches the real portal. Not a copy of the portal.
+     Additions from the live pages seen 2026-12-12: the result dialog, the eligibility step's lists (and their
+     "Technical error" toast), the email field, the intl-tel-input telephone and the 90-day passport message.
+     Switches for tests (replace the text): __listsFail ('never' | 'once' | 'always'), __dobRejected, __passport90. -->
 <html><head><meta charset="utf-8"><title>fixture</title></head><body>
 <section id="home">
   <select ng-model="IndexCtrl.nationaliteSelected"><option value="">-</option><option value="615">ISRAEL</option><option value="1">OTHER</option></select>
@@ -10,8 +13,8 @@
   <select ng-model="IndexCtrl.evenementSelected"><option value="">-</option><option value="0">No</option></select>
   <select ng-model="IndexCtrl.categorieVisaSelected"><option value="">-</option><option value="28">TOURIST</option><option value="58">BUSINESS</option></select>
   <select ng-model="IndexCtrl.visaAdditionnelSelected"><option value="">-</option><option value="21">NONE</option></select>
-  <button ng-click="IndexCtrl.valider()" onclick="document.getElementById('apply').hidden=false">CHECK</button>
-  <button id="apply" hidden onclick="location.hash='#/e-visa/verification'">Apply for an eVisa</button>
+  <button ng-click="IndexCtrl.valider()" onclick="document.getElementById('result').hidden=false">CHECK</button>
+  <div id="result" class="result-admissibilite" hidden><button id="apply" ng-click="resultCtrl.redirectToEvisa()" onclick="location.hash='#/e-visa/verification'">Apply for an eVisa</button></div>
 </section>
 <section id="verification" hidden>
   <input ng-model="eVisaVerifCtrl.mail"><input ng-model="eVisaVerifCtrl.confirmMail">
@@ -20,7 +23,12 @@
 </section>
 <section id="form" hidden>
   <div id="otp"><input ng-model="eVisaCrtl.otpCode"><button onclick="if(document.querySelector('[ng-model=\'eVisaCrtl.otpCode\']').value==='482913'){show('elig')}">Verify</button></div>
-  <div id="elig" hidden><input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance" class="dob1"><button onclick="if(document.querySelector('.dob1').value) show('cond')">Next</button></div>
+  <div id="elig" hidden>
+    <select name="nationaliteSelected"><option value="">-</option></select>
+    <input name="dateNaissance" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance" class="dob1 ng-invalid ng-invalid-required"
+      oninput="const ok=!!this.value&&!window.__dobRejected; this.classList.toggle('ng-invalid',!ok); this.classList.toggle('ng-invalid-required',!ok); document.getElementById('eligNext').disabled=!ok">
+    <button id="eligNext" disabled ng-click="eVisaCrtl.goToClause()" onclick="show('cond')">Next</button>
+  </div>
   <div id="cond" hidden>
     <script>for (let i = 0; i < 7; i++) document.write('<label><input type="checkbox" ng-model="eVisaCrtl.options[$index]"> c' + i + '</label>');</script>
     <button onclick="if([...document.querySelectorAll('#cond input')].every(x=>x.checked)) show('pers')">Next</button>
@@ -29,21 +37,60 @@
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom">
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.prenom">
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.lieuNaissance">
-    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.telephone">
-    <select ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.refProfession"><option value="">-</option><option value="PR14">Employee</option><option value="PR15">Engineer</option></select>
+    <div class="intl-tel-input allow-dropdown">
+      <div class="flag-container">
+        <div class="selected-flag" title="Morocco: +212" onclick="this.parentNode.querySelector('.country-list').hidden=false"><div class="iti-flag ma">flag</div></div>
+        <ul class="country-list" hidden>
+          <li class="country preferred" data-country-code="us" data-dial-code="1" data-name="United States" onclick="pick(this)">United States +1</li>
+          <li class="divider"></li>
+          <li class="country" data-country-code="il" data-dial-code="972" data-name="Israel (fixture)" onclick="pick(this)">Israel +972</li>
+          <li class="country" data-country-code="ma" data-dial-code="212" data-name="Morocco" onclick="pick(this)">Morocco +212</li>
+          <li class="country" data-country-code="us" data-dial-code="1" data-name="United States" onclick="pick(this)">United States +1</li>
+        </ul>
+      </div>
+      <input type="tel" name="telephoneBeneficiaire" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.telephone" onblur="phoneCheck(this)">
+    </div>
+    <input name="mailBeneficiaire" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.mail" required>
+    <select ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.refProfession"><option value="">-</option><option value="PR14">Employee</option><option value="PR105">Computer employee</option><option value="PR15">Engineer</option><option value="PR99">Unemployed</option></select>
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.numPasseport">
     <select ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.refPaysDelivrance"><option value="">-</option><option value="ISR">ISRAEL</option></select>
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.dateDelivrance">
-    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.dateExpiration">
-    <button id="persNext" onclick="show('trip')">Next</button>
+    <input name="dateExpirationPasseport" ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.dateExpiration"
+      onblur="if(window.__passport90){this.classList.add('ng-invalid','ng-invalid-validite-passeport-inferieur');document.getElementById('p90').hidden=false}">
+    <span id="p90" class="help-block" hidden>The validity of your passport must be greater than 90 days</span>
+    <button id="persNext" ng-click="eVisaCrtl.goToInfoVoyage()" onclick="show('trip')">Next</button>
   </div>
   <div id="trip" hidden>
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateArrivee"><input ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateSortie">
   </div>
 </section>
+<div id="toasts"></div>
 <script>
+  window.__listsFail = 'never';
+  window.__dobRejected = false;
+  window.__passport90 = false;
+  // The eligibility lists arrive after the page shows; on a failure the portal shows a toast and an empty list.
+  setTimeout(() => {
+    const fail = window.__listsFail === 'always' || (window.__listsFail === 'once' && !sessionStorage.getItem('listsFailed'));
+    if (fail) {
+      sessionStorage.setItem('listsFailed', '1');
+      document.getElementById('toasts').innerHTML = '<div class="toast">Technical error occurred, please refresh the page and try again</div>';
+    } else document.querySelector('[name="nationaliteSelected"]').insertAdjacentHTML('beforeend', '<option value="615">ISRAEL</option>');
+  }, 200);
+  function pick(li) {
+    const w = li.closest('.intl-tel-input');
+    w.querySelector('.selected-flag').title = `${li.dataset.name}: +${li.dataset.dialCode}`;
+    w.dataset.dial = li.dataset.dialCode;
+    li.parentNode.hidden = true;
+  }
+  function phoneCheck(el) {
+    const ok = el.closest('.intl-tel-input').dataset.dial === '972' && /^0\d{8,9}$/.test(el.value);
+    el.classList.toggle('ng-valid-ng-intl-tel-input', ok);
+    el.classList.toggle('ng-invalid-ng-intl-tel-input', !ok);
+  }
   // The personal page shows the same date-of-birth model again once reached (the eligibility one is then hidden).
   function show(id) {
+    sessionStorage.setItem('step', id); // a reload stays on the same step, as on the portal
     for (const d of document.querySelectorAll('#form > div')) d.hidden = d.id !== id;
     if (id === 'pers') { const e = document.querySelector('.dob1'); e.remove(); const n = document.createElement('input');
       n.setAttribute('ng-model', 'eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance'); document.getElementById('pers').prepend(n); }
@@ -55,5 +102,6 @@
     document.getElementById('form').hidden = !h.startsWith('#/e-visa/formulaire');
   }
   addEventListener('hashchange', route); route();
+  if (location.hash.startsWith('#/e-visa/formulaire') && sessionStorage.getItem('step')) show(sessionStorage.getItem('step'));
 </script>
 </body></html>
