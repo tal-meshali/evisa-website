@@ -56,11 +56,22 @@ export type RunEvent =
   | { type: 'handoff'; kind: HandoffKind; step: string; state: 'waiting' | 'done'; message: string }
   | { type: 'mailbox'; kind: 'emailLink' | 'otp'; state: 'waiting' | 'done'; messageId?: string }
   | { type: 'reference'; reference: string }
-  | { type: 'stopped'; reason: StopReason; step: string; detail: string };
+  /** `retryable`: see `isRetryable` (optional for events recorded before it existed). */
+  | { type: 'stopped'; reason: StopReason; step: string; detail: string; retryable?: boolean };
 
 export type StopReason =
-  /** The page is not what this driver was built for: a field, option, button or page is missing or new. */
+  /**
+   * The page is not what this driver was built for: a field, option, button or page is missing or new. Not used
+   * when the portal says what is wrong (see `portalRefused`, `portalUnavailable`).
+   */
   | 'formChanged'
+  /**
+   * The portal refused our data and said why (a field's validation message, a refused upload). The detail
+   * quotes the portal's own words and names the field. The data must change before a new run.
+   */
+  | 'portalRefused'
+  /** The portal had a technical error or outage ("Technical error occurred, please refresh..."). Try again later. */
+  | 'portalUnavailable'
   /** The browser left the portal's own hosts while the run was in charge. */
   | 'offPortal'
   /** The order's consent does not cover a step the run would have to do. */
@@ -73,6 +84,15 @@ export type StopReason =
   | 'badInput'
   /** The person closed the browser. */
   | 'closed';
+
+/**
+ * Whether starting the same filing again later, with the same data, may get further: true for a portal outage,
+ * a hand-off nobody finished and a run that was stopped; false when the data, the consent or the driver must
+ * change first.
+ */
+export function isRetryable(reason: StopReason): boolean {
+  return reason === 'portalUnavailable' || reason === 'timeout' || reason === 'closed';
+}
 
 export interface MailboxFind {
   /** The link (emailLink) or the code (otp). Never stored or logged by the runner. */
@@ -108,6 +128,8 @@ export interface RunResult {
   reason?: StopReason;
   step?: string;
   detail?: string;
+  /** For `stopped`: see `isRetryable`. Optional: results from before it existed have none. */
+  retryable?: boolean;
   /** Screenshots written in `screenshotDir` (file names only). They hold passport data: treat as such. */
   screenshots: string[];
 }
