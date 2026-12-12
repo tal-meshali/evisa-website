@@ -125,9 +125,10 @@ describe('configs parse', () => {
       expect(c.timing.illustrative, c.code).toEqual(expect.arrayContaining(['latestDaysBeforeArrival', 'filingPromiseHours']));
       expect(publicProjection(c).timing.illustrative, `${c.code} projection`).toEqual(c.timing.illustrative);
     }
-    // Morocco: the stored passport rule is only the half of the official rule the schema can express.
-    expect(getOffered('MA').timing).toMatchObject({ passportValidDays: 0, passportValidFrom: 'exit' });
-    expect(getOffered('MA').timing.illustrative).toEqual(expect.arrayContaining(['passportValidDays', 'typicalDecisionDays']));
+    // Morocco: the live portal wants more than 90 days (seen 2026-12-12); counted from exit, the latest date it could use.
+    expect(getOffered('MA').timing).toMatchObject({ passportValidDays: 91, passportValidFrom: 'exit' });
+    expect(getOffered('MA').timing.illustrative).toEqual(expect.arrayContaining(['typicalDecisionDays']));
+    expect(getOffered('MA').timing.illustrative).not.toContain('passportValidDays');
     // Sri Lanka's 6 months from arrival is read from the official site.
     expect(getOffered('LK').timing.illustrative).not.toContain('passportValidDays');
   });

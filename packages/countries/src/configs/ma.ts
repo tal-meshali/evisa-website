@@ -64,7 +64,7 @@ export const ma: OfferedCountryInput = {
    * stated by any official source. v2 is in history/ma.v2.ts.
    * v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/ma.v3.ts.
    */
-  version: 5,
+  version: 6,
   availability: 'offered',
   content: {
     name: en('Morocco'),
@@ -158,16 +158,20 @@ export const ma: OfferedCountryInput = {
     earliestDaysBeforeArrival: 150,
     latestDaysBeforeArrival: 7,
     /**
-     * Official rule: valid 90 days or more from the application day, and past the departure date. The
-     * schema counts from arrival or exit only, so the stored rule is the half it can express (valid on
-     * exit). The 90-day half is an agent check in the review step. Marked illustrative.
+     * The conditions of use say: valid 90 days or more from the application day, and past the departure
+     * date. On 2026-12-12 the live portal refused a passport expiring 10 days after the trip's exit date
+     * with "The validity of your passport must be greater than 90 days", and the form could not
+     * continue. Which date the portal counts from is unknown, so we use the latest one it could use, the
+     * exit date, and "greater than": expiry must be at least 91 days after exit (`checkPassportValidity`
+     * passes when expiry >= exit + passportValidDays). Exit + 91 is also later than application day + 90,
+     * so this covers the written rule too.
      */
-    passportValidDays: 0,
+    passportValidDays: 91,
     passportValidFrom: 'exit',
     /** Standard processing (72 working hours). Each product's `governmentProcessing` holds the government's stated time. */
     typicalDecisionDays: 3,
     filingPromiseHours: 16,
-    illustrative: ['earliestDaysBeforeArrival', 'latestDaysBeforeArrival', 'passportValidDays', 'typicalDecisionDays', 'filingPromiseHours'],
+    illustrative: ['earliestDaysBeforeArrival', 'latestDaysBeforeArrival', 'typicalDecisionDays', 'filingPromiseHours'],
   },
   fields: [
     ...sharedFields({
@@ -393,7 +397,7 @@ export const ma: OfferedCountryInput = {
         kind: 'upload',
         byHand: false,
       },
-      { key: 'review', label: en('Check every field against the passports, and that each passport is valid at least 90 days from today. Validation is final and the fee is not refunded'), kind: 'review', byHand: true },
+      { key: 'review', label: en('Check every field against the passports, and that each passport is valid more than 90 days after the exit date. Validation is final and the fee is not refunded'), kind: 'review', byHand: true },
       { key: 'finalSubmit', label: en('Validate the application'), kind: 'finalSubmit', byHand: true },
       {
         key: 'payment',
@@ -420,7 +424,7 @@ export const ma: OfferedCountryInput = {
       'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country; the free-text issuing authority is used by the mock only); how family members are added; the Attachments page; review, validation and payment; whether a CAPTCHA appears on the email step.',
       'The seven travel conditions are copied word for word from the filler, not from the live page. Conditions for fieldsVerified: compare them with the live page, and record any declaration box on the review page (the mock has one).',
       'The telephone is sent as +972...; the live widget wants the country picked from a flag list and the national number typed. Names and passport numbers are sent in capitals: our choice.',
-      'The live limit on family size is unknown, so no limit is set. Timing is illustrative except the 30-day stay and the 180-day validity. The official passport rule is 90 days from the application day and valid past departure; the config stores only "valid on exit" (the schema cannot count from the application day) and the agent checks the 90 days at review. The decision time is the standard one; express is about 1 business day.',
+      'The live limit on family size is unknown, so no limit is set. Timing is illustrative except the 30-day stay and the 180-day validity. The official passport rule is 90 days from the application day and valid past departure; the live portal refused (2026-12-12) a passport valid less than 90 days past the trip with "must be greater than 90 days", reference date unknown. The config requires 91 days from exit, which covers both readings. The decision time is the standard one; express is about 1 business day.',
       'Fees were seen on the portal on 2026-11-27. The traveler’s own email is not typed on the portal: the agency mailbox is (plan decision 3, pending).',
     ].join(' '),
   },
