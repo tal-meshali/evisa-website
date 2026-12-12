@@ -123,6 +123,17 @@ export class Portal {
     this.onPortal();
     const first = expects[0];
     if (first) await this.find(first.selector).first().waitFor({ state: 'visible', timeout: timeoutMs }).catch(() => undefined);
+    // Lists are filled asynchronously (Angular fetches them after the page shows), so re-check until they settle.
+    const deadline = Date.now() + Math.min(timeoutMs, 20_000);
+    let problems = await this.pageProblems(expects);
+    while (problems.length && Date.now() < deadline) {
+      await this.page.waitForTimeout(500);
+      problems = await this.pageProblems(expects);
+    }
+    if (problems.length) this.stop('formChanged', `${what}: ${problems.join('; ')}`);
+  }
+
+  private async pageProblems(expects: readonly Expect[]): Promise<string[]> {
     const problems: string[] = [];
     for (const e of expects) {
       const loc = this.find(e.selector);
@@ -138,7 +149,7 @@ export class Portal {
       else if (e.min !== undefined && n < e.min) problems.push(`${e.what}: expected at least ${e.min}, found ${n}`);
       else if (e.count === undefined && e.min === undefined && n !== 1) problems.push(`${e.what}: ${n === 0 ? 'missing' : `${n} matches`}`);
     }
-    if (problems.length) this.stop('formChanged', `${what}: ${problems.join('; ')}`);
+    return problems;
   }
 
   private async one(selector: string, what: string, visible = true) {

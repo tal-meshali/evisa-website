@@ -46,27 +46,15 @@ const mailbox = async (kind: 'emailLink' | 'otp', { since, signal }: { since: Da
   return null;
 };
 
-const result = await runFiling(input, {
-  mailbox,
-  event: async (e: RunEvent) => {
-    log(e);
-    if (e.type === 'step' && e.state === 'done') await snap(`after-${e.step}`);
-    if (e.type === 'handoff' && e.state === 'waiting') await snap(`handoff-${e.step}`);
-  },
-}, {
-  driver: maLiveDriver(), page, allowLive: true, allowSubmit: false,
-  handoffTimeoutMs: 30 * 60_000, stepTimeoutMs: 60_000, mailboxTimeoutMs: 30 * 60_000,
-});
-log({ type: 'result', ...result });
-await snap(`result-${result.status}`);
-
-// Command loop: the supervisor continues on the pages the driver does not know yet.
+// Command loop: runs from the start, so the supervisor can look at (and finish) a page during a handoff too.
 const done = new Set<string>();
 const AsyncFn = Object.getPrototypeOf(async () => undefined).constructor as new (...a: string[]) => (p: Page, input: RunInput) => Promise<unknown>;
 log({ type: 'commands', dir: path.join(dir, 'cmd') });
+let finished = false;
+const commandLoop = (async () => {
 while (!page.isClosed()) {
   const files = fs.readdirSync(path.join(dir, 'cmd')).filter((f) => f.endsWith('.js') && !done.has(f)).sort();
-  if (files.includes('stop.js')) break;
+  if (files.includes('stop.js')) { finished = true; break; }
   for (const f of files) {
     done.add(f);
     const id = f.replace(/\.js$/, '');
@@ -83,5 +71,23 @@ while (!page.isClosed()) {
   }
   await new Promise((r) => setTimeout(r, 500));
 }
+})();
+
+const result = await runFiling(input, {
+  mailbox,
+  event: async (e: RunEvent) => {
+    log(e);
+    if (e.type === 'step' && e.state === 'done') await snap(`after-${e.step}`);
+    if (e.type === 'handoff' && e.state === 'waiting') await snap(`handoff-${e.step}`);
+  },
+}, {
+  driver: maLiveDriver(), page, allowLive: true, allowSubmit: false,
+  handoffTimeoutMs: 30 * 60_000, stepTimeoutMs: 60_000, mailboxTimeoutMs: 30 * 60_000,
+});
+log({ type: 'result', ...result });
+await snap(`result-${result.status}`);
+
+await commandLoop;
+void finished;
 log({ type: 'end' });
 await browser.close().catch(() => undefined);

@@ -46,6 +46,10 @@ const SEL = {
     purpose: ng('IndexCtrl.categorieVisaSelected', 'select'),
     otherVisa: ng('IndexCtrl.visaAdditionnelSelected', 'select'),
     check: '[ng-click="IndexCtrl.valider()"]',
+    /** Cookie banner (#cookiesPopUp); until it is accepted the page's buttons do nothing. Seen 2026-12-12. */
+    acceptCookies: '#cookiesPopUp [ng-click="vm.acceptCookies()"]',
+    /** "Apply for eVisa" in the result dialog CHECK opens (not the home tile behind it). Seen 2026-12-12. */
+    apply: '.result-admissibilite [ng-click="resultCtrl.redirectToEvisa()"]',
   },
   verification: {
     mail: ng('eVisaVerifCtrl.mail', 'input'),
@@ -149,8 +153,19 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   await p.select(h.event, { value: HOME.eventNo }, 'Event');
   await p.select(h.purpose, { value: HOME.purpose[input.trip.purpose]! }, 'Purpose');
   await p.select(h.otherVisa, { value: HOME.otherVisaNone }, 'Other visa');
-  // Not confirmed: the cookie banner (the buttons did nothing until it was accepted) and the dialog's button.
-  await p.handoff('unverifiedPage', 'Accept the cookie banner if it shows, click CHECK, then "Apply for an eVisa".', present(p, SEL.verification.mail));
+  // Cookie banner (only when shown), CHECK, then "Apply for an eVisa" in the dialog CHECK opens.
+  if (await p.find(h.acceptCookies).count()) {
+    await p.find(h.acceptCookies).first().click();
+    await waitUntil(async () => (await p.find(h.acceptCookies).count()) === 0, p.stepTimeoutMs);
+  }
+  await p.find(h.check).first().click();
+  if (!(await waitUntil(async () => (await p.find(h.apply).count()) > 0, p.stepTimeoutMs))) {
+    p.stop('formChanged', 'Home page: CHECK did not open the dialog with "Apply for an eVisa"');
+  }
+  await p.find(h.apply).first().click();
+  if (!(await waitUntil(present(p, SEL.verification.mail), p.stepTimeoutMs))) {
+    p.stop('formChanged', `"Apply for an eVisa" did not lead to the email page (now on ${new URL(p.page.url()).pathname}${new URL(p.page.url()).hash})`);
+  }
   await p.end();
 
   // 2. Email twice and the portal's General Terms (the traveler's consent covers the terms)
