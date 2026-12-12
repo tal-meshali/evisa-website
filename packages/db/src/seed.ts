@@ -86,7 +86,7 @@ async function main() {
     const today = zonedDate(new Date(), POLICY.workWeek.timeZone);
     const dates = { arrival: addDays(today, 30), exit: addDays(today, 37) };
 
-    type Stage = 'unpaid' | 'paid' | 'needs_info' | 'ready' | 'submitted' | 'approved' | 'rejected';
+    type Stage = 'unpaid' | 'paid' | 'needs_fixes' | 'ready' | 'submitted' | 'approved' | 'rejected';
     const make = async (code: string, travelers: number, stage: Stage, assign: boolean, urgent = false) => {
       const config = devCountries(getCountry)(code) as OfferedCountry;
       const n = ++counter;
@@ -121,7 +121,7 @@ async function main() {
       });
       if (assign) await svc.assignOrder(db, admin, { orderId: order.orderId, toStaffId: agentId });
       if (stage === 'paid') return done();
-      if (stage === 'needs_info') {
+      if (stage === 'needs_fixes') {
         await svc.requestInfo(db, agent, { applicationId: appIds[0]!, items: [{ type: 'field', key: 'givenNames' }], message: 'Please check the spelling of the given names against the passport page.' });
         return done();
       }
@@ -156,7 +156,7 @@ async function main() {
     const pick = (code: string) => (has(code) ? code : offered[0]!.code);
     await make(pick('LK'), 2, 'unpaid', false);
     await make(pick('LK'), 2, 'paid', false);
-    await make(pick('MA'), 2, 'needs_info', true);
+    await make(pick('MA'), 2, 'needs_fixes', true);
     await make(pick('VN'), 2, 'ready', true);
     await make(pick('LK'), 1, 'submitted', true);
     await make(pick('MA'), 1, 'approved', true);

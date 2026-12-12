@@ -33,7 +33,7 @@ import { mailboxSource } from '../agency-mailbox/source';
 import { orderConfig } from '../countries';
 import { ENV } from '../env';
 import {
-  documentLink, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
+  documentLink, filerAttention, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
   type FilingView, type StaffActor,
 } from '../services';
 import { FilingInputError, portalDocument, toRunInput } from './input';
@@ -134,7 +134,7 @@ export async function startBrowserFiling(starter: StaffActor | 'auto', filingId:
   const f = fv.value;
   if (f.order.countryCode !== 'MA') return { ok: false, code: 'notMorocco' };
   if (f.submittedAt) return { ok: false, code: 'submitted' };
-  if (f.travelers.some((t) => t.status !== 'ready_to_submit')) return { ok: false, code: 'notReady' };
+  if (f.travelers.some((t) => t.status !== 'filing')) return { ok: false, code: 'notReady' };
   if (!ENV.agencyMailbox) return { ok: false, code: 'noMailbox' };
   const config = orderConfig(f.order.countryCode, f.order.configVersion);
   if (!config) return { ok: false, code: 'error' };
@@ -307,6 +307,13 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
     endedAt: new Date(),
   });
   await entry.settle();
+  // A run that did not reach the payment page needs a person: one "needs attention" task on the filing. A run
+  // the worker cancelled is theirs already. The wording is the runner's (step names, never a value).
+  if ((result.status === 'stopped' || result.status === 'handedOver') && !entry.abort.signal.aborted)
+    await filerAttention({
+      kind: 'run_stopped', orderId: f.order.orderId, filingId: f.filingId, countryCode: f.order.countryCode, basis: `run:${f.filingId}`,
+      detail: `${result.status === 'handedOver' ? 'Handed over' : 'Stopped'} at "${result.step ?? entry.step ?? 'start'}"${result.detail ? `: ${result.detail}` : ''}`.slice(0, 300),
+    }).catch(() => undefined);
 }
 
 const POLL_MS = 4000;

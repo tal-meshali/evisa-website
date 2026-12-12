@@ -88,7 +88,7 @@ describe('filing deadline', () => {
     expect(local(promiseDeadline(il('2026-12-04 22:00'), 8))).toBe('2026-12-06 17:00');
   });
 
-  it('pauses the promise clock during needs_info and resumes with the time that was left', () => {
+  it('pauses the promise clock during needs_fixes and resumes with the time that was left', () => {
     const d = computeFilingDeadline({ paidAt: il('2026-11-29 09:00'), timing, arrivalDate: '2027-02-01' }); // promise Sunday 17:00
     const paused = pausePromise({ ...d, now: il('2026-11-29 12:00') });
     expect(paused.remainingMs).toBe(5 * H);

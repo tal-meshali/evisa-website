@@ -14,7 +14,7 @@ describe('deadline cell', () => {
   it('decided, filed, waiting', () => {
     expect(deadlineView({ ...base, statuses: ['approved', 'rejected'], decidedOn: '2026-11-20' }, now).rule).toBe(1);
     expect(deadlineView({ ...base, statuses: ['submitted', 'approved'], filedAt: now }, now).rule).toBe(2);
-    const w = deadlineView({ ...base, statuses: ['needs_info', 'draft'], lastSafeFilingDate: '2026-11-28' }, now);
+    const w = deadlineView({ ...base, statuses: ['needs_fixes', 'draft'], lastSafeFilingDate: '2026-11-28' }, now);
     expect(w.rule).toBe(3);
     expect(w.sub?.urgency).toBe('overdue');
   });

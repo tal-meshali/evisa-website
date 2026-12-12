@@ -19,15 +19,22 @@ export const SYSTEM_ACTOR = (name: string): Actor => ({ kind: 'system', id: name
 
 export const APPLICATION_STATUSES = [
   'draft',
-  'needs_info',
-  'ready_to_submit',
+  'paid',
+  'needs_fixes',
+  'filing',
   'submitted',
+  'in_process',
   'approved',
   'rejected',
 ] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
-export const COMMANDS = ['requestInfo', 'travelerResolved', 'markReady', 'returnToDraft', 'markSubmitted', 'recordDecision'] as const;
+/**
+ * markPaid: payment received (draft → paid). markReady: the checks pass (paid → filing). recheck: an edit after
+ * "filing" sends the request back to be checked (filing → paid). acknowledge: the government confirmed it is
+ * processing the request (submitted → in_process).
+ */
+export const COMMANDS = ['markPaid', 'requestInfo', 'travelerResolved', 'markReady', 'recheck', 'markSubmitted', 'acknowledge', 'recordDecision'] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export type DecisionOutcome = 'approved' | 'rejected';

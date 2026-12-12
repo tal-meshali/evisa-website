@@ -20,6 +20,8 @@ import {
   getPricingDetail, listPricing, saveServiceRule, type PricingDetail, type SaveServiceRuleInput,
   issueDocumentLink, listActivity, listFormReports, listStaff, markReady, markSubmitted, overrideCheck, previewInfoRequest, queryQueue,
   recordDecision, recordGovFeePayment, recordRefund, registerDocument, reportFormChanged, requestInfo, resolveFormReport, runChecks, schema,
+  listAttention, raiseAttention, resolveAttention, type AttentionView, type RaiseAttention,
+  applyGovernmentEmail, handledMessages, listWatchedFilings, raiseNoNewsAlarms, WATCHER_ACTOR, type GovernmentEmailInput, type WatchedFiling,
   setCountryState, setGovernmentReference, tickFilingStep, completeMailboxStep, FILER_ID, listFilingsToFile, startAutoFiling,
   type ActivityEntry, type ApplicationDetail, type CheckResultView, type CheckRunView, type Db, type DocumentView, type FilingStepView, type FilingView,
   type FormReportView, type InfoRequestPreview, type OrderMoney, type OrderOverview, type QueueResult, type QueueRow, type RefusalCode, type StaffView,
@@ -28,7 +30,7 @@ import type { Actor } from '@evisa/core';
 import { SYSTEM_ACTOR } from '@evisa/core';
 import { resolveCountry } from './countries';
 import { ENV } from './env';
-import { FEE_LINES, REFUND_REASONS, REPORT_KINDS, type QueueFilters, type RefundReasonKey, type ReportKindKey } from './mapping';
+import { FEE_LINES, onlyNeedsPerson, REFUND_REASONS, REPORT_KINDS, type QueueFilters, type RefundReasonKey, type ReportKindKey } from './mapping';
 
 export type { PricingDetail };
 export type {
@@ -154,7 +156,7 @@ export interface QueuePage {
 
 export async function queuePage(actor: StaffActor, f: QueueFilters, term: string | undefined): Promise<QueuePage> {
   const result = await must((d) => queryQueue(d, actor, {
-    status: f.status, country: f.country, agent: f.agent, arrival: f.arrival, due: f.due, term: term || undefined, sort: f.sort, dir: f.dir, page: 1, pageSize: QUEUE_ROW_CAP,
+    status: f.status, needs: onlyNeedsPerson(f, term) ? 'person' : undefined, country: f.country, agent: f.agent, arrival: f.arrival, due: f.due, term: term || undefined, sort: f.sort, dir: f.dir, page: 1, pageSize: QUEUE_ROW_CAP,
   }));
   const orderIds: string[] = [];
   for (const r of result.rows) if (!orderIds.includes(r.orderId)) orderIds.push(r.orderId);
@@ -185,6 +187,15 @@ export const activity = (actor: StaffActor, input: { orderId: string; applicatio
 export const orderMoney = (actor: StaffActor, orderNo: string): Promise<Result<OrderMoney>> => run((d) => getOrderMoney(d, actor, { orderNo }));
 export const openFormReports = (actor: StaffActor, countryCode?: string): Promise<FormReportView[]> => must((d) => listFormReports(d, actor, { countryCode }));
 export const countryStates = (): Promise<Record<string, 'draft' | 'live'>> => getCountryStates(db());
+
+// ---------------------------------------------------------------- needs attention
+
+export type { AttentionView };
+/** Open "needs attention" flags of one order, oldest first. */
+export const orderAttention = (actor: StaffActor, orderId: string): Promise<AttentionView[]> => must((d) => listAttention(d, actor, { orderId }));
+/** Open flags that belong to no request: a government email that matches nothing, a mailbox that cannot be read. */
+export const orderlessAttention = (actor: StaffActor): Promise<AttentionView[]> => must((d) => listAttention(d, actor, { orderless: true, limit: 50 }));
+export const settleAttention = (actor: StaffActor, input: { attentionId: string; note: string }) => run((d) => resolveAttention(d, actor, input));
 
 // ---------------------------------------------------------------- actions
 
@@ -248,6 +259,20 @@ export const filerStart = (filingId: string) => run((d) => startAutoFiling(d, FI
 export const filerFilingView = (filingId: string): Promise<Result<FilingView>> => run((d) => getFiling(d, FILER, { filingId, purpose: 'assist_view' }));
 export const filerDocumentLink = (documentId: string) => run((d) => issueDocumentLink(d, FILER, { documentId, purpose: 'portal_upload' }));
 export const filerFromMailbox = (input: { filingId: string; stepKey: string; messageId: string }) => run((d) => completeMailboxStep(d, FILER, input));
+
+/** The run could not finish: a "needs attention" task on the filing (one open per filing). */
+export const filerAttention = (input: RaiseAttention) => run((d) => raiseAttention(d, FILER, input));
+/** The filing is complete on the portal and every person step is recorded: Submitted, with no button pressed. Refused while anything is missing. */
+export const filerSubmit = (filingId: string) => run((d) => markSubmitted(d, FILER, { filingId }));
+
+// ---------------------------------------------------------------- the mailbox status watcher (lib/status-watcher)
+
+export type { WatchedFiling };
+export const watcherFilings = (): Promise<WatchedFiling[]> => must((d) => listWatchedFilings(d, WATCHER_ACTOR));
+export const watcherHandled = (messageIds: string[]): Promise<string[]> => must((d) => handledMessages(d, WATCHER_ACTOR, { messageIds }));
+export const watcherApply = (input: GovernmentEmailInput) => run((d) => applyGovernmentEmail(d, WATCHER_ACTOR, input));
+export const watcherNoNews = () => run((d) => raiseNoNewsAlarms(d, WATCHER_ACTOR));
+export const watcherAttention = (input: RaiseAttention) => run((d) => raiseAttention(d, WATCHER_ACTOR, input));
 
 /** The order of a filing; writes no access row; unpaid orders are `not_found` (the pop-out's first read). */
 export const filingOrder = (actor: StaffActor, filingId: string): Promise<Result<FilingOrderRef>> => run((d) => getFilingOrder(d, actor, { filingId }));
