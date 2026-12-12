@@ -85,8 +85,14 @@ describe.skipIf(!available)('live CAPTCHA view with a real Chromium page', () =>
     const frame = await sse.next((e) => e.event === 'frame');
     expect(frame).not.toBeNull();
     expect(frame!.data).toMatchObject({ width: 1280, height: 900 });
-    const jpeg = Buffer.from(frame!.data.data, 'base64');
-    expect([jpeg[0], jpeg[1]]).toEqual([0xff, 0xd8]);
+    // The stream only says which frame is ready; the phone fetches the JPEG (the frame route = `frameFor`).
+    expect(Object.keys(frame!.data).sort()).toEqual(['height', 'seq', 'width']);
+    const got = hub.frameFor('filing-1', ME);
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    expect(got.frame.seq).toBeGreaterThanOrEqual(frame!.data.seq);
+    expect([got.frame.data[0], got.frame.data[1]]).toEqual([0xff, 0xd8]);
+    expect(got.frame).toMatchObject({ width: 1280, height: 900 });
 
     // The phone maps its tap to page pixels; here the middle of the checkbox (200 + 20, 300 + 20).
     expect(await page.isChecked('#box')).toBe(false);
@@ -105,6 +111,32 @@ describe.skipIf(!available)('live CAPTCHA view with a real Chromium page', () =>
     expect(closed).toBe(1);
     expect(hub.viewers('filing-1')).toBe(0);
     expect(await hub.input('filing-1', ME, { type: 'click', x: 220, y: 320 })).toEqual({ ok: false, code: 'notWaiting' });
+    expect(hub.frameFor('filing-1', ME)).toEqual({ ok: false, code: 'notWaiting' });
+  });
+
+  it('keeps every stream event small however heavy the picture (iOS Safari cut long lines)', async () => {
+    // A photo-like page: random-coloured cells compress badly, like the image challenge's photos.
+    await page.setContent(`<!doctype html><body style="margin:0"><canvas id="c" width="1280" height="900"></canvas><script>
+      const c = document.getElementById('c').getContext('2d');
+      for (let y = 0; y < 900; y += 4) for (let x = 0; x < 1280; x += 4) { c.fillStyle = 'rgb(' + (Math.random()*255|0) + ',' + (Math.random()*255|0) + ',' + (Math.random()*255|0) + ')'; c.fillRect(x, y, 4, 4); }
+    </script></body>`);
+    const run: LiveRun = { status: 'running', waitingFor: { kind: 'captcha', message: 'Solve it' }, claimedBy: ME };
+    const hub = new LiveHub({ lookup: () => ({ run, page: page as unknown as LivePage }), tickMs: 100, stillMs: 200 });
+    const stream = liveStream(hub, 'filing-4', ME);
+    const reader = stream.getReader();
+    const dec = new TextDecoder();
+    let text = '';
+    const deadline = Date.now() + 10_000;
+    while (!text.includes('event: frame') && Date.now() < deadline) {
+      const r = await Promise.race([reader.read(), new Promise<null>((res) => setTimeout(() => res(null), 1000))]);
+      if (r && !r.done) text += dec.decode(r.value, { stream: true });
+    }
+    expect(text).toContain('event: frame');
+    for (const line of text.split('\n')) expect(line.length).toBeLessThan(200);
+    const got = hub.frameFor('filing-4', ME);
+    expect(got.ok && got.frame.data.byteLength).toBeGreaterThan(100_000);
+    await reader.cancel();
+    expect(hub.viewers('filing-4')).toBe(0);
   });
 
   it('ends the feed by itself (no call from the run) when the wait ends, and sends no frame after that', async () => {

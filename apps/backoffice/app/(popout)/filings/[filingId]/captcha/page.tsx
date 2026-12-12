@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { LiveCaptcha } from '@/components/LiveCaptcha';
@@ -11,6 +11,8 @@ import { t } from '@/messages/en';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: t('live.title') };
+/** A phone page: device width at 1x, the picture fits it; pinch zoom stays allowed (no maximum scale). */
+export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
 /**
  * Solve the CAPTCHA from a phone (Tal 2026-12-12): the live picture of the filing browser's CAPTCHA page, where

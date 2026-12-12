@@ -1,7 +1,8 @@
 /**
  * GET: the live picture of a filing browser's CAPTCHA page, as text/event-stream (Tal 2026-12-12, Solve from
- * phone). Events: `state` ({ state: waiting | moved-on | refused }) and `frame` ({ data: base64 JPEG, width,
- * height: the page viewport in CSS pixels }). A staff session with a verified authenticator code is required;
+ * phone). Events: `state` ({ state: waiting | moved-on | refused }) and `frame` ({ seq, width, height: frame seq
+ * is ready at `./frame`; width and height are the page viewport in CSS pixels; no picture goes through the
+ * stream, iOS Safari cut long lines). A staff session with a verified authenticator code is required;
  * opening the stream takes the CAPTCHA when nobody holds it. The stream ends the moment the run stops waiting
  * on the CAPTCHA. Nothing is cached, stored or logged except "opened / closed" in the activity log.
  */

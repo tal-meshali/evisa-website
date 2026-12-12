@@ -9,9 +9,10 @@
  * - `LiveHub`: one picture feed per run (CDP screencast, or screenshots when the screencast is unavailable),
  *   shared by the viewers and stopped when the last one leaves. Every frame is checked against the gate before
  *   it is sent: the moment the run stops waiting on the CAPTCHA, the feed ends (the pages after it hold passport
- *   data and are never streamed). Frames are kept in memory only (the latest one, for a viewer who joins) and
- *   never stored or logged.
- * - `liveStream`: the text/event-stream body the route sends.
+ *   data and are never streamed). Frames are kept in memory only (the latest one) and never stored or logged.
+ * - `liveStream`: the text/event-stream body the route sends. It carries no picture, only "frame N is ready"
+ *   ({ seq, width, height }): iOS Safari's EventSource cut long data lines (a photo-heavy image challenge as one
+ *   base64 line), so the phone fetches the JPEG itself from the frame route, `LiveHub.frameFor`, under the same gate.
  *
  * The person solves the CAPTCHA themselves. Nothing here reads, answers or changes the CAPTCHA: it forwards
  * the person's own pointer input to the page and pictures of the page back.
@@ -149,8 +150,10 @@ export function sameOrigin(h: { get(name: string): string | null }, backofficeUr
 // ------------------------------------------------------------------------------------------------ the hub
 
 export interface LiveFrame {
-  /** Base64 JPEG. */
-  data: string;
+  /** Increases with every frame of a feed. */
+  seq: number;
+  /** JPEG bytes. */
+  data: Uint8Array;
   /** The page's viewport in CSS pixels: a tap is mapped from the shown picture to these. */
   width: number;
   height: number;
@@ -195,9 +198,17 @@ interface Feed {
   lastAt: number;
   shooting: boolean;
   closed: boolean;
+  seq: number;
 }
 
 export type InputResult = { ok: true } | { ok: false; code: LiveRefusal | 'notWatching' | 'tooFast' | 'failed' };
+export type FrameResult = { ok: true; frame: LiveFrame } | { ok: false; code: LiveRefusal | 'notWatching' | 'noFrame' };
+
+/** The frame event of the stream: no picture, only which frame is ready and the page size it pictures. */
+export type LiveFrameEvent = Pick<LiveFrame, 'seq' | 'width' | 'height'>;
+
+/** JPEG quality: a phone over a VPN; the CAPTCHA images stay readable at 50. */
+const QUALITY = 50;
 
 export class LiveHub {
   private readonly feeds = new Map<string, Feed>();
@@ -234,7 +245,7 @@ export class LiveHub {
       feed = undefined;
     }
     if (!feed) {
-      feed = { filingId, page: target.page!, viewers: new Set(), cdp: null, timer: null, last: null, lastAt: 0, shooting: false, closed: false };
+      feed = { filingId, page: target.page!, viewers: new Set(), cdp: null, timer: null, last: null, lastAt: 0, shooting: false, closed: false, seq: 0 };
       this.feeds.set(filingId, feed);
       void this.startFeed(feed);
     }
@@ -265,6 +276,21 @@ export class LiveHub {
   end(filingId: string, s: LiveState = { state: 'moved-on', running: true }): void {
     const feed = this.feeds.get(filingId);
     if (feed) this.stopFeed(feed, s);
+  }
+
+  /**
+   * The latest frame of a run's feed, for the frame route: the same gate as input (the caller holds the CAPTCHA
+   * of a run waiting on it, and is watching the stream now). Nothing once the run stopped waiting: the gate
+   * refuses, and the feed dropped its frame when it stopped.
+   */
+  frameFor(filingId: string, actorId: string): FrameResult {
+    const t = this.opts.lookup(filingId);
+    const g = liveGate(t?.run, actorId);
+    if (!g.ok) return { ok: false, code: g.code };
+    if (g.claim || !t?.page || t.page.isClosed()) return { ok: false, code: 'notWatching' };
+    const feed = this.feeds.get(filingId);
+    if (!feed || feed.closed || feed.page !== t.page || ![...feed.viewers].some((v) => v.actorId === actorId)) return { ok: false, code: 'notWatching' };
+    return feed.last ? { ok: true, frame: feed.last } : { ok: false, code: 'noFrame' };
   }
 
   /** A click or a wheel scroll from a viewer who holds the CAPTCHA and is watching the run now. */
@@ -306,7 +332,7 @@ export class LiveHub {
     if (!feed.viewers.size) this.stopFeed(feed, null);
   }
 
-  private deliver(feed: Feed, frame: LiveFrame): void {
+  private deliver(feed: Feed, shot: Omit<LiveFrame, 'seq'>): void {
     if (feed.closed) return;
     // The gate is checked for every frame, before it leaves this process.
     for (const v of [...feed.viewers]) {
@@ -314,6 +340,7 @@ export class LiveHub {
       if (s) this.drop(feed, v, s);
     }
     if (feed.closed || !feed.viewers.size) return;
+    const frame: LiveFrame = { ...shot, seq: ++feed.seq };
     feed.last = frame;
     feed.lastAt = Date.now();
     for (const v of feed.viewers) {
@@ -333,9 +360,9 @@ export class LiveHub {
     if (feed.shooting || feed.closed || feed.page.isClosed()) return;
     feed.shooting = true;
     try {
-      const buf = await feed.page.screenshot({ type: 'jpeg', quality: this.opts.quality ?? 60 });
+      const buf = await feed.page.screenshot({ type: 'jpeg', quality: this.opts.quality ?? QUALITY });
       const vp = this.size(feed);
-      this.deliver(feed, { data: Buffer.from(buf).toString('base64'), width: vp.width, height: vp.height });
+      this.deliver(feed, { data: new Uint8Array(buf), width: vp.width, height: vp.height });
     } catch {
       /* the page is busy navigating or closed: the next tick tries again */
     } finally {
@@ -358,9 +385,9 @@ export class LiveHub {
         cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
         const md = f.metadata;
         const vp = this.size(feed, md?.deviceWidth && md?.deviceHeight ? { width: Math.round(md.deviceWidth), height: Math.round(md.deviceHeight) } : undefined);
-        this.deliver(feed, { data: f.data, width: vp.width, height: vp.height });
+        this.deliver(feed, { data: new Uint8Array(Buffer.from(f.data, 'base64')), width: vp.width, height: vp.height });
       }) as never);
-      await cdp.send('Page.startScreencast', { format: 'jpeg', quality: this.opts.quality ?? 60, maxWidth: this.opts.maxWidth ?? 1280, everyNthFrame: 1 });
+      await cdp.send('Page.startScreencast', { format: 'jpeg', quality: this.opts.quality ?? QUALITY, maxWidth: this.opts.maxWidth ?? 1280, everyNthFrame: 1 });
       screencast = true;
     } catch {
       if (feed.cdp) await feed.cdp.detach().catch(() => undefined);
@@ -416,7 +443,7 @@ export function refusedStream(s: LiveState): ReadableStream<Uint8Array> {
 
 /**
  * The text/event-stream body of the live view: `state` events (waiting, moved-on, refused) and `frame` events
- * ({ data: base64 JPEG, width, height }). Ends when the run stops waiting on the CAPTCHA, when the viewer
+ * ({ seq, width, height }: frame `seq` is ready at the frame route; no picture data goes through the stream). Ends when the run stops waiting on the CAPTCHA, when the viewer
  * goes away (`signal`, or the reader cancels), or when the gate refuses at the start. `onClose` runs once.
  */
 export function liveStream(hub: LiveHub, filingId: string, actorId: string, opts: { signal?: AbortSignal; onClose?: () => void; heartbeatMs?: number } = {}): ReadableStream<Uint8Array> {
@@ -450,7 +477,7 @@ export function liveStream(hub: LiveHub, filingId: string, actorId: string, opts
       };
       leave = hub.subscribe(filingId, {
         actorId,
-        frame: (f) => push(sseEvent('frame', f)),
+        frame: (f) => push(sseEvent('frame', { seq: f.seq, width: f.width, height: f.height } satisfies LiveFrameEvent)),
         end: (s) => {
           push(sseEvent('state', s));
           leave = null;

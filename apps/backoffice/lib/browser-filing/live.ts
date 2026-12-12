@@ -1,6 +1,6 @@
 /**
  * Solve the CAPTCHA from a phone (Tal 2026-12-12), the server side of the two routes
- * `GET /api/filings/<id>/live` (the picture stream) and `POST /api/filings/<id>/live/input` (taps). The rules
+ * `GET /api/filings/<id>/live` (the event stream), `GET /api/filings/<id>/live/frame` (the latest picture) and `POST /api/filings/<id>/live/input` (taps). The rules
  * live in `live-core.ts`; this file adds the staff session, the claim and the activity log. Server only.
  *
  * - Opening the stream takes the CAPTCHA when nobody holds it (`claimCaptcha`, same refusals, and the same fresh
@@ -12,7 +12,7 @@ import 'server-only';
 import { staffList, logLiveView } from '../services';
 import type { StaffSession } from '../session';
 import { browserRun, claimCaptcha, liveHub } from './index';
-import { liveGate, liveStream, parseLiveInput, refusedStream, type InputResult, type LiveState } from './live-core';
+import { liveGate, liveStream, parseLiveInput, refusedStream, type FrameResult, type InputResult, type LiveState } from './live-core';
 
 /** Viewers of one run at once (one person, a phone and a laptop tab, is the normal case). */
 const MAX_VIEWERS = 3;
@@ -56,4 +56,9 @@ export async function sendLiveInput(s: StaffSession, filingId: string, body: unk
   const input = parseLiveInput(body);
   if (!input) return { ok: false, code: 'invalid' };
   return liveHub.input(filingId, s.actor.id, input);
+}
+
+/** The latest picture for the phone, only for the staff member who holds the CAPTCHA and watches the stream now. */
+export function liveFrame(s: StaffSession, filingId: string): FrameResult {
+  return liveHub.frameFor(filingId, s.actor.id);
 }

@@ -1,8 +1,9 @@
 /** Solve the CAPTCHA from a phone (lib/browser-filing/live-core.ts): the gate, input rules and the hub, with fake pages. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clampToViewport, InputLimiter, LiveHub, liveAllowed, liveGate, liveStream, parseLiveInput, sameOrigin, type LivePage, type LiveRun,
 } from '@/lib/browser-filing/live-core';
+import { parseEvent, parseFrameEvent, tapToPage } from '@/lib/browser-filing/live-view';
 
 const ME = 'a1111111-1111-4111-8111-111111111111';
 const OTHER = 'b2222222-2222-4222-8222-222222222222';
@@ -125,9 +126,19 @@ describe('LiveHub with a fake page', () => {
     const { events, reader } = await readEvents(liveStream(hub, 'f1', ME), (e) => e.some((x) => x.event === 'frame'));
     expect(events[0]).toEqual({ event: 'state', data: { state: 'waiting' } });
     const frame = events.find((e) => e.event === 'frame')!.data;
+    // The stream says which frame is ready, and carries no picture.
+    expect(Object.keys(frame).sort()).toEqual(['height', 'seq', 'width']);
     expect(frame).toMatchObject({ width: 1280, height: 900 });
-    expect(Buffer.from(frame.data, 'base64')[0]).toBe(0xff);
+    expect(frame.seq).toBeGreaterThan(0);
     expect(page.shots()).toBeGreaterThan(0);
+    // The picture comes from the hub, to the holder who watches.
+    const got = hub.frameFor('f1', ME);
+    expect(got.ok).toBe(true);
+    if (got.ok) {
+      expect(got.frame.seq).toBeGreaterThanOrEqual(frame.seq);
+      expect([...got.frame.data]).toEqual([0xff, 0xd8, 0xff, 0xd9]);
+    }
+    expect(hub.frameFor('f1', OTHER)).toEqual({ ok: false, code: 'claimed' });
 
     expect(await hub.input('f1', ME, { type: 'click', x: 5000, y: -3 })).toEqual({ ok: true });
     expect(await hub.input('f1', ME, { type: 'wheel', x: null, y: null, dx: 0, dy: 300 })).toEqual({ ok: true });
@@ -167,5 +178,80 @@ describe('LiveHub with a fake page', () => {
     expect(ended).toBe(true);
     expect(events.map((e) => e.event)).toEqual(['state']);
     expect(events.some((e) => e.event === 'frame')).toBe(false);
+  });
+});
+
+describe('LiveHub.frameFor (the gate of the frame route)', () => {
+  it('serves the latest frame only to the holder who is watching, and nothing once the run moved on', async () => {
+    const page = fakePage();
+    const run: LiveRun = waiting(ME);
+    let target: { run: LiveRun; page: LivePage } | null = { run, page };
+    const hub = new LiveHub({ lookup: () => target, tickMs: 30 });
+    // Holding the CAPTCHA but not watching: refused.
+    expect(hub.frameFor('f1', ME)).toEqual({ ok: false, code: 'notWatching' });
+    const seen: number[] = [];
+    const leave = hub.subscribe('f1', { actorId: ME, frame: (f) => seen.push(f.seq), end: () => undefined })!;
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(1), { timeout: 3000 });
+    const r = hub.frameFor('f1', ME);
+    expect(r.ok && r.frame.seq).toBeGreaterThanOrEqual(seen.at(-1)!);
+    expect(r.ok && r.frame.data[0]).toBe(0xff);
+    // Not the holder.
+    expect(hub.frameFor('f1', OTHER)).toEqual({ ok: false, code: 'claimed' });
+    // Nobody holds it any more (the claim moved): refused, not served.
+    run.claimedBy = null;
+    expect(hub.frameFor('f1', ME)).toEqual({ ok: false, code: 'notWatching' });
+    run.claimedBy = ME;
+    // The run stops waiting: refused at once, even before the feed notices.
+    run.waitingFor = { kind: 'payment', message: 'Pay' };
+    expect(hub.frameFor('f1', ME)).toEqual({ ok: false, code: 'notWaiting' });
+    // ...and after the feed ended, back to waiting does not bring the old frame back.
+    hub.check('f1');
+    expect(hub.viewers('f1')).toBe(0);
+    run.waitingFor = { kind: 'captcha', message: 'Solve it' };
+    expect(hub.frameFor('f1', ME)).toEqual({ ok: false, code: 'notWatching' });
+    // The run is gone.
+    target = null;
+    expect(hub.frameFor('f1', ME)).toEqual({ ok: false, code: 'noRun' });
+    leave();
+    hub.end('f1');
+  });
+
+  it('says noFrame before the first picture', () => {
+    const page = fakePage();
+    page.screenshot = () => new Promise(() => undefined); // never comes
+    const hub = new LiveHub({ lookup: () => ({ run: waiting(ME), page }), tickMs: 10_000 });
+    const leave = hub.subscribe('f1', { actorId: ME, frame: () => undefined, end: () => undefined })!;
+    expect(hub.frameFor('f1', ME)).toEqual({ ok: false, code: 'noFrame' });
+    leave();
+  });
+});
+
+describe('phone page helpers', () => {
+  it('maps a tap by the DISPLAYED size of the picture, not the frame size', () => {
+    // A 1280x900 frame shown 390px wide (fit to an iPhone), 60px from the top of the layout viewport.
+    const rect = { left: 0, top: 60, width: 390, height: 390 * (900 / 1280) };
+    const frame = { width: 1280, height: 900 };
+    expect(tapToPage({ clientX: 195, clientY: 60 + rect.height / 2 }, rect, frame)).toEqual({ x: 640, y: 450 });
+    expect(tapToPage({ clientX: 0, clientY: 60 }, rect, frame)).toEqual({ x: 0, y: 0 });
+    expect(tapToPage({ clientX: 390, clientY: 60 + rect.height }, rect, frame)).toEqual({ x: 1280, y: 900 });
+    const p = tapToPage({ clientX: 100, clientY: 160 }, rect, frame)!;
+    expect(p.x).toBeCloseTo((100 / 390) * 1280, 0);
+    expect(p.y).toBeCloseTo((100 / rect.height) * 900, 0);
+    // A picture shown at 100% inside a scrolled box (rect starts left of the screen): same rule.
+    expect(tapToPage({ clientX: 100, clientY: 100 }, { left: -500, top: 0, width: 1280, height: 900 }, frame)).toEqual({ x: 600, y: 100 });
+  });
+  it('refuses a tap outside the picture or with no size', () => {
+    const frame = { width: 1280, height: 900 };
+    expect(tapToPage({ clientX: 400, clientY: 10 }, { left: 0, top: 0, width: 390, height: 274 }, frame)).toBeNull();
+    expect(tapToPage({ clientX: 10, clientY: -1 }, { left: 0, top: 0, width: 390, height: 274 }, frame)).toBeNull();
+    expect(tapToPage({ clientX: 0, clientY: 0 }, { left: 0, top: 0, width: 0, height: 0 }, frame)).toBeNull();
+    expect(tapToPage({ clientX: 0, clientY: 0 }, { left: 0, top: 0, width: 10, height: 10 }, { width: 0, height: 0 })).toBeNull();
+  });
+  it('never throws on a bad event', () => {
+    expect(parseEvent('{"state":"waiting"}')).toEqual({ state: 'waiting' });
+    expect(parseEvent('{"data":"/9j/4AAQ')).toBeNull(); // a cut line
+    expect(parseEvent(undefined)).toBeNull();
+    expect(parseFrameEvent('{"seq":3,"width":1280,"height":900}')).toEqual({ seq: 3, width: 1280, height: 900 });
+    for (const bad of ['{"seq":3,"width":1280', 'null', '"x"', '{"seq":"3","width":1280,"height":900}', '{"seq":1,"width":0,"height":900}']) expect(parseFrameEvent(bad), bad).toBeNull();
   });
 });
