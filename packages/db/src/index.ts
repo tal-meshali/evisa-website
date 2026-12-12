@@ -22,6 +22,7 @@
  *  - `paidOnly?: boolean` on the staff reads, `createDb({ staffReadsPaidOnly })` as the default: unpaid orders are `not_found`.
  */
 export { createDb, createDbFromEnv, DEFAULT_MFA_MAX_AGE_MS, versionedCountries, type CountryResolver, type Db, type DbDeps } from './client';
+export { repoRoot, resolveDataDir } from './dataDir';
 export { attempt, isServiceError, ServiceError, toServiceError, type RefusalCode, type ServiceResult } from './errors';
 export { FileIntegrityError, fileKeyringFromEnv, LocalDiskFileStore, type FileEncryptionKeyring, type LocalDiskFileStoreOptions, type StoredFileInfo } from './localFileStore';
 export { adminUrlFromEnv, ensureRuntimeRole, migrate } from './migrate';

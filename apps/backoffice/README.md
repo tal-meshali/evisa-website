@@ -39,7 +39,7 @@ pnpm --filter @evisa/backoffice staff:reset-mfa --email <email>    # lost phone 
 | `GOV_FEE_CARD_LABELS` | Labels of the company cards for government fees, separated by `\|`. Never card numbers. |
 | `BO_PORTAL_URL_OVERRIDE` | Development only: replaces the official portal link (for the localhost mock portals). |
 | `BO_COUNTRIES_AS_IS` | `1` serves the country configs unverified outside production (tests of the Live refusal). |
-| `FILE_STORE_DIR`, `MAIL_OUTBOX_DIR`, keys | Same as the traveler site (see `packages/db/README.md`). |
+| `FILE_STORE_DIR`, `MAIL_OUTBOX_DIR`, keys | Same as the traveler site (see `packages/db/README.md`). Relative directories are relative to the repo root (before, the back office used `packages/db`); move old data once with `mv packages/db/.data/* .data/` from the repo root. |
 
 ## Background jobs (start with the server)
 

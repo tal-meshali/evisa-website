@@ -7,6 +7,7 @@ import pg from 'pg';
 import { getCountry, getCountryVersion, type CountryConfig } from '@evisa/countries';
 import type { FileStore } from '@evisa/core';
 import { keyFromBase64, LocalKeyWrapper, type KeyWrapper } from '@evisa/core/server';
+import { resolveDataDir } from './dataDir';
 import { fileKeyringFromEnv, LocalDiskFileStore } from './localFileStore';
 import * as schema from './schema';
 
@@ -76,7 +77,8 @@ export function createDb(opts: { connectionString: string; max?: number } & Omit
 export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl: string; env?: Record<string, string | undefined>; mfaMaxAgeMs?: number; staffReadsPaidOnly?: boolean; autoReady?: boolean }): Db & { fileStore: LocalDiskFileStore } {
   const env = opts.env ?? process.env;
   const fileStore = new LocalDiskFileStore({
-    dir: env.FILE_STORE_DIR ?? '.data/files',
+    // Relative to the repo root, as in both apps (dataDir.ts), also when the migrate/seed scripts run from packages/db.
+    dir: resolveDataDir(env.FILE_STORE_DIR, '.data/files'),
     signingKey: keyFromBase64(env.FILE_LINK_SIGNING_KEY),
     baseUrl: opts.fileBaseUrl,
     encryption: fileKeyringFromEnv(env),
