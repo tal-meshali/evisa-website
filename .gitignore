@@ -11,3 +11,4 @@ test-results
 .next-*
 *.sst
 .turbo
+.live-run
