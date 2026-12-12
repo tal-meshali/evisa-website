@@ -42,6 +42,12 @@ export interface DbDeps {
    * passes `paidOnly: false`. Default false: each call decides with its own `paidOnly` option (review S3).
    */
   staffReadsPaidOnly?: boolean;
+  /**
+   * Tal 2026-12-05: when true, a paid application whose automatic checks all pass (after payment, an edit or an
+   * answered info request) is marked ready by the system, so filing starts at once. `createDbFromEnv` turns it on
+   * unless AUTO_READY_AFTER_CHECKS=0; `createDb` leaves it off (the service tests drive "mark ready" by hand).
+   */
+  autoReady?: boolean;
 }
 
 export type Orm = NodePgDatabase<typeof schema>;
@@ -67,7 +73,7 @@ export function createDb(opts: { connectionString: string; max?: number } & Omit
  * FILE_ENCRYPTION_OLD_KEYS, FILE_STORE_LEGACY_PLAINTEXT). Uses the local key wrapper and the encrypting local-disk store.
  * `fileBaseUrl` is the app route that serves signed links (it calls `LocalDiskFileStore.readSigned`).
  */
-export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl: string; env?: Record<string, string | undefined>; mfaMaxAgeMs?: number; staffReadsPaidOnly?: boolean }): Db & { fileStore: LocalDiskFileStore } {
+export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl: string; env?: Record<string, string | undefined>; mfaMaxAgeMs?: number; staffReadsPaidOnly?: boolean; autoReady?: boolean }): Db & { fileStore: LocalDiskFileStore } {
   const env = opts.env ?? process.env;
   const fileStore = new LocalDiskFileStore({
     dir: env.FILE_STORE_DIR ?? '.data/files',
@@ -85,6 +91,7 @@ export function createDbFromEnv(opts: { countries: CountryResolver; fileBaseUrl:
     countries: opts.countries,
     mfaMaxAgeMs: opts.mfaMaxAgeMs,
     staffReadsPaidOnly: opts.staffReadsPaidOnly,
+    autoReady: opts.autoReady ?? env.AUTO_READY_AFTER_CHECKS !== '0',
   });
   return { ...db, fileStore };
 }

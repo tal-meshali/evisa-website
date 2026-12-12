@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- TEST FIXTURE. A stand-in for the live Morocco portal's pages, built only from the ng-model names recorded
+     during Tal's application on 2026-11-27. It is served by Playwright route interception in place of
+     https://www.acces-maroc.ma/ ; no request reaches the real portal. Not a copy of the portal. -->
+<html><head><meta charset="utf-8"><title>fixture</title></head><body>
+<section id="home">
+  <select ng-model="IndexCtrl.nationaliteSelected"><option value="">-</option><option value="615">ISRAEL</option><option value="1">OTHER</option></select>
+  <select ng-model="IndexCtrl.paysResidenceSelected"><option value="">-</option><option value="516">ISRAEL</option></select>
+  <select ng-model="IndexCtrl.typePasseportSelected"><option value="">-</option><option value="9">ORDINARY PASSPORT</option></select>
+  <select ng-model="IndexCtrl.evenementSelected"><option value="">-</option><option value="0">No</option></select>
+  <select ng-model="IndexCtrl.categorieVisaSelected"><option value="">-</option><option value="28">TOURIST</option><option value="58">BUSINESS</option></select>
+  <select ng-model="IndexCtrl.visaAdditionnelSelected"><option value="">-</option><option value="21">NONE</option></select>
+  <button ng-click="IndexCtrl.valider()" onclick="document.getElementById('apply').hidden=false">CHECK</button>
+  <button id="apply" hidden onclick="location.hash='#/e-visa/verification'">Apply for an eVisa</button>
+</section>
+<section id="verification" hidden>
+  <input ng-model="eVisaVerifCtrl.mail"><input ng-model="eVisaVerifCtrl.confirmMail">
+  <label><input type="checkbox" ng-model="eVisaVerifCtrl.cgvAccepted"> General Terms</label>
+  <button id="enter" onclick="window.__sent=true">Enter</button>
+</section>
+<section id="form" hidden>
+  <div id="otp"><input ng-model="eVisaCrtl.otpCode"><button onclick="if(document.querySelector('[ng-model=\'eVisaCrtl.otpCode\']').value==='482913'){show('elig')}">Verify</button></div>
+  <div id="elig" hidden><input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance" class="dob1"><button onclick="if(document.querySelector('.dob1').value) show('cond')">Next</button></div>
+  <div id="cond" hidden>
+    <script>for (let i = 0; i < 7; i++) document.write('<label><input type="checkbox" ng-model="eVisaCrtl.options[$index]"> c' + i + '</label>');</script>
+    <button onclick="if([...document.querySelectorAll('#cond input')].every(x=>x.checked)) show('pers')">Next</button>
+  </div>
+  <div id="pers" hidden>
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom">
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.prenom">
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.lieuNaissance">
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.telephone">
+    <select ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.refProfession"><option value="">-</option><option value="PR14">Employee</option><option value="PR15">Engineer</option></select>
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.numPasseport">
+    <select ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.refPaysDelivrance"><option value="">-</option><option value="ISR">ISRAEL</option></select>
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.dateDelivrance">
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.dateExpiration">
+    <button id="persNext" onclick="show('trip')">Next</button>
+  </div>
+  <div id="trip" hidden>
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateArrivee"><input ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateSortie">
+  </div>
+</section>
+<script>
+  // The personal page shows the same date-of-birth model again once reached (the eligibility one is then hidden).
+  function show(id) {
+    for (const d of document.querySelectorAll('#form > div')) d.hidden = d.id !== id;
+    if (id === 'pers') { const e = document.querySelector('.dob1'); e.remove(); const n = document.createElement('input');
+      n.setAttribute('ng-model', 'eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance'); document.getElementById('pers').prepend(n); }
+  }
+  function route() {
+    const h = location.hash;
+    document.getElementById('home').hidden = !(h === '' || h === '#/');
+    document.getElementById('verification').hidden = !h.startsWith('#/e-visa/verification');
+    document.getElementById('form').hidden = !h.startsWith('#/e-visa/formulaire');
+  }
+  addEventListener('hashchange', route); route();
+</script>
+</body></html>

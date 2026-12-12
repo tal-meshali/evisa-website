@@ -20,7 +20,7 @@ import {
   getPricingDetail, listPricing, saveServiceRule, type PricingDetail, type SaveServiceRuleInput,
   issueDocumentLink, listActivity, listFormReports, listStaff, markReady, markSubmitted, overrideCheck, previewInfoRequest, queryQueue,
   recordDecision, recordGovFeePayment, recordRefund, registerDocument, reportFormChanged, requestInfo, resolveFormReport, runChecks, schema,
-  setCountryState, setGovernmentReference, tickFilingStep,
+  setCountryState, setGovernmentReference, tickFilingStep, completeMailboxStep, FILER_ID, listFilingsToFile, startAutoFiling,
   type ActivityEntry, type ApplicationDetail, type CheckResultView, type CheckRunView, type Db, type DocumentView, type FilingStepView, type FilingView,
   type FormReportView, type InfoRequestPreview, type OrderMoney, type OrderOverview, type QueueResult, type QueueRow, type RefusalCode, type StaffView,
 } from '@evisa/db';
@@ -200,6 +200,7 @@ export const infoRequestPreview = (actor: StaffActor, input: InfoRequestDraft) =
 export const sendInfoRequest = (actor: StaffActor, input: InfoRequestDraft) => run((d) => requestInfo(d, actor, input));
 
 export const tickStep = (actor: StaffActor, input: { filingId: string; stepKey: string; undo?: boolean }) => run((d) => tickFilingStep(d, actor, input));
+export const completeFromMailbox = (actor: StaffActor, input: { filingId: string; stepKey: string; messageId: string }) => run((d) => completeMailboxStep(d, actor, input));
 export const saveReference = (actor: StaffActor, input: { filingId: string; reference: string }) => run((d) => setGovernmentReference(d, actor, input));
 export const saveGovFeePayment = (actor: StaffActor, input: { filingId: string; amountMinor: number; currency: string; cardLabel: string; paidAt?: Date; portalRef?: string; receiptDocumentId?: string; note?: string }) =>
   run((d) => recordGovFeePayment(d, actor, input));
@@ -237,6 +238,16 @@ export async function logStaffAdminEvent(event: 'invited' | 'mfa_reset', staffId
 /** One attempt on the shared atomic counter, reserved before a secret is checked. */
 export const limitAttempt = (key: string, max: number, windowSeconds: number): Promise<RateLimitResult> => reserveAttempt(db(), key, { max, windowSeconds });
 export const limitClear = (key: string): Promise<void> => clearRateLimit(db(), key);
+
+// ---------------------------------------------------------------- the automatic filer (lib/browser-filing)
+
+/** The back office's own filer (Tal 2026-12-05): starts runs on ready filings with no staff session. It never ticks a person's step. */
+export const FILER: Actor = SYSTEM_ACTOR(FILER_ID);
+export const filerFilingsToFile = (countryCode: string): Promise<Result<string[]>> => run((d) => listFilingsToFile(d, FILER, { countryCode }));
+export const filerStart = (filingId: string) => run((d) => startAutoFiling(d, FILER, { filingId }));
+export const filerFilingView = (filingId: string): Promise<Result<FilingView>> => run((d) => getFiling(d, FILER, { filingId, purpose: 'assist_view' }));
+export const filerDocumentLink = (documentId: string) => run((d) => issueDocumentLink(d, FILER, { documentId, purpose: 'portal_upload' }));
+export const filerFromMailbox = (input: { filingId: string; stepKey: string; messageId: string }) => run((d) => completeMailboxStep(d, FILER, input));
 
 /** The order of a filing; writes no access row; unpaid orders are `not_found` (the pop-out's first read). */
 export const filingOrder = (actor: StaffActor, filingId: string): Promise<Result<FilingOrderRef>> => run((d) => getFilingOrder(d, actor, { filingId }));

@@ -23,9 +23,9 @@ export type RefusalCode =
   | 'price_changed' | 'consents_missing' | 'order_incomplete' | 'details_changed' | 'details_not_confirmed'
   // back office work
   | 'already_assigned' | 'sensitive_data_in_text' | 'info_request_open' | 'no_open_info_request'
-  | 'step_not_found' | 'step_out_of_order' | 'step_not_ticked' | 'step_not_by_person' | 'use_record_gov_fee_payment' | 'filing_submitted'
+  | 'step_not_found' | 'step_out_of_order' | 'step_not_ticked' | 'step_not_by_person' | 'use_record_gov_fee_payment' | 'use_set_government_reference' | 'step_from_consent' | 'step_not_tracked' | 'step_not_mailbox' | 'mailbox_message_used' | 'filing_submitted'
   | 'reference_missing' | 'reference_duplicate' | 'reference_is_passport_number' | 'gov_fee_not_recorded' | 'not_ready' | 'not_overridable'
-  | 'document_in_use'
+  | 'document_in_use' | 'auto_run_started' | 'filing_in_hand'
   // status machine (reason codes from @evisa/core)
   | TransitionRefusal;
 

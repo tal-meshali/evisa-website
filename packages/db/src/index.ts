@@ -48,11 +48,13 @@ export {
   STAFF_DOCUMENT_KINDS,
   type DocumentSource, type StaffDocumentKind, type DocumentView, type RegisterDocumentInput,
 } from './services/documents';
+// The automatic filer (back office browser filing): its actor id.
+export { FILER_ID } from './services/internal';
 // Back office.
 export {
   assignOrder, assignToMe, FORM_CHANGE_KINDS, getApplicationDetail, getFiling, getFilingOrder, getOrderOverview, listActivity, listFormReports, listStaff, markReady,
   markSubmitted, previewInfoRequest, queryQueue, recordDecision, recordGovFeePayment, reportFormChanged, requestInfo, resolveFormReport, resolveInfo,
-  setGovernmentReference, tickFilingStep, transition,
+  setGovernmentReference, tickFilingStep, completeMailboxStep, transition, listFilingsToFile, startAutoFiling,
   type ActivityEntry, type ApplicationDetail, type FilingOrderRef, type FilingStepView, type FilingSummary, type FilingView, type FormChangeKind, type FormReportView,
   type InfoRequestInput, type InfoRequestPreview, type OrderOverview, type QueueInput, type QueueResult, type QueueRow, type RecordDecisionInput,
   type StaffView, type TransitionInput,

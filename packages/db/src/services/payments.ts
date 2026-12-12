@@ -2,16 +2,17 @@
  * Money: payment event, refunds (manual record), order money summary.
  */
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
-import { computeFilingDeadline, isIsoDate, planFilings, type Actor, type FeeKind } from '@evisa/core';
+import { computeFilingDeadline, isIsoDate, modeNeedsPerson, planFilings, stepModes, type Actor, type FeeKind } from '@evisa/core';
 import { isUrgentTrack } from '@evisa/countries';
 import type { Db } from '../client';
 import { isServiceError, refuse, ServiceError, type RefusalCode } from '../errors';
 import { applications, filings, filingSteps, orderLines, orders, outbox, payments, priceSnapshots, refunds } from '../schema';
-import { runChecksIn } from './checks';
+import { markReadyIfChecksPass, runChecksIn } from './checks';
 import {
   cleanSystemText, configFor, enqueue, inTx, needUuid, knownSensitive, loadOrder, logActivity, orderApplications, purgeAfter, refuseSensitiveText, requireStaff, requireSystem, staffPaidGate, tripEnd,
   type PaidOnlyOption,
 } from './internal';
+import { automationContext } from './steps';
 
 /** Shaped so a verified `payment.succeeded` event from @evisa/payments can be passed as it is (plus `provider`). */
 export interface PaymentSucceededInput {
@@ -144,11 +145,15 @@ function markPaidOnce(db: Db, actor: Actor, input: PaymentSucceededInput): Promi
     await ctx.tx.insert(payments).values({ orderId: order.id, provider, providerRef: input.providerRef, eventId: input.id, occurredAt, amountMinor: snap.totalMinor, currency: 'ILS', status: 'succeeded', receivedAt: ctx.now });
 
     const plan = planFilings(config, apps.map((a) => a.id));
+    const auto = await automationContext(ctx, order, config);
     const filingIds: string[] = [];
     for (const f of plan) {
       const [row] = await ctx.tx.insert(filings).values({ orderId: order.id, position: f.position, unit: f.unit, createdAt: ctx.now }).returning();
       filingIds.push(row!.id);
-      await ctx.tx.insert(filingSteps).values(f.steps.map((s) => ({ filingId: row!.id, position: s.position, stepKey: s.key, label: s.label, kind: s.kind, byHand: s.byHand })));
+      // A person ticks only what the traveler's consent does not cover (Tal 2026-12-03): CAPTCHA, payment, and the
+      // steps a person completes another way (reference, the bank's code with the payment).
+      const modes = stepModes(f.steps, auto);
+      await ctx.tx.insert(filingSteps).values(f.steps.map((s, i) => ({ filingId: row!.id, position: s.position, stepKey: s.key, label: s.label, kind: s.kind, byHand: modeNeedsPerson(modes[i]!) })));
       for (const ref of f.travelerRefs) await ctx.tx.update(applications).set({ filingId: row!.id }).where(eq(applications.id, ref));
     }
 
@@ -164,7 +169,7 @@ function markPaidOnce(db: Db, actor: Actor, input: PaymentSucceededInput): Promi
     }).where(eq(orders.id, order.id)).returning();
 
     await logActivity(ctx, actor, { action: 'order.paid', orderId: order.id, meta: { provider, productCode, urgentTrack, totalMinor: snap.totalMinor, governmentFeeMinor: snap.governmentTotalMinor, serviceFeeMinor: snap.serviceTotalMinor, filings: filingIds.length } });
-    for (const a of await orderApplications(ctx, order.id)) await runChecksIn(ctx, actor, updated!, a, 'payment');
+    for (const a of await orderApplications(ctx, order.id)) await markReadyIfChecksPass(ctx, updated!, a.id, await runChecksIn(ctx, actor, updated!, a, 'payment'));
     await enqueue(ctx, 'order.paid', order.id, { orderId: order.id, publicNo: order.publicNo, priceSnapshotId: snap.id });
     // Paid when the country's last safe filing moment has already passed: an admin must look at once (review N8).
     if (deadline.hardDeadlineAt.getTime() <= ctx.now.getTime())

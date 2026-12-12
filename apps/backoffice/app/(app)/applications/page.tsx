@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Button, Chip, Notice, Select } from '@evisa/ui';
+import { FilingBrowsersWaiting } from '@/components/queue/FilingBrowsersWaiting';
 import { QueueBoard } from '@/components/queue/QueueBoard';
 import { Refresher } from '@/components/Refresher';
 import { offeredCountries } from '@/lib/countries';
@@ -60,6 +61,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
 
   const chromeRows = (
     <>
+      <FilingBrowsersWaiting />
       <nav className="bo-tiles" aria-label={t('queue.tiles.label')}>
         <Tile label={t('queue.tile.overdue')} value={tiles ? tiles.overdue : dash} tone="danger" to={href({ due: 'overdue' })} current={f.due === 'overdue'} />
         <Tile label={t('queue.tile.today')} value={tiles ? tiles.dueToday : dash} tone="warning" to={href({ due: 'today' })} current={f.due === 'today'} />

@@ -48,7 +48,7 @@ export function buildDetailCtx(s: StaffSession, d: ApplicationDetail, config: Of
     leadName: lead ? travelerName(lead) : '',
     isAdmin: s.staff.role === 'admin',
     href,
-    staffName: (id) => (id ? staff.get(id) : undefined) ?? t('activity.someone'),
+    staffName: (id) => (id === 'auto-ready' ? t('activity.autoReady') : (id ? staff.get(id) : undefined) ?? t('activity.someone')),
     dialogHref: (dialog, extra = {}) => href(tab, { dialog, ...extra }),
     closeHref: href(tab),
     deadline: deadlineView({

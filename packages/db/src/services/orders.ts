@@ -12,7 +12,7 @@ import { isUrgentTrack, tripDateKeys, type OfferedCountry } from '@evisa/countri
 import type { Db } from '../client';
 import { refuse } from '../errors';
 import { applications, checkResults, checkRuns, consents, countryState, documents, infoRequests, orderLines, orders, priceSnapshots, staff, users } from '../schema';
-import { runChecksIn } from './checks';
+import { markReadyIfChecksPass, runChecksIn } from './checks';
 import { requireSpecialConsentForSave } from './sensitive';
 import { activeServiceRule, orderUrgent, writeOrderUrgent } from './pricing';
 import { applyTransition } from './transition';
@@ -478,7 +478,7 @@ export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string
       if (!order.paidAt) await dropPrice(ctx, order.id);
       else await enqueue(ctx, 'admin.alert', order.id, { kind: 'price_basis_changed', orderId: order.id, publicNo: order.publicNo, applicationId: app.id });
     }
-    if (order.paidAt) await runChecksIn(ctx, actor, order, app, 'traveler_edit');
+    if (order.paidAt) await markReadyIfChecksPass(ctx, order, app.id, await runChecksIn(ctx, actor, order, app, 'traveler_edit'));
     const rc = { today: today(ctx), arrivalDate: order.arrivalDate, exitDate: order.exitDate, answers, tripAnswers: await readTripAnswers(ctx, order, key) };
     return { version, issues: keys.filter((k) => validator.has(k)).flatMap((k) => validator.validateField(k, answers[k], rc)) };
   });
@@ -546,7 +546,7 @@ export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; 
       await reopenReady(ctx, actor, order, apps);
       for (const a of apps) if (TRAVELER_EDITABLE.includes(a.status)) {
         await markInfoItems(ctx, a.id, 'field', keys);
-        await runChecksIn(ctx, actor, order, a, 'traveler_edit');
+        await markReadyIfChecksPass(ctx, order, a.id, await runChecksIn(ctx, actor, order, a, 'traveler_edit'));
       }
       // A moved trip moves the deletion date with it.
       if (patch.arrivalDate !== undefined) await refreshPurgeAfter(ctx, order);

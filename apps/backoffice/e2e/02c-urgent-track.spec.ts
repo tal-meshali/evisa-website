@@ -7,7 +7,7 @@
  * as the government's statement (Tal 2026-12-01).
  */
 import { expect, test } from '@playwright/test';
-import { axe, signIn, sql } from './helpers';
+import { axe, dropPortalEmail, signIn, sql } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -46,15 +46,23 @@ test('application and filing: badge, urgent notice, the assist sheet and the pay
   await expect(page.getByTestId('assist-panel')).toContainText('Official form · eVisa · single entry, urgent track (Express)');
   await expect(page.getByTestId('assist-urgent-track')).toContainText('urgent (express) processing');
   await axe(page, 'submission tab on the urgent track');
-  // Tick the steps before the government payment: the payment step asks for Express's MAD 1,100.00.
-  for (let guard = 0; guard < 20; guard++) {
-    if (await page.getByTestId('payment-form').isVisible().catch(() => false)) break;
-    const tick = page.locator('[data-testid^="tick-"]').first();
-    if (!(await tick.isVisible().catch(() => false))) break;
-    const key = (await tick.getAttribute('data-testid'))!.slice(5);
-    await tick.click();
-    await expect(page.getByTestId(`tick-${key}`)).toHaveCount(0);
-  }
+  // Tal 2026-12-03: terms, travel conditions, review and validation come from the traveler's consent, so the only
+  // tick before the payment is the CAPTCHA. The emailed link and code are read from the agency mailbox.
+  await expect(page.locator('[data-testid^="tick-"]')).toHaveCount(1);
+  await expect(page.getByTestId('tick-captcha')).toBeVisible();
+  await expect(page.locator('[data-step="acceptTerms"]')).toContainText("Covered by the traveler's consent");
+  await page.getByTestId('tick-captcha').click();
+  await expect(page.getByTestId('tick-captcha')).toHaveCount(0);
+  await expect(page.getByTestId('mailbox-wait-openEmailLink')).toContainText("Waiting for the portal's email");
+  await expect(page.locator('[data-testid^="tick-"]')).toHaveCount(0);
+  await dropPortalEmail({ link: 'https://www.acces-maroc.ma/evisa/verify?token=fake-e2e-token' });
+  await page.getByTestId('mailbox-recheck').click();
+  await expect(page.getByTestId('mailbox-link-openEmailLink')).toHaveAttribute('href', 'https://www.acces-maroc.ma/evisa/verify?token=fake-e2e-token');
+  await expect(page.getByTestId('mailbox-wait-oneTimeCode')).toBeVisible();
+  await dropPortalEmail({ code: '604213' });
+  await page.reload();
+  await expect(page.getByTestId('mailbox-code-oneTimeCode')).toHaveText('604213');
+  await axe(page, 'submission tab with mailbox link and code');
   await expect(page.getByTestId('payment-form')).toBeVisible();
   await expect(page.getByText(/Urgent track fee: .*1,100\.00/)).toBeVisible();
   await expect(page.getByTestId('payment-form').locator('input[name="amount"]:not([type="hidden"])')).toHaveValue('1100.00');

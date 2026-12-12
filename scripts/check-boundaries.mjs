@@ -10,6 +10,7 @@ const allowed = {
   emails: [],
   legal: [],
   filler: ['countries', 'core'],
+  'portal-runner': [],
 };
 const walk = (d) => readdirSync(d).flatMap((f) => {
   const p = join(d, f);

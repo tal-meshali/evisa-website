@@ -51,6 +51,20 @@ export async function requireStaff(ctx: Ctx, actor: Actor, role?: 'admin'): Prom
   return { id: row.id, role: row.role, displayName: row.displayName };
 }
 
+/**
+ * The back office's automatic filer (Tal 2026-12-05): it starts a browser run on its own once a filing is
+ * ready, so it reads the filing, links its files for the portal upload and completes the mailbox steps without
+ * a staff session. It never ticks a by-hand step: the CAPTCHA and the payment stay with a person.
+ */
+export const FILER_ID = 'browser-filing';
+export const isFiler = (actor: Actor): boolean => actor.kind === 'system' && actor.id === FILER_ID;
+
+/** Staff (as `requireStaff`), or the automatic filer (null). */
+export async function requireStaffOrFiler(ctx: Ctx, actor: Actor): Promise<Awaited<ReturnType<typeof requireStaff>> | null> {
+  if (isFiler(actor)) return null;
+  return requireStaff(ctx, actor);
+}
+
 export function requireSystem(actor: Actor): void {
   if (actor.kind !== 'system') refuse('system_required');
 }

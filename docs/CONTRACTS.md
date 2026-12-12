@@ -77,7 +77,7 @@ Payment sets `orders.paid_at` and changes no status. The queue lists only paid o
 | `requestInfo` | draft or ready_to_submit → needs_info | staff actor; creates an info request |
 | `travelerResolved` | needs_info → draft | every requested item was replaced; checks re-run |
 | `markReady` | draft → ready_to_submit | order paid; latest check run has no failure without an override |
-| `markSubmitted` | ready_to_submit → submitted | every by-hand step of the filing ticked by a person in a staff session; government reference present |
+| `markSubmitted` | ready_to_submit → submitted | every tracked step of the filing done (CAPTCHA and payment ticked by a person in a staff session; consent and mailbox steps completed by the system with a recorded basis, see below); government reference present |
 | `recordDecision` | submitted → approved or rejected | decision row (reference, date, file) written in the same transaction |
 
 One function, `transition()` in `@evisa/db`, is the only code that writes `applications.status`. The database
@@ -121,3 +121,24 @@ family (Morocco) and group (Sri Lanka) make one filing per order; person (Vietna
 - `docs/squads/<squad>/DESIGN.md` (decisions you made and why) and `ASSUMPTIONS.md` (everything assumed,
   placeholders used, and anything that needs Tal).
 - Final report to the commander: what was built, what was not, test results, requests to other squads.
+
+
+## Submission steps the traveler's consent covers (Tal, 2026-12-03)
+
+Only the CAPTCHA and the government payment are done and ticked by a person. `@evisa/core` `step-automation.ts`
+gives every filing step a mode:
+
+| Mode | Kinds | Completed by |
+|---|---|---|
+| `person` | `captcha`, `payment` (and any step an older order's consent does not cover) | a staff member's tick; the payment through `recordGovFeePayment` |
+| `consent` | `terms`, `declaration`, `review`, `finalSubmit` | the system, once every traveler of the filing is ready, when the order has `submitToGovernment` v2+ (and, for declarations, every government declaration at its version); basis `consent:key@v,…` |
+| `mailbox` | `emailLink`, `otp` (before the payment) | the system, when the back office reads the portal's email in the agency mailbox and the order has `agencyMailbox` v2+; basis `mailbox:<Message-ID>`, one message per step, ever |
+| `withPayment` | `otp` after the payment (the bank's code) | with the payment, by the person who records it |
+| `reference` | a by-hand `navigate` step ("copy the reference") | saving the reference |
+| `guide` | `fill`, `upload`, other `navigate` | nothing: guided by the assist sheet, not tracked |
+
+The consent wording that authorises this is edition 2 of the service declarations (`packages/countries/src/service-declarations.ts`,
+LK v6, MA v5, VN v5). Orders paid under older wording keep `by_hand` on the uncovered steps. The mailbox is read from
+`BO_AGENCY_MAILBOX_IMAP_*` (IMAP, read-only) or, in development only, `BO_AGENCY_MAILBOX_DIR` (a folder of .eml files);
+neither set means a person ticks the mailbox steps. A link is used only on the portal's own host; codes and links are
+never stored. The filler package's guard is unchanged: release 1 still has no browser automation on a portal.

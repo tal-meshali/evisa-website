@@ -64,7 +64,7 @@ export const ma: OfferedCountryInput = {
    * stated by any official source. v2 is in history/ma.v2.ts.
    * v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/ma.v3.ts.
    */
-  version: 4,
+  version: 5,
   availability: 'offered',
   content: {
     name: en('Morocco'),

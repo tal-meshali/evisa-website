@@ -101,6 +101,8 @@ export const filingSteps = pgTable('filing_steps', {
   doneAt: ts('done_at'),
   doneByKind: text('done_by_kind').$type<'staff' | 'system'>(),
   doneByStaffId: uuid('done_by_staff_id'),
+  /** 0010: what a step completed by the system rests on (`consent:key@v,…` or `mailbox:<Message-ID>`). */
+  doneBasis: text('done_basis'),
 });
 
 export const documents = pgTable('documents', {

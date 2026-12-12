@@ -10,7 +10,7 @@ import { refuse } from '../errors';
 import { FileIntegrityError } from '../localFileStore';
 import { applications, decisions, documents, filings, govFeePayments, type AccessPurpose } from '../schema';
 import { runChecksIn } from './checks';
-import { configFor, inTx, loadApplication, loadOrder, logAccess, logActivity, needUuid, requireOwner, requireStaff, staffPaidGate, type Ctx, type OrderRow, type PaidOnlyOption } from './internal';
+import { configFor, inTx, loadApplication, loadOrder, logAccess, logActivity, needUuid, isFiler, requireOwner, requireStaff, staffPaidGate, type Ctx, type OrderRow, type PaidOnlyOption } from './internal';
 import { markInfoItems, requireRequested } from './orders';
 
 export type DocumentSource = 'traveler' | 'derived' | 'government';
@@ -236,6 +236,9 @@ export function issueDocumentLink(db: Db, actor: Actor, input: { documentId: str
       // The owner gets links to their own uploads only. Staff-side files (receipts, converted copies) do not
       // exist for them, and the decision file goes through `issueDecisionLink`.
       if (doc.source !== 'traveler') return refuse('not_found', { what: 'document' });
+    } else if (isFiler(actor)) {
+      // The automatic filer reads a traveler's upload only to put it on the portal, for a paid order.
+      if (input.purpose !== 'portal_upload' || doc.source !== 'traveler' || !order.paidAt) return refuse('not_found', { what: 'document' });
     } else await requireStaff(ctx, actor);
     staffPaidGate(ctx, actor, order, input.paidOnly);
     if (!doc.storageKey || doc.deletedAt) return refuse('file_deleted');

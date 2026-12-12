@@ -23,8 +23,8 @@ const securityHeaders = [
 ];
 
 const config: NextConfig = {
-  transpilePackages: ['@evisa/ui', '@evisa/core', '@evisa/countries', '@evisa/db', '@evisa/emails', '@evisa/filler', '@evisa/legal', '@evisa/payments'],
-  serverExternalPackages: ['pg', 'better-auth'],
+  transpilePackages: ['@evisa/ui', '@evisa/core', '@evisa/countries', '@evisa/db', '@evisa/emails', '@evisa/filler', '@evisa/legal', '@evisa/payments', '@evisa/portal-runner'],
+  serverExternalPackages: ['pg', 'better-auth', 'playwright-core'],
   // The e2e runner builds into its own folder so it never clashes with `next build` or a running dev server.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   poweredByHeader: false,
