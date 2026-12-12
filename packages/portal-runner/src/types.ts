@@ -51,11 +51,29 @@ export interface RunInput {
 
 export type HandoffKind = 'captcha' | 'payment' | 'unverifiedPage' | 'portalError';
 
+export interface PageSummaryField {
+  label: string;
+  tag: string;
+  type: string;
+  name: string;
+  model: string;
+  required: boolean;
+  /** A list's number of options. */
+  options?: number;
+}
+
 export type RunEvent =
   | { type: 'step'; step: string; state: 'started' | 'done' }
   | { type: 'handoff'; kind: HandoffKind; step: string; state: 'waiting' | 'done'; message: string }
   | { type: 'mailbox'; kind: 'emailLink' | 'otp'; state: 'waiting' | 'done'; messageId?: string }
   | { type: 'reference'; reference: string }
+  /** Something the run decided that a person should know (for example a number used in place of a missing one). */
+  | { type: 'note'; step: string; message: string }
+  /**
+   * What a page not yet confirmed for automation shows (field labels, names, models, buttons; never a value),
+   * recorded for a supervised learning run.
+   */
+  | { type: 'pageSummary'; step: string; where: string; headings: string[]; fields: PageSummaryField[]; buttons: { text: string; click: string }[] }
   | { type: 'stopped'; reason: StopReason; step: string; detail: string };
 
 export type StopReason =

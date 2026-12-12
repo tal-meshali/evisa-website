@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
-import { ageOn, defaultChromium, defaultOccupation, looksLikeTestData, maLiveDriver, maMockDriver, preflight, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
+import { ageOn, BENEFICIARY_AUTOMATION_CONFIRMED, defaultChromium, defaultOccupation, looksLikeTestData, maLiveDriver, maMockDriver, preflight, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
 import { attachmentProblems, phoneParts } from '../src/morocco/live';
 import { fakeInput } from './stand-in';
 
@@ -193,16 +193,89 @@ describe('live driver against a local fixture of the portal pages', () => {
     await context.close();
   });
 
-  it('hands over before Save when the filing has family members (Add beneficiary is not automated)', async () => {
+  /** The lead plus family members (invented): Noa with her own mobile, Omer aged 10 with none. */
+  function family(): RunInput {
+    const input = realLooking();
+    const lead = input.travelers[0]!;
+    const arrival = input.trip.arrivalDate;
+    input.travelers.push(
+      { ...lead, ref: 'app-2', role: 'beneficiary', givenNames: 'Noa', mobile: '+972 55-555-0111', passport: { ...lead.passport, number: '31234568' }, files: { photo: PHOTO, passportPage: PAGE } },
+      { ...lead, ref: 'app-3', role: 'beneficiary', surname: 'Cohen', givenNames: 'Omer', occupation: '', mobile: '', dateOfBirth: `${Number(arrival.slice(0, 4)) - 10}${arrival.slice(4)}`, passport: { ...lead.passport, number: '31234569' }, files: { photo: PHOTO, passportPage: PAGE } },
+    );
+    return input;
+  }
+  const runFamily = (page: Page, input: RunInput, who: ReturnType<typeof person>, confirmed: boolean) =>
+    runFiling(input, who.hooks, { driver: maLiveDriver({ beneficiaryAutomationConfirmed: confirmed }), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000, mailboxTimeoutMs: 15_000 });
+  const summaryOf = (who: ReturnType<typeof person>) => who.events.find((e) => e.type === 'pageSummary') as Extract<RunEvent, { type: 'pageSummary' }> | undefined;
+
+  it('family members, beneficiary pages unconfirmed (the default): saves the lead, clicks Add beneficiary once, records the page and hands over', async () => {
+    expect(BENEFICIARY_AUTOMATION_CONFIRMED).toBe(false);
     const { context, page } = await fixturePage();
     const who = person(page);
-    const input = realLooking();
-    input.travelers.push({ ...input.travelers[0]!, ref: 'app-2', role: 'beneficiary', givenNames: 'Noa', passport: { ...input.travelers[0]!.passport, number: '31234568' } });
-    const r = await run(page, input, who);
-    expect(r).toMatchObject({ status: 'handedOver', step: 'attachments' });
-    expect(r.detail).toContain('Add beneficiary on the file page: not automated yet');
-    expect(await page.locator('#pj [ng-click="eVisaCrtl.deleteAttachment(item)"]').count()).toBe(2);
-    expect(await page.isVisible('#dossier')).toBe(false);
+    const r = await runFiling(family(), who.hooks, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000, mailboxTimeoutMs: 15_000 });
+    expect(r).toMatchObject({ status: 'handedOver', step: 'addBeneficiary', reference: 'ISR-26-000123' });
+    expect(r.detail).toContain('traveler 2 of 3: the beneficiary form is not confirmed live yet');
+    expect(r.detail).toContain('Saved on the file page: ISR-26-000123-01');
+    expect(await page.textContent('#rowName')).toBe('LEVI');
+    expect(await page.isVisible('#pers')).toBe(true);
+    expect(await page.inputValue('[name="nomBeneficiaire"]')).toBe(''); // nothing typed for the family member
+    const summary = summaryOf(who)!;
+    expect(summary).toMatchObject({ step: 'addBeneficiary', where: '/#/e-visa/formulaire' });
+    expect(summary.fields.map((f) => f.name)).toEqual(expect.arrayContaining(['nomBeneficiaire', 'prenomBeneficiaire', 'telephoneBeneficiaire', 'mailBeneficiaire']));
+    expect(summary.buttons.map((b) => b.click)).toContain('eVisaCrtl.goToInfoVoyage()');
+    expect(JSON.stringify(summary)).not.toMatch(/31234567|LEVI|agency-mail/); // never a value
+    expect(await page.evaluate('window.__validated')).toBe(false);
+    await context.close();
+  });
+
+  for (const start of ['pers', 'cond'] as const) {
+    it(`family members, beneficiary automation switched on (ASSUMED flow from ${start === 'pers' ? 'personal information' : 'travel conditions'}): every row saved and checked, dry run stops on review`, async () => {
+      const { context, page } = await fixturePage((h) => h.replace("window.__beneficiaryStart = 'pers'", `window.__beneficiaryStart = '${start}'`).replace('window.__phoneRequired = false', 'window.__phoneRequired = true'));
+      const who = person(page);
+      const r = await runFamily(page, family(), who, true);
+      expect(r).toMatchObject({ status: 'stopped', reason: 'submitDisabled', step: 'review' });
+      expect(r.detail).toContain('3 travelers, ISR-26-000123-01, ISR-26-000123-02, ISR-26-000123-03');
+      const rows = await page.locator('#dossier tr:has(td)').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('td')].slice(0, 4).map((td) => td.textContent)));
+      expect(rows).toEqual([
+        ['ISR-26-000123-01', 'LEVI', 'DANA', '31234567'],
+        ['ISR-26-000123-02', 'LEVI', 'NOA', '31234568'],
+        ['ISR-26-000123-03', 'COHEN', 'OMER', '31234569'],
+      ]);
+      // Omer (10, no mobile): Unemployed, and the required telephone took the lead's number, with a note.
+      expect(await page.inputValue('[ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.refProfession"]')).toBe('PR99');
+      expect(await page.inputValue('[name="telephoneBeneficiaire"]')).toBe('0555550110');
+      expect(await page.inputValue('[name="mailBeneficiaire"]')).toBe('filing-dv00001@agency-mail.co.il');
+      expect(who.events).toContainEqual(expect.objectContaining({ type: 'note', message: expect.stringContaining("traveler 3 has no mobile number and the telephone field is required: the lead traveler's number was entered") }));
+      expect(who.events.some((e) => e.type === 'step' && e.step === 'personalInformation (traveler 2)')).toBe(true);
+      expect(who.events.some((e) => e.type === 'step' && e.step === 'travelConditions (traveler 2)')).toBe(start === 'cond');
+      expect(who.events.some((e) => e.type === 'handoff' && e.kind !== 'captcha')).toBe(false);
+      expect(await page.evaluate('window.__validated')).toBe(false);
+      await context.close();
+    });
+  }
+
+  it('family members, automation on: an unknown page after Add beneficiary hands over with the page recorded', async () => {
+    const { context, page } = await fixturePage((h) => h.replace("window.__beneficiaryStart = 'pers'", "window.__beneficiaryStart = 'unknown'"));
+    const who = person(page);
+    const r = await runFamily(page, family(), who, true);
+    expect(r).toMatchObject({ status: 'handedOver', step: 'addBeneficiary', reference: 'ISR-26-000123' });
+    expect(r.detail).toContain('traveler 2 of 3: the beneficiary form is not confirmed live yet; the page after "Add beneficiary" matches none of the known form pages');
+    expect(summaryOf(who)!.fields).toContainEqual(expect.objectContaining({ name: 'lienParente', label: 'Relationship *', required: true, options: 2 }));
+    expect(await page.inputValue('#lien')).toBe('');
+    expect(await page.evaluate('window.__validated')).toBe(false);
+    await context.close();
+  });
+
+  it('a family member\'s bad file stops the run before the portal is touched', async () => {
+    const { context, page } = await fixturePage();
+    const who = person(page);
+    const input = family();
+    input.travelers[2]!.files = { photo: tmpFile('omer.jpg', 1_048_577, '\xff\xd8'), passportPage: PAGE };
+    const r = await runFamily(page, input, who, true);
+    expect(r).toMatchObject({ status: 'stopped', reason: 'badInput' });
+    expect(r.detail).toContain("traveler 3: Photo: 1048577 bytes, over the portal's 1 Mo limit");
+    expect(await page.inputValue('[ng-model="IndexCtrl.nationaliteSelected"]')).toBe('');
+    expect(who.events.some((e) => e.type === 'step' && e.step === 'eligibilityCheck')).toBe(false);
     await context.close();
   });
 

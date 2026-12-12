@@ -16,16 +16,18 @@
  * does); with `allowSubmit: true` it hands over at "review", because validation, the processing choice
  * (standard or express, probably at payment) and payment are not confirmed for automation yet.
  *
- * NOT automated yet: family members (added one by one with "Add beneficiary" on the file page, not seen
- * beyond the button), validation and payment. A filing with family members is handed over before Save.
+ * Family members: the lead is filled and saved the same way, then each family member is added with "Add
+ * beneficiary" on the file page. What that button opens is UNCONFIRMED (not seen live): while
+ * BENEFICIARY_AUTOMATION_CONFIRMED is false the run clicks it once, records the page it opens (screenshot and a
+ * `pageSummary` event) and hands over at `addBeneficiary`. Validation and payment are not automated.
  * Elsewhere a navigation button is clicked only when exactly one visible button carries the expected text;
  * otherwise the person is asked to click it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultOccupation, dmy, e164, fromMailbox, moroccoInputProblems, type Driver, type DriverOutcome, type DriverRunOptions } from '../drivers';
-import { hostAllowed, type Portal } from '../portal';
-import type { RunInput } from '../types';
+import { hostAllowed, StopRun, type Portal } from '../portal';
+import type { RunEvent, RunInput, RunTraveler } from '../types';
 
 export const LIVE_HOSTS = ['acces-maroc.ma'] as const;
 export const LIVE_START_URL = 'https://www.acces-maroc.ma/#/';
@@ -166,7 +168,25 @@ export function looksLikeTestData(input: RunInput): boolean {
   return input.travelers.some((t) => /^ZZ\d{7}$/i.test(t.passport.number) || t.nationality === 'UTO' || /^(TESTER|TEST|DEMO)$/i.test(t.surname.trim()));
 }
 
-export function maLiveDriver(): Driver {
+/**
+ * UNCONFIRMED (not seen live): what "Add beneficiary" on the file page opens. Nobody has clicked it yet.
+ * TODO(supervised run): click it on a real request with a real second traveler, keep the screenshot and the
+ * `pageSummary` event this driver records for every page up to Save, compare them with FORM_PAGES and the
+ * step functions, and only then set this to true.
+ *
+ * While false, a filing with family members saves the lead traveler, clicks "Add beneficiary" once, records
+ * the page it opens (screenshot + `pageSummary` event) and hands over at `addBeneficiary`. True runs the
+ * ASSUMED flow: the lead's own page steps for each family member, each page checked before it is filled.
+ */
+export const BENEFICIARY_AUTOMATION_CONFIRMED = false;
+
+export interface MaLiveOptions {
+  /** Overrides BENEFICIARY_AUTOMATION_CONFIRMED (fixture tests; a supervised run once the pages are confirmed). */
+  beneficiaryAutomationConfirmed?: boolean;
+}
+
+export function maLiveDriver(options: MaLiveOptions = {}): Driver {
+  const beneficiariesConfirmed = options.beneficiaryAutomationConfirmed ?? BENEFICIARY_AUTOMATION_CONFIRMED;
   return {
     id: 'ma-live',
     country: 'MA',
@@ -181,9 +201,13 @@ export function maLiveDriver(): Driver {
       if (lead && !HOME.residence[lead.residence ?? lead.nationality]) out.push('the live driver knows the residence list codes for Israel only');
       if (!HOME.purpose[input.trip.purpose]) out.push('the purpose has no code on the live form');
       if (lead && e164(lead.mobile) && !phoneParts(lead.mobile)) out.push('the live driver knows the telephone country for Israel (+972) only');
+      for (const [i, t] of input.travelers.entries()) {
+        if (!ISSUING_COUNTRY[t.passport.issuingCountry ?? t.nationality]) out.push(`traveler ${i + 1}: the live driver knows the country-of-issue code for Israel only`);
+        if (i > 0 && e164(t.mobile) && !phoneParts(t.mobile)) out.push(`traveler ${i + 1}: the live driver knows the telephone country for Israel (+972) only`);
+      }
       return out;
     },
-    run: (p, input, opts) => runLive(p, input, opts),
+    run: (p, input, opts) => runLive(p, input, opts, beneficiariesConfirmed),
   };
 }
 
@@ -200,12 +224,23 @@ export function phoneParts(mobile: string): { iso2: string; dial: string; nation
   return null;
 }
 
+/** How a page step moves on. */
+interface Nav {
+  /** True once the click has brought the page that should follow. */
+  until: () => Promise<boolean>;
+  /**
+   * Set for a family member (UNCONFIRMED pages): where the lead's flow would ask the person to click, the run
+   * hands over at `addBeneficiary` instead (throws).
+   */
+  onStuck?: (why: string) => never;
+}
+
 /**
  * Clicks the one visible button (by `selector`, else by its text); asks the person when there is not exactly one.
  * A disabled button stops the run naming the fields the portal marks invalid (seen live 2026-12-12: the
  * eligibility step's Next stayed disabled, and a plain click only timed out).
  */
-async function clickButton(p: Portal, text: string, until: () => Promise<boolean>, selector?: string): Promise<void> {
+async function clickButton(p: Portal, text: string, nav: Nav, selector?: string): Promise<void> {
   p.onPortal();
   const buttons = selector
     ? p.find(selector)
@@ -217,10 +252,11 @@ async function clickButton(p: Portal, text: string, until: () => Promise<boolean
       p.stop('formChanged', `"${text}" stays disabled${invalid.length ? `; the portal marks these fields invalid: ${invalid.join(', ')}` : ' and no field is marked invalid'}`);
     }
     await buttons.click({ timeout: p.stepTimeoutMs });
-    const moved = await waitUntil(until, p.stepTimeoutMs);
+    const moved = await waitUntil(nav.until, p.stepTimeoutMs);
     if (moved) return;
-  }
-  await p.handoff('unverifiedPage', `Click "${text}" on this page (the automatic run could not confirm which button it is).`, until);
+    nav.onStuck?.(`"${text}" did not lead to a known page`);
+  } else nav.onStuck?.(`there is not exactly one "${text}" button`);
+  await p.handoff('unverifiedPage', `Click "${text}" on this page (the automatic run could not confirm which button it is).`, nav.until);
 }
 
 async function waitUntil(fn: () => Promise<boolean>, ms: number): Promise<boolean> {
@@ -267,14 +303,17 @@ async function eligibilityListsLoaded(p: Portal): Promise<string | null> {
 
 const present = (p: Portal, selector: string) => async () => (await p.find(selector).count()) > 0;
 
-async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Promise<DriverOutcome> {
+/** Position of a traveler in the filing, from 1 (the lead). */
+const travelerNo = (input: RunInput, t: RunTraveler) => input.travelers.indexOf(t) + 1;
+
+async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions, beneficiariesConfirmed: boolean): Promise<DriverOutcome> {
   const lead = input.travelers[0]!;
   const mailboxMs = opts.mailboxTimeoutMs ?? 15 * 60_000;
   if (!input.consent.agencyMailbox) p.stop('noConsent', 'the order has no consent to use the agency mailbox');
   if (!input.consent.submitToGovernment) p.stop('noConsent', 'the order has no consent to accept the portal terms and make the statements');
-  // The files are checked before the portal is touched: a request created and then abandoned for a file the
-  // portal would refuse helps nobody.
-  const fileProblems = attachmentProblems(lead.files);
+  // Every traveler's files are checked before the portal is touched: a request created and then abandoned for a
+  // file the portal would refuse helps nobody.
+  const fileProblems = input.travelers.flatMap((t, i) => attachmentProblems(t.files).map((m) => `traveler ${i + 1}: ${m}`));
   if (fileProblems.length) p.stop('badInput', fileProblems.join('; '));
 
   // 1. Home page: "Do I need a visa?"
@@ -346,36 +385,91 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   await p.expectPage('One-time code page', [{ selector: SEL.otp, what: 'Code box' }]);
   const code = await fromMailbox(p, 'otp', opened, mailboxMs);
   await p.fill(SEL.otp, code.value, 'Code box');
-  await clickButton(p, 'Verify', present(p, SEL.eligibility.dateOfBirth));
+  await clickButton(p, 'Verify', { until: present(p, SEL.eligibility.dateOfBirth) });
   await p.end();
 
-  // 6. Eligibility step of the form (the link carries the lists; it asks for the date of birth)
+  // 6-10. The lead traveler's form pages (the same step functions serve each family member, see addBeneficiary).
   await p.begin('confirmEligibility');
+  await eligibilityStep(p, lead, input, { until: present(p, SEL.conditions) });
+  await p.end();
+  await p.begin('travelConditions');
+  await conditionsStep(p, lead, input, { until: present(p, SEL.personal.surname) });
+  await p.end();
+  await p.begin('personalInformation'); // the request code is created around this step
+  await personalStep(p, lead, input, { until: present(p, SEL.trip.arrival) });
+  const reference = await liveRequestCode(p);
+  if (reference) await p.emit({ type: 'reference', reference });
+  await p.end();
+  await p.begin('furtherInformation');
+  await furtherStep(p, lead, input, { until: present(p, `tr:has(${SLOTS[0].input})`) });
+  await p.end();
+  await p.begin('attachments');
+  await attachmentsStep(p, lead, input, { until: present(p, SEL.file.validate) });
+  await p.end();
+
+  // 11. The file page: the review before validation. "Enter" (validateDossier) is never clicked here.
+  // A request left here can be resumed later at #/e-visa/recherche (File Number + email, "Track", then the
+  // emailed OTP and "Verify", which leads to this page; "To Modify" reopens the form). Not automated: there is
+  // no session-expiry recovery in this driver yet, and resuming would be where it starts.
+  await p.begin('review');
+  let rows = await filePage(p, 1);
+  if (rows[0]!.surname !== lead.surname.trim().toUpperCase()) p.stop('formChanged', 'File page: the request row\'s family name is not this traveler\'s');
+  const fileReference = rows[0]!.reference;
+  if (fileReference !== reference) await p.emit({ type: 'reference', reference: fileReference });
+
+  // 12. Family members, one by one with "Add beneficiary" (UNCONFIRMED: see BENEFICIARY_AUTOMATION_CONFIRMED).
+  for (let i = 1; i < input.travelers.length; i++) {
+    const next = await addBeneficiary(p, input, i, rows, beneficiariesConfirmed);
+    if (!Array.isArray(next)) return next;
+    rows = next;
+  }
+
+  if (p.step !== 'review') await p.begin('review');
+  await p.shot('review');
+  const saved = rows.length > 1 ? `the request (${rows.length} travelers, ${rows.map((r) => r.number).join(', ')}) is saved` : 'the request is saved';
+  if (!opts.allowSubmit) p.stop('submitDisabled', `submitting is switched off for this run; ${saved} and waits on the file page, before validation ("Enter" not clicked)`);
+  await p.banner('Automatic filing handed over on the file page: check the request against the passport, then validate ("Enter"), choose the processing and pay with the assist sheet. The run never validates.', 'person');
+  return {
+    status: 'handedOver',
+    reference: fileReference,
+    step: 'review',
+    detail: 'validation, processing choice and payment are not confirmed for automation yet; a person validates on the file page',
+  };
+}
+
+// ------------------------------------------------------------ the form's pages, one function each
+
+/** Eligibility step of the form (the link carries the lists; it asks for the date of birth). */
+async function eligibilityStep(p: Portal, t: RunTraveler, _input: RunInput, nav: Nav): Promise<void> {
   const e = SEL.eligibility;
   await p.expectPage('Eligibility step', [{ selector: e.dateOfBirth, what: 'Date of birth' }]);
   const firstTry = await eligibilityListsLoaded(p);
   if (firstTry) {
+    // A reload could lose a family member's place in the file (UNCONFIRMED): not tried for one.
+    nav.onStuck?.(`Eligibility step: the portal's lists did not load (${firstTry}); no reload is tried for a family member`);
     // Reload once (not waitUntil 'networkidle': the portal never idles); the date of birth is set after it.
     await p.page.reload({ waitUntil: 'domcontentloaded' });
     await p.expectPage('Eligibility step after a reload', [{ selector: e.dateOfBirth, what: 'Date of birth' }]);
     const again = await eligibilityListsLoaded(p);
     if (again) p.stop('formChanged', `Eligibility step: the portal's lists did not load, also after a reload (${again})`);
   }
-  await p.setQuietly(e.dateOfBirth, dmy(lead.dateOfBirth), 'Date of birth');
-  await clickButton(p, 'Next', present(p, SEL.conditions), e.next);
-  await p.end();
+  await p.setQuietly(e.dateOfBirth, dmy(t.dateOfBirth), 'Date of birth');
+  await clickButton(p, 'Next', nav, e.next);
+}
 
-  // 7. Travel conditions: seven sworn statements, covered by the traveler's consent
-  await p.begin('travelConditions');
+/** Travel conditions: seven sworn statements, covered by the traveler's consent. */
+async function conditionsStep(p: Portal, _t: RunTraveler, _input: RunInput, nav: Nav): Promise<void> {
   await p.expectPage('Travel conditions', [{ selector: SEL.conditions, what: 'Travel condition boxes', count: LIVE_CONDITIONS }]);
   await p.tickAll(SEL.conditions, LIVE_CONDITIONS, 'Travel conditions');
-  await clickButton(p, 'Next', present(p, SEL.personal.surname));
-  await p.end();
+  await clickButton(p, 'Next', nav);
+}
 
-  // 8. Personal information and passport (the request code is created on "Next")
-  await p.begin('personalInformation');
+/** Personal information and passport. */
+async function personalStep(p: Portal, t: RunTraveler, input: RunInput, nav: Nav): Promise<void> {
   const s = SEL.personal;
-  const issuing = ISSUING_COUNTRY[lead.passport.issuingCountry ?? lead.nationality];
+  const lead = input.travelers[0]!;
+  const no = travelerNo(input, t);
+  const issuing = ISSUING_COUNTRY[t.passport.issuingCountry ?? t.nationality];
   await p.expectPage('Personal information', [
     { selector: s.surname, what: 'Surname' },
     { selector: s.givenNames, what: 'Given names' },
@@ -392,43 +486,49 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
     { selector: s.next, what: 'Next button' },
   ]);
   if (!issuing) p.stop('badInput', 'the live driver knows the country-of-issue code for Israel only');
-  const phone = phoneParts(lead.mobile);
-  if (!phone) p.stop('badInput', 'the live driver knows the telephone country for Israel (+972) only');
-  await p.fill(s.surname, lead.surname.toUpperCase(), 'Surname');
-  await p.fill(s.givenNames, lead.givenNames.toUpperCase(), 'Given names');
-  await p.setQuietly(s.dateOfBirth, dmy(lead.dateOfBirth), 'Date of birth');
-  await p.fill(s.placeOfBirth, lead.placeOfBirth, 'Place of birth');
-  await p.fill(s.passportNumber, lead.passport.number.toUpperCase(), 'Passport number');
+  // The lead must have a mobile (input check). A family member may have none (UNCONFIRMED whether the field is
+  // required for one): when the field is required the lead's number is used, and the run says so.
+  let phone = phoneParts(t.mobile);
+  if (!phone && t === lead) p.stop('badInput', 'the live driver knows the telephone country for Israel (+972) only');
+  if (!phone) {
+    const required = await p.find(s.telephone).evaluate((el) => (el as HTMLInputElement).required || el.getAttribute('ng-required') === 'true' || el.getAttribute('aria-required') === 'true' || el.classList.contains('ng-invalid-required'));
+    phone = required ? phoneParts(lead.mobile) : null;
+    await p.emit({ type: 'note', step: p.step, message: required ? `traveler ${no} has no mobile number and the telephone field is required: the lead traveler's number was entered` : `traveler ${no} has no mobile number: the telephone field is not required and was left empty` });
+  }
+  await p.fill(s.surname, t.surname.toUpperCase(), 'Surname');
+  await p.fill(s.givenNames, t.givenNames.toUpperCase(), 'Given names');
+  await p.setQuietly(s.dateOfBirth, dmy(t.dateOfBirth), 'Date of birth');
+  await p.fill(s.placeOfBirth, t.placeOfBirth, 'Place of birth');
+  await p.fill(s.passportNumber, t.passport.number.toUpperCase(), 'Passport number');
   await p.select(s.issuingCountry, { value: issuing }, 'Country of issue');
-  await p.setQuietly(s.issueDate, dmy(lead.passport.issueDate), 'Passport issue date');
-  await p.setQuietly(s.expiryDate, dmy(lead.passport.expiryDate), 'Passport expiry date');
+  await p.setQuietly(s.issueDate, dmy(t.passport.issueDate), 'Passport issue date');
+  await p.setQuietly(s.expiryDate, dmy(t.passport.expiryDate), 'Passport expiry date');
   // Seen live 2026-12-12: the portal refuses a passport valid for 90 days or less ("The validity of your passport
   // must be greater than 90 days"). Its reference date is not known, so there is no pre-check: report its message.
   await p.page.waitForTimeout(300);
   if (await p.find(s.expiryDate).evaluate((el, c) => el.classList.contains(c), s.expiryTooShort)) {
     const msg = await p.find('*:not(:has(*))').filter({ hasText: /validity of your passport/i }).first().textContent().catch(() => null);
-    p.stop('badInput', `the portal refuses the passport expiry date: "${(msg ?? 'The validity of your passport must be greater than 90 days').replace(/\s+/g, ' ').trim()}"`);
+    p.stop('badInput', `${no > 1 ? `traveler ${no}: ` : ''}the portal refuses the passport expiry date: "${(msg ?? 'The validity of your passport must be greater than 90 days').replace(/\s+/g, ' ').trim()}"`);
   }
   await p.fill(s.mail, input.mailbox, 'Email');
-  await fillPhone(p, phone);
+  if (phone) await fillPhone(p, phone);
   // The profession list has 124 entries; our answer is free text. An exact label is used; otherwise the owner's
   // rule (2026-12-12): Employee from 18 on the arrival date, Unemployed under 18.
   const professions = await p.find(s.profession).evaluate((el) => [...(el as HTMLSelectElement).options].map((o) => o.text.trim().toUpperCase()));
-  const wanted = professions.includes(lead.occupation.trim().toUpperCase())
-    ? lead.occupation.trim()
-    : defaultOccupation(lead.dateOfBirth, input.trip.arrivalDate) === 'Unemployed' ? PROFESSION_UNEMPLOYED : PROFESSION_EMPLOYEE;
+  const wanted = professions.includes(t.occupation.trim().toUpperCase())
+    ? t.occupation.trim()
+    : defaultOccupation(t.dateOfBirth, input.trip.arrivalDate) === 'Unemployed' ? PROFESSION_UNEMPLOYED : PROFESSION_EMPLOYEE;
   if (professions.includes(wanted.toUpperCase())) {
     await p.select(s.profession, { label: wanted }, 'Profession');
-    await clickButton(p, 'Next', present(p, SEL.trip.arrival), s.next);
+    await clickButton(p, 'Next', nav, s.next);
   } else {
-    await p.handoff('unverifiedPage', `On this page, pick the profession closest to "${lead.occupation || wanted}" (the list has no "${wanted}"). Then click "Next".`, present(p, SEL.trip.arrival));
+    nav.onStuck?.(`the profession list has no "${wanted}"`);
+    await p.handoff('unverifiedPage', `On this page, pick the profession closest to "${t.occupation || wanted}" (the list has no "${wanted}"). Then click "Next".`, nav.until);
   }
-  const reference = await liveRequestCode(p);
-  if (reference) await p.emit({ type: 'reference', reference });
-  await p.end();
+}
 
-  // 9. Further information: only the arrival and exit dates (seen live 2026-12-12).
-  await p.begin('furtherInformation');
+/** Further information: only the arrival and exit dates (seen live 2026-12-12). */
+async function furtherStep(p: Portal, _t: RunTraveler, input: RunInput, nav: Nav): Promise<void> {
   await p.expectPage('Further information', [
     { selector: SEL.trip.arrival, what: 'Arrival date' },
     { selector: SEL.trip.exit, what: 'Exit date' },
@@ -436,35 +536,34 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   ]);
   await p.setQuietly(SEL.trip.arrival, dmy(input.trip.arrivalDate), 'Arrival date');
   await p.setQuietly(SEL.trip.exit, dmy(input.trip.departureDate), 'Exit date');
-  await clickButton(p, 'Next', present(p, `tr:has(${SLOTS[0].input})`), SEL.trip.next);
-  await p.end();
+  await clickButton(p, 'Next', nav, SEL.trip.next);
+}
 
-  // 10. Attachments: the lead traveler's photo and passport page, each upload confirmed, then Save.
-  await p.begin('attachments');
+/** Attachments: the traveler's photo and passport page, each upload confirmed, then Save. */
+async function attachmentsStep(p: Portal, t: RunTraveler, input: RunInput, nav: Nav): Promise<void> {
   const a = SEL.attachments;
+  const no = travelerNo(input, t);
   await p.expectPage('Attachments', [
     ...SLOTS.map((x) => ({ selector: `tr:has(${x.input})`, what: `${x.what} row` })),
     { selector: a.save, what: 'Save button' },
   ]);
-  for (const slot of SLOTS) await uploadChecked(p, slot, lead.files[slot.key]!);
-  await p.shot('attachments');
-  if (input.travelers.length > 1) {
-    await p.banner('Automatic filing handed over: the lead traveler is filled and the files are uploaded. Click Save, then add each family member with "Add beneficiary" on the file page, using the assist sheet. Validation and payment stay yours.', 'person');
-    return {
-      status: 'handedOver',
-      reference,
-      step: 'attachments',
-      detail: 'the lead traveler is filled and uploaded, Save not clicked; family members are added with Add beneficiary on the file page: not automated yet',
-    };
-  }
-  await clickButton(p, 'Save', present(p, SEL.file.validate), a.save);
-  await p.end();
+  for (const slot of SLOTS) await uploadChecked(p, slot, t.files[slot.key]!);
+  await p.shot(no > 1 ? `attachments-traveler${no}` : 'attachments');
+  await clickButton(p, 'Save', nav, a.save);
+}
 
-  // 11. The file page: the review before validation. "Enter" (validateDossier) is never clicked here.
-  // A request left here can be resumed later at #/e-visa/recherche (File Number + email, "Track", then the
-  // emailed OTP and "Verify", which leads to this page; "To Modify" reopens the form). Not automated: there is
-  // no session-expiry recovery in this driver yet, and resuming would be where it starts.
-  await p.begin('review');
+// ------------------------------------------------------------ the file page and family members
+
+interface FileRow {
+  /** ISR-26-NNNNNN-NN */
+  number: string;
+  /** ISR-26-NNNNNN: the file */
+  reference: string;
+  surname: string;
+}
+
+/** Closes the validity dialog Save shows, checks the file page has `rowCount` request rows and reads them. */
+async function filePage(p: Portal, rowCount: number): Promise<FileRow[]> {
   const f = SEL.file;
   // After Save the portal shows "Your eVisa will be valid until ..." with Ok; close it when it comes.
   if (await waitUntil(present(p, f.validityOk), 5_000)) {
@@ -472,27 +571,185 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
     await waitUntil(async () => (await p.find(f.validityOk).count()) === 0, p.stepTimeoutMs);
   }
   await p.expectPage('File page (review before validation)', [
-    { selector: f.row, what: 'Request row', count: 1 },
+    { selector: f.row, what: 'Request row', count: rowCount },
     { selector: f.message, what: '"Before validating your request" message', min: 1 },
     { selector: f.validate, what: 'Enter (validation) button' },
     { selector: f.addBeneficiary, what: 'Add beneficiary button' },
   ]);
-  const cells = (await p.find(f.row).locator('td').allTextContents()).map((c) => c.replace(/\s+/g, ' ').trim());
-  const number = /^([A-Z]{3}-\d{2}-\d{6})-\d{2}$/.exec(cells[0] ?? '');
-  if (!number) p.stop('formChanged', 'File page: the request row does not start with an application number (XXX-26-NNNNNN-01)');
-  if ((cells[1] ?? '').toUpperCase() !== lead.surname.trim().toUpperCase()) p.stop('formChanged', 'File page: the request row\'s family name is not this traveler\'s');
-  const fileReference = number[1]!;
-  if (fileReference !== reference) await p.emit({ type: 'reference', reference: fileReference });
-  await p.shot('review');
-  if (!opts.allowSubmit) p.stop('submitDisabled', 'submitting is switched off for this run; the request is saved and waits on the file page, before validation ("Enter" not clicked)');
-  await p.banner('Automatic filing handed over on the file page: check the request against the passport, then validate ("Enter"), choose the processing and pay with the assist sheet. The run never validates.', 'person');
-  return {
-    status: 'handedOver',
-    reference: fileReference,
-    step: 'review',
-    detail: 'validation, processing choice and payment are not confirmed for automation yet; a person validates on the file page',
-  };
+  const rows: FileRow[] = [];
+  for (const row of await p.find(f.row).all()) {
+    const cells = (await row.locator('td').allTextContents()).map((c) => c.replace(/\s+/g, ' ').trim());
+    const number = /^([A-Z]{3}-\d{2}-\d{6})-\d{2}$/.exec(cells[0] ?? '');
+    if (!number) p.stop('formChanged', 'File page: a request row does not start with an application number (XXX-26-NNNNNN-NN)');
+    rows.push({ number: number[0], reference: number[1]!, surname: (cells[1] ?? '').toUpperCase() });
+  }
+  if (new Set(rows.map((r) => r.reference)).size !== 1) p.stop('formChanged', 'File page: the request rows carry different file numbers');
+  return rows;
 }
+
+/**
+ * The form pages a family member may go through after "Add beneficiary", in order, each recognised by fields
+ * seen live on the lead's pages (2026-12-12). UNCONFIRMED (not seen live) that "Add beneficiary" opens any of
+ * them: assumed it opens the same form for a new person (starting at eligibility, travel conditions or personal
+ * information) and that Save returns to the file page with one more row.
+ * TODO(supervised run): confirm the start page, which steps repeat, and whether the trip dates and the email
+ * field repeat for a family member.
+ */
+const FORM_PAGES = [
+  { key: 'eligibility', what: 'the eligibility step', step: 'confirmEligibility', marks: [SEL.eligibility.nationality, 'input[name="dateNaissance"]'], run: eligibilityStep },
+  { key: 'conditions', what: 'the travel conditions', step: 'travelConditions', marks: [SEL.conditions], run: conditionsStep },
+  { key: 'personal', what: 'personal information', step: 'personalInformation', marks: ['input[name="nomBeneficiaire"]'], run: personalStep },
+  { key: 'further', what: 'further information', step: 'furtherInformation', marks: [SEL.trip.arrival, SEL.trip.exit], run: furtherStep },
+  { key: 'attachments', what: 'the attachments', step: 'attachments', marks: SLOTS.map((x) => `tr:has(${x.input})`), run: attachmentsStep },
+] as const;
+/** A family member's form may start at one of these (not further information or attachments). */
+const LAST_START = FORM_PAGES.findIndex((x) => x.key === 'personal');
+type PageKey = (typeof FORM_PAGES)[number]['key'] | 'file';
+
+/** The one known page on screen (a form page or the file page), or null for none or more than one. */
+async function detectPage(p: Portal): Promise<PageKey | null> {
+  const hits: PageKey[] = [];
+  if (await p.find(SEL.file.validate).count()) hits.push('file');
+  for (const page of FORM_PAGES) {
+    const shown = await Promise.all(page.marks.map(async (m) => (await p.find(m).count()) > 0));
+    if (shown.every(Boolean)) hits.push(page.key);
+  }
+  return hits.length === 1 ? hits[0]! : null;
+}
+
+/** Thrown inside the family-member flow: hand over at `addBeneficiary` for this reason. */
+class BeneficiaryHandover extends Error {
+  constructor(readonly why: string) {
+    super(why);
+  }
+}
+
+/**
+ * Adds traveler `i` (from 0) with "Add beneficiary" on the file page. UNCONFIRMED (not seen live) beyond the
+ * button: while `confirmed` is false it clicks, records the page and hands over. Returns the file page's rows
+ * after Save, or the hand-over outcome. Anything unexpected (an unknown page, a page not in the expected order,
+ * a field missing, a row that does not match) hands over at `addBeneficiary`: unknown fields are never guessed.
+ */
+async function addBeneficiary(p: Portal, input: RunInput, i: number, before: FileRow[], confirmed: boolean): Promise<FileRow[] | DriverOutcome> {
+  const t = input.travelers[i]!;
+  const lead = input.travelers[0]!;
+  const no = i + 1;
+  const handOver = (why: string): never => {
+    throw new BeneficiaryHandover(why);
+  };
+  try {
+    await p.begin('addBeneficiary');
+    // TODO(supervised run): whether a family member's nationality and residence are asked again.
+    if (confirmed && (t.nationality !== lead.nationality || (t.residence ?? t.nationality) !== (lead.residence ?? lead.nationality))) {
+      handOver('this traveler\'s nationality or residence differs from the lead\'s, and how the beneficiary form asks for them is not known');
+    }
+    const add = p.find(SEL.file.addBeneficiary);
+    if ((await add.count()) !== 1) handOver('there is not exactly one "Add beneficiary" button');
+    p.onPortal();
+    await add.click({ timeout: p.stepTimeoutMs });
+    const opened = await waitUntil(async () => {
+      const d = await detectPage(p);
+      return d !== null && d !== 'file';
+    }, p.stepTimeoutMs);
+    if (!confirmed) handOver('BENEFICIARY_AUTOMATION_CONFIRMED is off: "Add beneficiary" was clicked and the page it opened is recorded (screenshot and page summary)');
+    if (!opened) handOver('the page after "Add beneficiary" matches none of the known form pages');
+
+    let last = -1;
+    for (;;) {
+      const key = await detectPage(p);
+      if (key === 'file') break;
+      const at = key === null ? -1 : FORM_PAGES.findIndex((x) => x.key === key);
+      const after = last < 0 ? '"Add beneficiary"' : FORM_PAGES[last]!.what;
+      if (at < 0) handOver(`the page after ${after} matches none of the known form pages`);
+      if (at <= last) handOver(`the form went back to ${FORM_PAGES[at]!.what} after ${after}`);
+      if (last < 0 && at > LAST_START) handOver(`"Add beneficiary" opened ${FORM_PAGES[at]!.what}, not the eligibility step, the travel conditions or personal information`);
+      const page = FORM_PAGES[at]!;
+      await p.begin(`${page.step} (traveler ${no})`);
+      const here = page.key;
+      const until = async () => {
+        const d = await detectPage(p);
+        return d !== null && d !== here;
+      };
+      await page.run(p, t, input, { until, onStuck: handOver });
+      await p.end();
+      last = at;
+    }
+    if (FORM_PAGES[last]?.key !== 'attachments') handOver(`the file page came back after ${FORM_PAGES[last]?.what ?? '"Add beneficiary"'}, before the attachments were saved`);
+
+    await p.begin(`review (traveler ${no})`);
+    const rows = await filePage(p, before.length + 1);
+    const added = rows.filter((r) => !before.some((b) => b.number === r.number));
+    if (added.length !== 1) p.stop('formChanged', `File page: expected one new request row, found ${added.length}`);
+    if (added[0]!.reference !== before[0]!.reference) p.stop('formChanged', 'File page: the new request row is not in the same file');
+    if (added[0]!.surname !== t.surname.trim().toUpperCase()) p.stop('formChanged', 'File page: the new request row\'s family name is not this traveler\'s');
+    if (!before.every((b) => rows.some((r) => r.number === b.number && r.surname === b.surname))) p.stop('formChanged', 'File page: an earlier request row changed');
+    await p.end();
+    return rows;
+  } catch (e) {
+    let why: string;
+    if (e instanceof BeneficiaryHandover) why = e.why;
+    else if (e instanceof StopRun && e.reason === 'formChanged') why = `${e.detail} (at ${e.step})`;
+    else throw e;
+    return { status: 'handedOver', reference: before[0]!.reference, step: 'addBeneficiary', detail: await recordBeneficiaryHandover(p, input, no, before, why) };
+  }
+}
+
+/** Screenshot, page summary event and banner for a hand-over at `addBeneficiary`; returns the outcome's detail. */
+async function recordBeneficiaryHandover(p: Portal, input: RunInput, no: number, saved: FileRow[], why: string): Promise<string> {
+  const total = input.travelers.length;
+  p.step = 'addBeneficiary';
+  await p.shot(`addBeneficiary-traveler${no}`);
+  const summary = await pageSummary(p);
+  await p.emit({ type: 'pageSummary', step: 'addBeneficiary', ...summary });
+  await p.banner(`Automatic filing handed over at "Add beneficiary", traveler ${no} of ${total}: the beneficiary form is not confirmed live yet. Fill this family member's pages by hand with the assist sheet and Save, then add any further family members the same way. Validation and payment stay yours.`, 'person');
+  const names = summary.fields.map((f) => f.name || f.model || f.label).filter(Boolean);
+  return `traveler ${no} of ${total}: the beneficiary form is not confirmed live yet; ${why}. Page recorded: ${summary.where}, ${summary.fields.length} fields${names.length ? ` (${names.join(', ').slice(0, 300)})` : ''}. Saved on the file page: ${saved.map((r) => r.number).join(', ')}`;
+}
+
+/**
+ * What is on the page, for the supervised learning run: headings, every form field's label, name, model, type,
+ * whether it is required and a list's option count, and the buttons. Never a field's value. Read only.
+ */
+async function pageSummary(p: Portal): Promise<Omit<Extract<RunEvent, { type: 'pageSummary' }>, 'type' | 'step'>> {
+  let where = 'an unknown page';
+  try {
+    const u = new URL(p.page.url());
+    where = `${u.pathname}${u.hash.split('?')[0]}`; // no query: the emailed link carries a token
+  } catch {
+    /* keep the default */
+  }
+  const body = await p.page
+    .evaluate(() => {
+      const txt = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const shown = (el: Element | null) => !!el && (el as HTMLElement).offsetParent !== null;
+      const labelOf = (el: HTMLElement): string => {
+        if (el.getAttribute('type') === 'file') return txt(el.closest('tr')?.querySelector('td')?.textContent);
+        const byFor = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+        return txt(byFor?.textContent) || txt(el.closest('label')?.textContent) || txt(el.getAttribute('aria-label')) || txt(el.getAttribute('placeholder')) || txt(el.closest('.form-group')?.querySelector('label')?.textContent);
+      };
+      const fields = [...document.querySelectorAll<HTMLElement>('input, select, textarea')]
+        .filter((el) => el.getAttribute('type') !== 'hidden' && (el.getAttribute('type') === 'file' ? shown(el.closest('tr') ?? el) : shown(el)))
+        .slice(0, 100)
+        .map((el) => ({
+          label: labelOf(el),
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute('type') ?? '',
+          name: el.getAttribute('name') ?? '',
+          model: el.getAttribute('ng-model') ?? '',
+          required: (el as HTMLInputElement).required || el.getAttribute('ng-required') === 'true' || el.classList.contains('ng-invalid-required'),
+          ...(el instanceof HTMLSelectElement ? { options: el.options.length } : {}),
+        }));
+      const buttons = [...document.querySelectorAll<HTMLElement>('button, a[ng-click], input[type="button"], input[type="submit"]')]
+        .filter(shown)
+        .slice(0, 60)
+        .map((el) => ({ text: txt(el.textContent || el.getAttribute('value')), click: el.getAttribute('ng-click') ?? '' }));
+      const headings = [...document.querySelectorAll('h1, h2, h3, h4, legend')].filter(shown).map((el) => txt(el.textContent)).filter(Boolean).slice(0, 20);
+      return { headings, fields, buttons };
+    })
+    .catch(() => ({ headings: [], fields: [], buttons: [] }));
+  return { where, ...body };
+}
+
 
 /**
  * Uploads one file into its hidden input and confirms the portal took it, as seen live 2026-12-12: the row

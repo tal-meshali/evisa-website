@@ -8,7 +8,10 @@
      the file page after Save (request row, validity dialog, Enter, Add beneficiary) follow the pages seen live
      2026-12-12. "Enter" records a click in window.__validated (it must never be clicked).
      Switches for tests (replace the text): __listsFail ('never' | 'once' | 'always'), __dobRejected, __passport90,
-     __uploadRefused ('' | 'PHT' | 'PSP': that upload shows a message and no View/delete), __uploadSilent (same, no message). -->
+     __uploadRefused ('' | 'PHT' | 'PSP': that upload shows a message and no View/delete), __uploadSilent (same, no message).
+     "Add beneficiary" is ASSUMED, NOT SEEN LIVE: here it clears the form and opens it again for a new person at
+     __beneficiaryStart ('pers' | 'cond' | 'unknown': an invented page no driver knows), and each later Save adds a
+     row ISR-26-000123-0N to the same file. __phoneRequired makes the telephone field required. -->
 <html><head><meta charset="utf-8"><title>fixture</title></head><body>
 <section id="home">
   <select ng-model="IndexCtrl.nationaliteSelected"><option value="">-</option><option value="615">ISRAEL</option><option value="1">OTHER</option></select>
@@ -38,9 +41,9 @@
     <button onclick="if([...document.querySelectorAll('#cond input')].every(x=>x.checked)) show('pers')">Next</button>
   </div>
   <div id="pers" hidden>
-    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom">
-    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.prenom">
-    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.lieuNaissance">
+    <input name="nomBeneficiaire" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom">
+    <input name="prenomBeneficiaire" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.prenom">
+    <input name="lieuNaissanceBeneficiaire" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.lieuNaissance">
     <div class="intl-tel-input allow-dropdown">
       <div class="flag-container">
         <div class="selected-flag" title="Morocco: +212" onclick="this.parentNode.querySelector('.country-list').hidden=false"><div class="iti-flag ma">flag</div></div>
@@ -86,9 +89,15 @@
     </table>
     <p>Before validating your request, check the accuracy of the information entered</p>
     <button ng-click="eVisaCrtl.validateDossier()" onclick="window.__validated=true">Enter</button>
-    <button ng-click="eVisaCrtl.addBeneficiaire()">Add beneficiary</button>
+    <button ng-click="eVisaCrtl.addBeneficiaire()" onclick="addBeneficiary()">Add beneficiary</button>
     <div id="validity" class="modal" hidden><p>Your eVisa will be valid until 01/01/2030 for a single entry and a stay of 30 days maximum</p>
       <button ng-click="$ctrl.cancel()" onclick="document.getElementById('validity').hidden=true">Ok</button></div>
+  </div>
+  <!-- INVENTED for a test, not a portal page: what an unknown page after Add beneficiary could look like. -->
+  <div id="mystery" hidden>
+    <h3>Relationship (fixture)</h3>
+    <label for="lien">Relationship *</label><select id="lien" name="lienParente" ng-model="eVisaCrtl.lienParente" required><option value="">-</option><option value="1">Child</option></select>
+    <button>Next</button>
   </div>
 </section>
 <div id="toasts"></div>
@@ -99,6 +108,10 @@
   window.__uploadRefused = '';
   window.__uploadSilent = '';
   window.__validated = false;
+  window.__beneficiaryStart = 'pers';
+  window.__phoneRequired = false;
+  window.__rows = 0;
+  if (window.__phoneRequired) document.querySelector('[name="telephoneBeneficiaire"]').required = true;
   // The eligibility lists arrive after the page shows; on a failure the portal shows a toast and an empty list.
   setTimeout(() => {
     const fail = window.__listsFail === 'always' || (window.__listsFail === 'once' && !sessionStorage.getItem('listsFailed'));
@@ -118,11 +131,34 @@
   }
   function saved() {
     const v = (m) => document.querySelector(`[ng-model="eVisaCrtl.demandeIndividuel.${m}"]`).value;
-    document.getElementById('rowName').textContent = v('refInfoBeneficiairesVisa.nom');
-    document.getElementById('rowFirst').textContent = v('refInfoBeneficiairesVisa.prenom');
-    document.getElementById('rowPsp').textContent = v('refInfoPasseport.numPasseport');
+    window.__rows++;
+    if (window.__rows === 1) {
+      document.getElementById('rowName').textContent = v('refInfoBeneficiairesVisa.nom');
+      document.getElementById('rowFirst').textContent = v('refInfoBeneficiairesVisa.prenom');
+      document.getElementById('rowPsp').textContent = v('refInfoPasseport.numPasseport');
+    } else {
+      // ASSUMED, not seen live: a family member's Save adds a row numbered -0N to the same file.
+      const tr = document.querySelector('#dossier table tbody').insertRow();
+      for (const text of [`ISR-26-000123-0${window.__rows}`, v('refInfoBeneficiairesVisa.nom'), v('refInfoBeneficiairesVisa.prenom'), v('refInfoPasseport.numPasseport')]) tr.insertCell().textContent = text;
+      tr.insertCell().innerHTML = '<a ng-click="eVisaCrtl.deleteDemande(demande)">To Delete</a> <a ng-click="eVisaCrtl.editDemande(demande)">To Modify</a>';
+    }
     show('dossier');
     setTimeout(() => { document.getElementById('validity').hidden = false; }, 300);
+  }
+  // ASSUMED, not seen live: "Add beneficiary" opens the form again, empty, for a new person.
+  function addBeneficiary() {
+    for (const el of document.querySelectorAll('#pers input, #pers select, #trip input')) el.value = '';
+    for (const el of document.querySelectorAll('#cond input')) el.checked = false;
+    const w = document.querySelector('#pers .intl-tel-input');
+    w.querySelector('.selected-flag').title = 'Morocco: +212'; delete w.dataset.dial;
+    for (const input of document.querySelectorAll('#pj input[type=file]')) {
+      const cell = input.closest('td');
+      for (const a of cell.querySelectorAll('a')) a.remove();
+      if (!cell.querySelector('label')) cell.insertAdjacentHTML('afterbegin', `<label for="${input.id}">Select file</label>`);
+      input.value = '';
+    }
+    document.getElementById('imageProfileEVisa').removeAttribute('src');
+    show(window.__beneficiaryStart === 'unknown' ? 'mystery' : window.__beneficiaryStart);
   }
   function pick(li) {
     const w = li.closest('.intl-tel-input');
@@ -139,7 +175,7 @@
   function show(id) {
     sessionStorage.setItem('step', id); // a reload stays on the same step, as on the portal
     for (const d of document.querySelectorAll('#form > div')) d.hidden = d.id !== id;
-    if (id === 'pers') { const e = document.querySelector('.dob1'); e.remove(); const n = document.createElement('input');
+    if (id === 'pers' && document.querySelector('.dob1')) { const e = document.querySelector('.dob1'); e.remove(); const n = document.createElement('input');
       n.setAttribute('ng-model', 'eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance'); document.getElementById('pers').prepend(n); }
   }
   function route() {
