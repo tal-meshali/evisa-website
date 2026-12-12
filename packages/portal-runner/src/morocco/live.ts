@@ -36,7 +36,7 @@ const ISSUING_COUNTRY: Record<string, string> = { ISR: 'ISR' };
 const LIVE_CONDITIONS = 7;
 /**
  * The telephone field's intl-tel-input country list, by dial code: the list entry (data-country-code) and the
- * trunk prefix of the national number the field takes (+972548008129 is typed as 0548008129, seen live
+ * trunk prefix of the national number the field takes (+972501234567 is typed as 0501234567, seen live
  * 2026-12-12). Add a country here only after checking its national format.
  */
 const PHONE_COUNTRIES: Record<string, { iso2: string; trunk: string }> = { '972': { iso2: 'il', trunk: '0' } };
