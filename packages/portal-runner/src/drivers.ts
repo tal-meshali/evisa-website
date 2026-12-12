@@ -54,6 +54,24 @@ export function e164(raw: string): string | null {
 
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Whole years between a YYYY-MM-DD birth date and a YYYY-MM-DD date. Null when either is not an ISO date. */
+export function ageOn(dob: string, onDate: string): number | null {
+  if (!ISO_DATE.test(dob) || !ISO_DATE.test(onDate)) return null;
+  const [by, bm, bd] = dob.split('-').map(Number) as [number, number, number];
+  const [y, m, d] = onDate.split('-').map(Number) as [number, number, number];
+  return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
+}
+
+/**
+ * The occupation used when the traveler gave none (or one the portal's list does not have): "Employee" for an
+ * adult on the arrival date, "Unemployed" under 18 (the owner's rule, 2026-12-12). The values are the labels
+ * of the Morocco profession list. Null when the dates are not known.
+ */
+export function defaultOccupation(dob: string, arrivalDate: string): 'Employee' | 'Unemployed' | null {
+  const age = ageOn(dob, arrivalDate);
+  return age === null ? null : age >= 18 ? 'Employee' : 'Unemployed';
+}
+
 /** Waits for the portal's email in the agency mailbox; stops the run when it does not come. */
 export async function fromMailbox(p: Portal, kind: 'emailLink' | 'otp', since: Date, timeoutMs: number): Promise<{ value: string; messageId: string }> {
   await p.emit({ type: 'mailbox', kind, state: 'waiting' });

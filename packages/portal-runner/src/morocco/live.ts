@@ -6,15 +6,24 @@
  * checked on the page before use (form-change detection): anything missing, renamed or with a different option
  * list stops the run on that page with `formChanged`, and a person carries on with the assist sheet.
  *
- * NOT confirmed yet (nobody has seen these on the live portal): the cookie banner, the "Apply for eVisa"
- * dialog button, the step buttons' exact markup, how family members are added, the processing choice
- * (standard or express), the attachments page's file inputs, the review page and the validate button.
- * The driver does not guess these. A navigation button is clicked only when exactly one visible button
- * carries the expected text; otherwise the person is asked to click it. The run hands the filing over at the
- * first page it does not know ("Further information"), and the rest is done by a person with the assist sheet,
- * until those pages are confirmed at a supervised filing and added here.
+ * Pages seen live on 2026-12-12 (a supervised run that went as far as the file page) and
+ * automated here: Further information (arrival and exit dates only, then Next), Attachments (the photo and the
+ * passport page, each upload confirmed by the row's View/delete buttons, then Save) and the file page the
+ * portal returns to after Save (the request row, the validity dialog, "Enter" and "Add beneficiary").
+ *
+ * The run ends on that file page, before validation. "Enter" there is the FINAL validation and is never
+ * clicked: with `allowSubmit: false` the run stops there with `submitDisabled` (the dry run, as the mock driver
+ * does); with `allowSubmit: true` it hands over at "review", because validation, the processing choice
+ * (standard or express, probably at payment) and payment are not confirmed for automation yet.
+ *
+ * NOT automated yet: family members (added one by one with "Add beneficiary" on the file page, not seen
+ * beyond the button), validation and payment. A filing with family members is handed over before Save.
+ * Elsewhere a navigation button is clicked only when exactly one visible button carries the expected text;
+ * otherwise the person is asked to click it.
  */
-import { dmy, fromMailbox, moroccoInputProblems, type Driver, type DriverOutcome, type DriverRunOptions } from '../drivers';
+import fs from 'node:fs';
+import path from 'node:path';
+import { defaultOccupation, dmy, e164, fromMailbox, moroccoInputProblems, type Driver, type DriverOutcome, type DriverRunOptions } from '../drivers';
 import { hostAllowed, type Portal } from '../portal';
 import type { RunInput } from '../types';
 
@@ -34,6 +43,17 @@ const HOME = {
 const ISSUING_COUNTRY: Record<string, string> = { ISR: 'ISR' };
 /** The seven travel conditions (eVisaCrtl.options[$index]) on 2026-11-27. */
 const LIVE_CONDITIONS = 7;
+/**
+ * The telephone field's intl-tel-input country list, by dial code: the list entry (data-country-code) and the
+ * trunk prefix of the national number the field takes (+972501234567 is typed as 0501234567, seen live
+ * 2026-12-12). Add a country here only after checking its national format.
+ */
+const PHONE_COUNTRIES: Record<string, { iso2: string; trunk: string }> = { '972': { iso2: 'il', trunk: '0' } };
+/** The profession list has no free text; these are the labels the owner's rule falls back to (2026-12-12). */
+const PROFESSION_EMPLOYEE = 'Employee';
+const PROFESSION_UNEMPLOYED = 'Unemployed';
+/** The portal's toast when its lists fail to load (seen live 2026-12-12; a page reload fixed it). */
+const TECHNICAL_ERROR = /technical error/i;
 
 const ng = (model: string, tag = '') => `${tag}[ng-model="${model}"]`;
 const D = 'eVisaCrtl.demandeIndividuel.';
@@ -46,6 +66,10 @@ const SEL = {
     purpose: ng('IndexCtrl.categorieVisaSelected', 'select'),
     otherVisa: ng('IndexCtrl.visaAdditionnelSelected', 'select'),
     check: '[ng-click="IndexCtrl.valider()"]',
+    /** Cookie banner (#cookiesPopUp); until it is accepted the page's buttons do nothing. Seen 2026-12-12. */
+    acceptCookies: '#cookiesPopUp [ng-click="vm.acceptCookies()"]',
+    /** "Apply for eVisa" in the result dialog CHECK opens (not the home tile behind it). Seen 2026-12-12. */
+    apply: '.result-admissibilite [ng-click="resultCtrl.redirectToEvisa()"]',
   },
   verification: {
     mail: ng('eVisaVerifCtrl.mail', 'input'),
@@ -55,7 +79,12 @@ const SEL = {
   otp: ng('eVisaCrtl.otpCode', 'input'),
   eligibility: {
     dateOfBirth: ng(`${D}refInfoBeneficiairesVisa.dateNaissance`, 'input'),
+    /** The step's nationality list: 1 option when the portal's lists failed to load. Seen live 2026-12-12. */
+    nationality: 'select[name="nationaliteSelected"]',
+    next: '[ng-click="eVisaCrtl.goToClause()"]',
   },
+  /** The portal's toasts ("Technical error occurred, please refresh the page and try again"). Seen 2026-12-12. */
+  toast: '.toast',
   conditions: ng('eVisaCrtl.options[$index]', 'input'),
   personal: {
     surname: ng(`${D}refInfoBeneficiairesVisa.nom`, 'input'),
@@ -68,12 +97,67 @@ const SEL = {
     issueDate: ng(`${D}refInfoPasseport.dateDelivrance`, 'input'),
     expiryDate: ng(`${D}refInfoPasseport.dateExpiration`, 'input'),
     telephone: ng(`${D}refInfoBeneficiairesVisa.telephone`, 'input'),
+    /** intl-tel-input around the telephone: flag button and country list. Seen live 2026-12-12. */
+    phoneWidget: `div.intl-tel-input.allow-dropdown:has(${ng(`${D}refInfoBeneficiairesVisa.telephone`, 'input')})`,
+    /** Required, "email *". Seen live 2026-12-12; the agency mailbox goes here. */
+    mail: ng(`${D}refInfoBeneficiairesVisa.mail`, 'input'),
+    /** The expiry field's class when the portal finds the passport valid for 90 days or less (2026-12-12). */
+    expiryTooShort: 'ng-invalid-validite-passeport-inferieur',
+    next: '[ng-click="eVisaCrtl.goToInfoVoyage()"]',
   },
   trip: {
     arrival: ng(`${D}refInfoVoyage.dateArrivee`, 'input'),
     exit: ng(`${D}refInfoVoyage.dateSortie`, 'input'),
+    next: '[ng-click="eVisaCrtl.goToPj()"]',
+  },
+  /** Attachments, seen live 2026-12-12: hidden file inputs inside table rows, "Select file" before an upload. */
+  attachments: {
+    /** The uploaded row's buttons (they replace "Select file"). */
+    view: '[ng-click="eVisaCrtl.downloadAttachment(item)"]',
+    remove: '[ng-click="eVisaCrtl.deleteAttachment(item)"]',
+    /** The photo preview: its src becomes a data: URL once the photo is uploaded. */
+    photoPreview: '#imageProfileEVisa',
+    save: 'button[type="submit"]:has-text("Save")',
+    /** Messages the portal may show next to a refused file (none were seen with valid files). */
+    messages: '.toast, .help-block',
+  },
+  /** The file page after Save, seen live 2026-12-12: the review before validation. */
+  file: {
+    /** A request row (Application Number | Family Name | First name | Passport number | Action). */
+    row: 'tr:has([ng-click="eVisaCrtl.editDemande(demande)"])',
+    message: 'text=/Before validating your request/i',
+    /** "Enter": the FINAL validation. Never clicked by this driver. */
+    validate: '[ng-click="eVisaCrtl.validateDossier()"]',
+    addBeneficiary: '[ng-click="eVisaCrtl.addBeneficiaire()"]',
+    /** "Your eVisa will be valid until DD/MM/YYYY for a single entry and a stay of 30 days maximum", Ok. */
+    validityOk: '[ng-click="$ctrl.cancel()"]',
   },
 };
+
+/**
+ * The two upload slots of the Attachments page (2026-12-12): input id, accepted extensions and the portal's
+ * "1 Mo" limit, read as 1,048,576 bytes.
+ */
+const MAX_UPLOAD_BYTES = 1_048_576;
+const SLOTS = [
+  { key: 'photo', input: '#file-PHT', what: 'Photo', exts: ['.jpg', '.jpeg'] },
+  { key: 'passportPage', input: '#file-PSP', what: 'Passport page', exts: ['.pdf', '.jpg', '.jpeg'] },
+] as const;
+
+/** What is wrong with the traveler's prepared files for the portal's slots (empty when they can be uploaded). */
+export function attachmentProblems(files: { photo?: string; passportPage?: string }): string[] {
+  const out: string[] = [];
+  for (const s of SLOTS) {
+    const file = files[s.key];
+    if (!file || !fs.existsSync(file)) { out.push(`${s.what}: the prepared file is missing`); continue; }
+    const ext = path.extname(file).toLowerCase();
+    if (!(s.exts as readonly string[]).includes(ext)) out.push(`${s.what}: the portal takes ${s.exts.map((e) => e.slice(1).toUpperCase()).join(', ')} only, not "${ext || 'no extension'}"`);
+    const size = fs.statSync(file).size;
+    if (size > MAX_UPLOAD_BYTES) out.push(`${s.what}: ${size} bytes, over the portal's 1 Mo limit (${MAX_UPLOAD_BYTES} bytes)`);
+    if (size === 0) out.push(`${s.what}: the prepared file is empty`);
+  }
+  return out;
+}
 
 /** Test passports, test emails and the mocks' fake nationality never go to the real portal. */
 export function looksLikeTestData(input: RunInput): boolean {
@@ -96,18 +180,43 @@ export function maLiveDriver(): Driver {
       if (lead && !HOME.nationality[lead.nationality]) out.push('the live driver knows the nationality list codes for Israel only');
       if (lead && !HOME.residence[lead.residence ?? lead.nationality]) out.push('the live driver knows the residence list codes for Israel only');
       if (!HOME.purpose[input.trip.purpose]) out.push('the purpose has no code on the live form');
+      if (lead && e164(lead.mobile) && !phoneParts(lead.mobile)) out.push('the live driver knows the telephone country for Israel (+972) only');
       return out;
     },
     run: (p, input, opts) => runLive(p, input, opts),
   };
 }
 
-/** Clicks the one visible button with this text; asks the person when there is not exactly one. */
-async function clickButton(p: Portal, text: string, until: () => Promise<boolean>): Promise<void> {
+/** The national number and country-list entry for an international mobile number; null for an unknown code. */
+export function phoneParts(mobile: string): { iso2: string; dial: string; national: string } | null {
+  const n = e164(mobile);
+  if (!n) return null;
+  const digits = n.slice(1);
+  for (const len of [3, 2, 1]) {
+    const dial = digits.slice(0, len);
+    const c = PHONE_COUNTRIES[dial];
+    if (c) return { iso2: c.iso2, dial, national: `${c.trunk}${digits.slice(len)}` };
+  }
+  return null;
+}
+
+/**
+ * Clicks the one visible button (by `selector`, else by its text); asks the person when there is not exactly one.
+ * A disabled button stops the run naming the fields the portal marks invalid (seen live 2026-12-12: the
+ * eligibility step's Next stayed disabled, and a plain click only timed out).
+ */
+async function clickButton(p: Portal, text: string, until: () => Promise<boolean>, selector?: string): Promise<void> {
   p.onPortal();
-  const buttons = p.page.locator('button:visible, a.btn:visible, input[type="button"]:visible, input[type="submit"]:visible').filter({ hasText: new RegExp(`^\\s*${text}\\s*$`, 'i') });
+  const buttons = selector
+    ? p.find(selector)
+    : p.page.locator('button:visible, a.btn:visible, input[type="button"]:visible, input[type="submit"]:visible').filter({ hasText: new RegExp(`^\\s*${text}\\s*$`, 'i') });
   if ((await buttons.count()) === 1) {
-    await buttons.click();
+    // Angular enables the button in its next digest: give it a moment before calling it disabled.
+    if (!(await waitUntil(() => buttons.isEnabled(), 5_000))) {
+      const invalid = await invalidFields(p);
+      p.stop('formChanged', `"${text}" stays disabled${invalid.length ? `; the portal marks these fields invalid: ${invalid.join(', ')}` : ' and no field is marked invalid'}`);
+    }
+    await buttons.click({ timeout: p.stepTimeoutMs });
     const moved = await waitUntil(until, p.stepTimeoutMs);
     if (moved) return;
   }
@@ -123,6 +232,39 @@ async function waitUntil(fn: () => Promise<boolean>, ms: number): Promise<boolea
   return false;
 }
 
+/** Visible form fields AngularJS marks invalid: their name (or model) and the failing rules. Read only. */
+async function invalidFields(p: Portal): Promise<string[]> {
+  return p.page
+    .evaluate(() =>
+      [...document.querySelectorAll('input.ng-invalid, select.ng-invalid, textarea.ng-invalid')]
+        .filter((el) => (el as HTMLElement).offsetParent !== null)
+        .map((el) => {
+          const rules = [...el.classList].filter((c) => c.startsWith('ng-invalid-')).map((c) => c.slice('ng-invalid-'.length));
+          return `${el.getAttribute('name') || el.getAttribute('ng-model') || el.tagName.toLowerCase()}${rules.length ? ` (${rules.join(', ')})` : ''}`;
+        }),
+    )
+    .catch(() => []);
+}
+
+/** The visible "Technical error" toast's text, if any. */
+async function technicalError(p: Portal): Promise<string | null> {
+  const t = p.find(SEL.toast).filter({ hasText: TECHNICAL_ERROR });
+  return (await t.count()) ? ((await t.first().textContent()) ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) : null;
+}
+
+/**
+ * Waits for the eligibility step's lists. Seen live 2026-12-12: they sometimes fail to load (a "Technical error"
+ * toast, a nationality list of one entry, Next disabled) and a page reload fixed it. Returns null when loaded,
+ * else what went wrong.
+ */
+async function eligibilityListsLoaded(p: Portal): Promise<string | null> {
+  const loaded = async () => (await p.find(SEL.eligibility.nationality).evaluate((el) => (el as HTMLSelectElement).options.length).catch(() => 0)) > 1;
+  await waitUntil(async () => (await loaded()) || !!(await technicalError(p)), p.stepTimeoutMs);
+  const toast = await technicalError(p);
+  if (toast) return `the portal shows "${toast}"`;
+  return (await loaded()) ? null : 'the nationality list did not load';
+}
+
 const present = (p: Portal, selector: string) => async () => (await p.find(selector).count()) > 0;
 
 async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Promise<DriverOutcome> {
@@ -130,6 +272,10 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   const mailboxMs = opts.mailboxTimeoutMs ?? 15 * 60_000;
   if (!input.consent.agencyMailbox) p.stop('noConsent', 'the order has no consent to use the agency mailbox');
   if (!input.consent.submitToGovernment) p.stop('noConsent', 'the order has no consent to accept the portal terms and make the statements');
+  // The files are checked before the portal is touched: a request created and then abandoned for a file the
+  // portal would refuse helps nobody.
+  const fileProblems = attachmentProblems(lead.files);
+  if (fileProblems.length) p.stop('badInput', fileProblems.join('; '));
 
   // 1. Home page: "Do I need a visa?"
   await p.begin('eligibilityCheck');
@@ -149,8 +295,19 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   await p.select(h.event, { value: HOME.eventNo }, 'Event');
   await p.select(h.purpose, { value: HOME.purpose[input.trip.purpose]! }, 'Purpose');
   await p.select(h.otherVisa, { value: HOME.otherVisaNone }, 'Other visa');
-  // Not confirmed: the cookie banner (the buttons did nothing until it was accepted) and the dialog's button.
-  await p.handoff('unverifiedPage', 'Accept the cookie banner if it shows, click CHECK, then "Apply for an eVisa".', present(p, SEL.verification.mail));
+  // Cookie banner (only when shown), CHECK, then "Apply for an eVisa" in the dialog CHECK opens.
+  if (await p.find(h.acceptCookies).count()) {
+    await p.find(h.acceptCookies).first().click();
+    await waitUntil(async () => (await p.find(h.acceptCookies).count()) === 0, p.stepTimeoutMs);
+  }
+  await p.find(h.check).first().click();
+  if (!(await waitUntil(async () => (await p.find(h.apply).count()) > 0, p.stepTimeoutMs))) {
+    p.stop('formChanged', 'Home page: CHECK did not open the dialog with "Apply for an eVisa"');
+  }
+  await p.find(h.apply).first().click();
+  if (!(await waitUntil(present(p, SEL.verification.mail), p.stepTimeoutMs))) {
+    p.stop('formChanged', `"Apply for an eVisa" did not lead to the email page (now on ${new URL(p.page.url()).pathname}${new URL(p.page.url()).hash})`);
+  }
   await p.end();
 
   // 2. Email twice and the portal's General Terms (the traveler's consent covers the terms)
@@ -194,9 +351,18 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
 
   // 6. Eligibility step of the form (the link carries the lists; it asks for the date of birth)
   await p.begin('confirmEligibility');
-  await p.expectPage('Eligibility step', [{ selector: SEL.eligibility.dateOfBirth, what: 'Date of birth' }]);
-  await p.setQuietly(SEL.eligibility.dateOfBirth, dmy(lead.dateOfBirth), 'Date of birth');
-  await clickButton(p, 'Next', present(p, SEL.conditions));
+  const e = SEL.eligibility;
+  await p.expectPage('Eligibility step', [{ selector: e.dateOfBirth, what: 'Date of birth' }]);
+  const firstTry = await eligibilityListsLoaded(p);
+  if (firstTry) {
+    // Reload once (not waitUntil 'networkidle': the portal never idles); the date of birth is set after it.
+    await p.page.reload({ waitUntil: 'domcontentloaded' });
+    await p.expectPage('Eligibility step after a reload', [{ selector: e.dateOfBirth, what: 'Date of birth' }]);
+    const again = await eligibilityListsLoaded(p);
+    if (again) p.stop('formChanged', `Eligibility step: the portal's lists did not load, also after a reload (${again})`);
+  }
+  await p.setQuietly(e.dateOfBirth, dmy(lead.dateOfBirth), 'Date of birth');
+  await clickButton(p, 'Next', present(p, SEL.conditions), e.next);
   await p.end();
 
   // 7. Travel conditions: seven sworn statements, covered by the traveler's consent
@@ -221,8 +387,13 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
     { selector: s.issueDate, what: 'Passport issue date' },
     { selector: s.expiryDate, what: 'Passport expiry date' },
     { selector: s.telephone, what: 'Telephone' },
+    { selector: s.phoneWidget, what: 'Telephone country list' },
+    { selector: s.mail, what: 'Email' },
+    { selector: s.next, what: 'Next button' },
   ]);
   if (!issuing) p.stop('badInput', 'the live driver knows the country-of-issue code for Israel only');
+  const phone = phoneParts(lead.mobile);
+  if (!phone) p.stop('badInput', 'the live driver knows the telephone country for Israel (+972) only');
   await p.fill(s.surname, lead.surname.toUpperCase(), 'Surname');
   await p.fill(s.givenNames, lead.givenNames.toUpperCase(), 'Given names');
   await p.setQuietly(s.dateOfBirth, dmy(lead.dateOfBirth), 'Date of birth');
@@ -231,34 +402,139 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   await p.select(s.issuingCountry, { value: issuing }, 'Country of issue');
   await p.setQuietly(s.issueDate, dmy(lead.passport.issueDate), 'Passport issue date');
   await p.setQuietly(s.expiryDate, dmy(lead.passport.expiryDate), 'Passport expiry date');
-  // The profession list has 124 entries; our answer is free text. Exact match only, otherwise a person picks.
+  // Seen live 2026-12-12: the portal refuses a passport valid for 90 days or less ("The validity of your passport
+  // must be greater than 90 days"). Its reference date is not known, so there is no pre-check: report its message.
+  await p.page.waitForTimeout(300);
+  if (await p.find(s.expiryDate).evaluate((el, c) => el.classList.contains(c), s.expiryTooShort)) {
+    const msg = await p.find('*:not(:has(*))').filter({ hasText: /validity of your passport/i }).first().textContent().catch(() => null);
+    p.stop('badInput', `the portal refuses the passport expiry date: "${(msg ?? 'The validity of your passport must be greater than 90 days').replace(/\s+/g, ' ').trim()}"`);
+  }
+  await p.fill(s.mail, input.mailbox, 'Email');
+  await fillPhone(p, phone);
+  // The profession list has 124 entries; our answer is free text. An exact label is used; otherwise the owner's
+  // rule (2026-12-12): Employee from 18 on the arrival date, Unemployed under 18.
   const professions = await p.find(s.profession).evaluate((el) => [...(el as HTMLSelectElement).options].map((o) => o.text.trim().toUpperCase()));
-  const wantsPerson: string[] = [];
-  if (professions.includes(lead.occupation.trim().toUpperCase())) await p.select(s.profession, { label: lead.occupation }, 'Profession');
-  else wantsPerson.push(`pick the profession closest to "${lead.occupation}"`);
-  // The telephone is an intl-tel-input (flag list, then the national number): not automated yet.
-  wantsPerson.push('pick the country in the telephone flag list and type the national number from the assist sheet');
-  await p.handoff('unverifiedPage', `On this page, ${wantsPerson.join('; ')}. Then click "Next".`, present(p, SEL.trip.arrival));
+  const wanted = professions.includes(lead.occupation.trim().toUpperCase())
+    ? lead.occupation.trim()
+    : defaultOccupation(lead.dateOfBirth, input.trip.arrivalDate) === 'Unemployed' ? PROFESSION_UNEMPLOYED : PROFESSION_EMPLOYEE;
+  if (professions.includes(wanted.toUpperCase())) {
+    await p.select(s.profession, { label: wanted }, 'Profession');
+    await clickButton(p, 'Next', present(p, SEL.trip.arrival), s.next);
+  } else {
+    await p.handoff('unverifiedPage', `On this page, pick the profession closest to "${lead.occupation || wanted}" (the list has no "${wanted}"). Then click "Next".`, present(p, SEL.trip.arrival));
+  }
   const reference = await liveRequestCode(p);
   if (reference) await p.emit({ type: 'reference', reference });
   await p.end();
 
-  // 9. Further information: the dates are known; family members and processing are not confirmed yet.
+  // 9. Further information: only the arrival and exit dates (seen live 2026-12-12).
   await p.begin('furtherInformation');
   await p.expectPage('Further information', [
     { selector: SEL.trip.arrival, what: 'Arrival date' },
     { selector: SEL.trip.exit, what: 'Exit date' },
+    { selector: SEL.trip.next, what: 'Next button' },
   ]);
   await p.setQuietly(SEL.trip.arrival, dmy(input.trip.arrivalDate), 'Arrival date');
   await p.setQuietly(SEL.trip.exit, dmy(input.trip.departureDate), 'Exit date');
-  await p.banner('Automatic filing handed over: finish this page, the attachments, the review and validation with the assist sheet. The CAPTCHA and payment stay yours as always.', 'person');
-  void opts.allowSubmit; // the live driver never reaches the validate button yet
+  await clickButton(p, 'Next', present(p, `tr:has(${SLOTS[0].input})`), SEL.trip.next);
+  await p.end();
+
+  // 10. Attachments: the lead traveler's photo and passport page, each upload confirmed, then Save.
+  await p.begin('attachments');
+  const a = SEL.attachments;
+  await p.expectPage('Attachments', [
+    ...SLOTS.map((x) => ({ selector: `tr:has(${x.input})`, what: `${x.what} row` })),
+    { selector: a.save, what: 'Save button' },
+  ]);
+  for (const slot of SLOTS) await uploadChecked(p, slot, lead.files[slot.key]!);
+  await p.shot('attachments');
+  if (input.travelers.length > 1) {
+    await p.banner('Automatic filing handed over: the lead traveler is filled and the files are uploaded. Click Save, then add each family member with "Add beneficiary" on the file page, using the assist sheet. Validation and payment stay yours.', 'person');
+    return {
+      status: 'handedOver',
+      reference,
+      step: 'attachments',
+      detail: 'the lead traveler is filled and uploaded, Save not clicked; family members are added with Add beneficiary on the file page: not automated yet',
+    };
+  }
+  await clickButton(p, 'Save', present(p, SEL.file.validate), a.save);
+  await p.end();
+
+  // 11. The file page: the review before validation. "Enter" (validateDossier) is never clicked here.
+  // A request left here can be resumed later at #/e-visa/recherche (File Number + email, "Track", then the
+  // emailed OTP and "Verify", which leads to this page; "To Modify" reopens the form). Not automated: there is
+  // no session-expiry recovery in this driver yet, and resuming would be where it starts.
+  await p.begin('review');
+  const f = SEL.file;
+  // After Save the portal shows "Your eVisa will be valid until ..." with Ok; close it when it comes.
+  if (await waitUntil(present(p, f.validityOk), 5_000)) {
+    await p.find(f.validityOk).first().click({ timeout: p.stepTimeoutMs });
+    await waitUntil(async () => (await p.find(f.validityOk).count()) === 0, p.stepTimeoutMs);
+  }
+  await p.expectPage('File page (review before validation)', [
+    { selector: f.row, what: 'Request row', count: 1 },
+    { selector: f.message, what: '"Before validating your request" message', min: 1 },
+    { selector: f.validate, what: 'Enter (validation) button' },
+    { selector: f.addBeneficiary, what: 'Add beneficiary button' },
+  ]);
+  const cells = (await p.find(f.row).locator('td').allTextContents()).map((c) => c.replace(/\s+/g, ' ').trim());
+  const number = /^([A-Z]{3}-\d{2}-\d{6})-\d{2}$/.exec(cells[0] ?? '');
+  if (!number) p.stop('formChanged', 'File page: the request row does not start with an application number (XXX-26-NNNNNN-01)');
+  if ((cells[1] ?? '').toUpperCase() !== lead.surname.trim().toUpperCase()) p.stop('formChanged', 'File page: the request row\'s family name is not this traveler\'s');
+  const fileReference = number[1]!;
+  if (fileReference !== reference) await p.emit({ type: 'reference', reference: fileReference });
+  await p.shot('review');
+  if (!opts.allowSubmit) p.stop('submitDisabled', 'submitting is switched off for this run; the request is saved and waits on the file page, before validation ("Enter" not clicked)');
+  await p.banner('Automatic filing handed over on the file page: check the request against the passport, then validate ("Enter"), choose the processing and pay with the assist sheet. The run never validates.', 'person');
   return {
     status: 'handedOver',
-    reference,
-    step: 'furtherInformation',
-    detail: 'the live pages from here on (family members, processing, attachments, review, validation) are not confirmed for automation yet',
+    reference: fileReference,
+    step: 'review',
+    detail: 'validation, processing choice and payment are not confirmed for automation yet; a person validates on the file page',
   };
+}
+
+/**
+ * Uploads one file into its hidden input and confirms the portal took it, as seen live 2026-12-12: the row
+ * (the `tr` around the input) shows "View" and "delete" instead of "Select file", and for the photo the
+ * preview's src becomes a data: URL. Stops quoting the portal's message when the upload does not show.
+ */
+async function uploadChecked(p: Portal, slot: (typeof SLOTS)[number], file: string): Promise<void> {
+  const a = SEL.attachments;
+  await p.upload(slot.input, file, `${slot.what} upload`);
+  const row = p.page.locator('tr', { has: p.page.locator(slot.input) });
+  const done = await waitUntil(async () => {
+    const shown = (await row.locator(a.view).filter({ visible: true }).count()) === 1 && (await row.locator(a.remove).filter({ visible: true }).count()) === 1;
+    if (!shown || slot.key !== 'photo') return shown;
+    return ((await p.page.locator(a.photoPreview).first().getAttribute('src')) ?? '').startsWith('data:');
+  }, p.stepTimeoutMs);
+  if (done) return;
+  const msgs = (await p.find(a.messages).allTextContents().catch(() => [] as string[])).map((m) => m.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (msgs.length) p.stop('badInput', `${slot.what}: the portal did not take the file: "${msgs.join(' / ').slice(0, 250)}"`);
+  p.stop('formChanged', `${slot.what}: the upload was not confirmed (no "View" and "delete" in its row${slot.key === 'photo' ? ', or no photo preview' : ''}) and the portal shows no message`);
+}
+
+/**
+ * The telephone's intl-tel-input, as done live on 2026-12-12: open the flag list, pick the country (.first():
+ * the list repeats preferred countries such as us and gb at the top), type the national number, blur. The
+ * flag's title must then end in the dial code ("Israel (...): +972") and the field be valid.
+ */
+async function fillPhone(p: Portal, phone: { iso2: string; dial: string; national: string }): Promise<void> {
+  const s = SEL.personal;
+  const widget = p.find(s.phoneWidget);
+  if ((await widget.count()) !== 1) p.stop('formChanged', 'Telephone: the country list around the field is missing');
+  await widget.locator('.selected-flag').first().click({ timeout: p.stepTimeoutMs });
+  const country = widget.locator(`li.country[data-country-code="${phone.iso2}"]`).first();
+  if (!(await country.count())) p.stop('formChanged', `Telephone: country "${phone.iso2}" is not in the flag list`);
+  await country.click({ timeout: p.stepTimeoutMs });
+  await p.fill(s.telephone, phone.national, 'Telephone');
+  await p.find(s.telephone).evaluate((el) => el.dispatchEvent(new Event('blur', { bubbles: true })));
+  const ok = await waitUntil(async () => {
+    const title = (await widget.locator('.selected-flag').first().getAttribute('title')) ?? '';
+    const valid = await p.find(s.telephone).evaluate((el) => el.classList.contains('ng-valid-ng-intl-tel-input'));
+    return title.includes(`+${phone.dial}`) && valid;
+  }, 5_000);
+  if (!ok) p.stop('formChanged', `Telephone: the portal did not accept the number with country +${phone.dial} (flag title or validity not as seen live)`);
 }
 
 /** The request code from the form's own AngularJS state (ISR-26-017644-01 → ISR-26-017644). Read only. */

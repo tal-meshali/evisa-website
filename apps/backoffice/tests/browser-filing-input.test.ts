@@ -44,6 +44,14 @@ describe('toRunInput', () => {
     expect(() => toRunInput(f, { product: 'evisa-standard', mailbox: 'x@y.test', files })).toThrow(FilingInputError);
     expect(() => toRunInput(f, { product: 'evisa-standard', mailbox: 'x@y.test', files })).toThrow('traveler 2: passport.number is missing');
   });
+  it('fills a missing occupation by age on the arrival date: Employee for an adult, Unemployed at 17', () => {
+    const f = filing([]);
+    delete (f.travelers[0]!.answers as Record<string, unknown>)['occupation'];
+    f.travelers[1]!.answers = { ...f.travelers[1]!.answers, occupation: '', dateOfBirth: '2009-06-15' };
+    f.tripAnswers['trip.arrivalDate'] = '2027-01-10'; // traveler 2 is 17 that day
+    const r = toRunInput(f, { product: 'evisa-standard', mailbox: 'x@y.test', files });
+    expect(r.travelers.map((t) => t.occupation)).toEqual(['Employee', 'Unemployed']);
+  });
   it('prefers the prepared version of a document', () => {
     expect(portalDocument([doc('a', 'photo'), doc('b', 'photo', 'derived')], 'photo')?.documentId).toBe('b');
     expect(portalDocument([doc('a', 'photo', 'derived', { superseded: true }), doc('c', 'photo')], 'photo')?.documentId).toBe('c');

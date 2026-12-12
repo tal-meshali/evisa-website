@@ -3,7 +3,7 @@
  * Pure: no I/O. The files are given as local paths prepared by the caller (`files` map, by document id).
  */
 import { AUTOMATION_CONSENT } from '@evisa/core';
-import type { RunInput, RunTraveler } from '@evisa/portal-runner';
+import { defaultOccupation, type RunInput, type RunTraveler } from '@evisa/portal-runner';
 
 type Answer = string | number | boolean | null | undefined;
 export interface FilingLike {
@@ -39,6 +39,8 @@ export function toRunInput(
   opts: { product: RunInput['product']; mailbox: string; files: ReadonlyMap<string, string> },
 ): RunInput {
   const problems: string[] = [];
+  // No occupation given: Employee from 18 on the arrival date, Unemployed under 18 (owner's rule, 2026-12-12).
+  const ageDate = text(f.tripAnswers['trip.arrivalDate']) || new Date().toISOString().slice(0, 10);
   const travelers: RunTraveler[] = f.travelers.map((tr, i) => {
     const a = tr.answers;
     const photo = portalDocument(tr.documents, 'photo');
@@ -56,7 +58,7 @@ export function toRunInput(
       sex: sex === 'F' || sex === 'M' ? sex : null,
       nationality: text(a['nationality']).toUpperCase(),
       residence: text(a['home.country']).toUpperCase() || null,
-      occupation: text(a['occupation']),
+      occupation: text(a['occupation']) || defaultOccupation(text(a['dateOfBirth']), ageDate) || '',
       mobile: text(a['mobile']),
       passport: {
         type: text(a['passport.type']) || 'ordinary',
