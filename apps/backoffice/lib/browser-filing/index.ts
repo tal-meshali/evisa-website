@@ -278,7 +278,9 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
     if (e.type === 'mailbox' && e.state === 'done' && e.messageId) {
       const key = stepOfKind(e.kind);
       const messageId = e.messageId;
-      if (key) entry.pending.push({ person: false, run: () => filerFromMailbox({ filingId: f.filingId, stepKey: key, messageId }) }); // already done by the panel: refused, fine
+      // Already done by the panel, or a resumed run's second code for a step already done: refused (a result, not
+      // a throw), fine.
+      if (key) entry.pending.push({ person: false, run: () => filerFromMailbox({ filingId: f.filingId, stepKey: key, messageId }) });
     }
     if (e.type === 'reference') {
       entry.reference = e.reference;
@@ -321,8 +323,9 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((r) => { co
 
 /** The real agency mailbox (IMAP, or the development folder): the oldest new message for the step. */
 function agencyMailbox(address: string, allowedHosts: string[]) {
-  return async (kind: 'emailLink' | 'otp', { since, signal }: { since: Date; signal: AbortSignal }): Promise<MailboxFind | null> => {
+  return async (kind: 'emailLink' | 'otp', { since, signal, exclude }: { since: Date; signal: AbortSignal; exclude?: readonly string[] }): Promise<MailboxFind | null> => {
     const source = mailboxSource();
+    const used = new Set(exclude ?? []); // a resumed run's second code: never the first one again
     if (!source) return null;
     while (!signal.aborted) {
       let messages: MailboxMessage[] = [];
@@ -331,7 +334,7 @@ function agencyMailbox(address: string, allowedHosts: string[]) {
       } catch {
         /* a read failure: try again on the next poll */
       }
-      const hit = pickMessages(messages, { kind, address, since, allowedHosts, exclude: new Set() })[0];
+      const hit = pickMessages(messages, { kind, address, since, allowedHosts, exclude: used })[0];
       const value = hit ? (kind === 'emailLink' ? hit.link : hit.code) : null;
       if (hit && value) return { value, messageId: hit.message.id };
       await sleep(POLL_MS, signal);
