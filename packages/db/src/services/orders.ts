@@ -85,7 +85,7 @@ export interface TravelerApplicationView {
   answersVersion: number;
   /** Decrypted answers. Server-side only; send to the browser only for the signed-in owner. */
   answers: Answers;
-  /** Open info request, when the status is needs_info. */
+  /** Open info request, when the status is needs_fixes. */
   infoRequest: { id: string; message: string | null; items: Array<{ type: 'field' | 'document'; key: string; replaced: boolean }> } | null;
   hasDecision: boolean;
 }
@@ -392,7 +392,7 @@ const isAnswerValue = (v: unknown): v is AnswerValue =>
 const PRICE_KEYS: readonly string[] = [WELL_KNOWN_KEYS.dateOfBirth, WELL_KNOWN_KEYS.nationality];
 
 /**
- * After payment the traveler can change only what an agent asked for: the application must be `needs_info`
+ * After payment the traveler can change only what an agent asked for: the application must be `needs_fixes`
  * and every key must be an unreplaced or replaced item of an open info request of this order.
  */
 async function requireRequested(ctx: Ctx, orderId: string, applicationId: string | null, keys: string[], type: 'field' | 'document'): Promise<void> {
@@ -405,11 +405,11 @@ async function requireRequested(ctx: Ctx, orderId: string, applicationId: string
 export { requireRequested };
 
 /**
- * The answers or trip answers of a paid order changed: every application that was already marked ready goes
- * back to draft (through the one status writer, which also clears the filing's ticks), so an agent looks again.
+ * The answers or trip answers of a paid order changed: every request that was already in filing goes back to
+ * paid (through the one status writer, which also clears the filing's ticks), so the checks decide again.
  */
 async function reopenReady(ctx: Ctx, actor: Actor, order: OrderRow, apps: ApplicationRow[]): Promise<void> {
-  for (const a of apps) if (a.status === 'ready_to_submit') await applyTransition(ctx, actor, order, a, 'returnToDraft', { answersChanged: true });
+  for (const a of apps) if (a.status === 'filing') await applyTransition(ctx, actor, order, a, 'recheck', { answersChanged: true });
 }
 
 /** Mark matching items of the open info request as replaced. */
@@ -423,7 +423,7 @@ export async function markInfoItems(ctx: Ctx, applicationId: string, type: 'fiel
 
 /**
  * Save several traveler-level answers with an optimistic version check.
- * Actor: the traveler who owns the order, while the application is draft or needs_info.
+ * Actor: the traveler who owns the order, while the application is draft or needs_fixes.
  * Keys must be traveler-level field keys of the country config (or the reserved `passport.mrz`).
  * Re-encrypts the answers, refreshes the search columns and blind index, marks info-request items as
  * replaced, and (when the order is paid) re-runs the checks. The activity log gets field names only.
@@ -437,8 +437,8 @@ export function saveAnswers(db: Db, actor: Actor, input: { applicationId: string
     requireOwner(actor, order);
     if (order.purgedAt) refuse('order_purged');
     if (!TRAVELER_EDITABLE.includes(app.status)) refuse('not_editable', { status: app.status });
-    // After payment only the info-request path is open: needs_info, and only the fields that were asked for.
-    if (order.paidAt && app.status !== 'needs_info') refuse('not_editable', { status: app.status, reason: 'paid' });
+    // After payment only the info-request path is open: needs_fixes, and only the fields that were asked for.
+    if (order.paidAt && app.status !== 'needs_fixes') refuse('not_editable', { status: app.status, reason: 'paid' });
     if (app.answersVersion !== input.expectedVersion) refuse('version_conflict', { currentVersion: app.answersVersion });
     const config = configFor(ctx, order);
     const validator = compileValidator(config.fields);
@@ -491,7 +491,7 @@ export function saveAnswer(db: Db, actor: Actor, input: { applicationId: string;
 
 /**
  * Save trip-level answers (fields with `level: 'trip'`), versioned by `orders.trip_answers_version`.
- * Allowed while any application of the order is still draft or needs_info.
+ * Allowed while any application of the order is still draft or needs_fixes.
  * Refusals: as `saveAnswers`.
  */
 export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; answers: Record<string, AnswerValue>; expectedVersion: number }): Promise<SaveResult> {
@@ -501,7 +501,7 @@ export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; 
     if (order.purgedAt) refuse('order_purged');
     const apps = await orderApplications(ctx, order.id);
     if (!apps.some((a) => TRAVELER_EDITABLE.includes(a.status))) refuse('not_editable');
-    if (order.paidAt && !apps.some((a) => a.status === 'needs_info')) refuse('not_editable', { reason: 'paid' });
+    if (order.paidAt && !apps.some((a) => a.status === 'needs_fixes')) refuse('not_editable', { reason: 'paid' });
     if (order.tripAnswersVersion !== input.expectedVersion) refuse('version_conflict', { currentVersion: order.tripAnswersVersion });
     const validator = compileValidator(configFor(ctx, order).fields);
     const keys = Object.keys(input.answers ?? {});
@@ -544,7 +544,7 @@ export function saveTripAnswers(db: Db, actor: Actor, input: { orderId: string; 
       // The trip answers belong to every traveler: whoever was already marked ready goes back to draft, and
       // everyone not yet with the government gets a fresh check run for the new trip answers.
       await reopenReady(ctx, actor, order, apps);
-      for (const a of apps) if (TRAVELER_EDITABLE.includes(a.status)) {
+      for (const a of apps) if (a.status === 'paid' || a.status === 'needs_fixes') {
         await markInfoItems(ctx, a.id, 'field', keys);
         await markReadyIfChecksPass(ctx, order, a.id, await runChecksIn(ctx, actor, order, a, 'traveler_edit'));
       }

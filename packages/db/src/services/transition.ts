@@ -14,8 +14,10 @@ export interface TransitionExtra {
   checksRerun?: boolean;
   /** recordDecision: id of the decision row written in this transaction. */
   decisionId?: string;
-  /** returnToDraft: the answers or trip answers changed in this transaction. */
+  /** recheck: the answers or trip answers changed in this transaction. */
   answersChanged?: boolean;
+  /** acknowledge: `mailbox:<Message-ID>` or `staff:<staff id>`. */
+  basis?: string;
 }
 
 /**
@@ -39,8 +41,10 @@ export async function applyTransition(
     facts.latestCheckRun = run
       ? { failuresWithoutOverride: run.failuresWithoutOverride, current: run.run.answersVersion === app.answersVersion && run.run.tripAnswersVersion === order.tripAnswersVersion }
       : null;
-  } else if (command === 'returnToDraft') {
+  } else if (command === 'recheck') {
     facts.answersChanged = !!extra.answersChanged;
+  } else if (command === 'acknowledge') {
+    facts.acknowledgementBasis = extra.basis ?? null;
   } else if (command === 'markSubmitted') {
     const [filing] = app.filingId ? await ctx.tx.select().from(filings).where(eq(filings.id, app.filingId)) : [];
     if (filing) {
@@ -78,7 +82,7 @@ export async function applyTransition(
   app.status = decision.to;
   // Leaving "ready" for anything but "submitted" means the details will change: what was done on the portal
   // for the old details no longer counts.
-  if (decision.from === 'ready_to_submit' && decision.to !== 'submitted' && app.filingId) await resetFilingSteps(ctx, actor, order, app.filingId);
+  if (decision.from === 'filing' && decision.to !== 'submitted' && app.filingId) await resetFilingSteps(ctx, actor, order, app.filingId);
   return { from: decision.from, to: decision.to };
 }
 

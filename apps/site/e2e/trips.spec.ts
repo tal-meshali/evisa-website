@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import pg from 'pg';
 import { expectAccessible, signIn } from './helpers';
 
-// Seed order: traveler3 has a Morocco order whose first traveler needs_info (given names);
+// Seed order: traveler3 has a Morocco order whose first traveler needs_fixes (given names);
 // traveler6 has an approved Morocco order with a decision file.
 const NEEDS_INFO = 'traveler3@example.test';
 const APPROVED = 'traveler6@example.test';

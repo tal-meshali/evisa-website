@@ -23,8 +23,8 @@ describe('service vocabulary', () => {
 
 describe('queue filters', () => {
   it('keeps only known values and round-trips through the query string', () => {
-    const f = parseQueueFilters({ status: 'ready_to_submit', country: 'LK', page: '2', q: 'TESTER' }, ['LK', 'VN']);
-    expect(f.status).toBe('ready_to_submit');
+    const f = parseQueueFilters({ status: 'filing', country: 'LK', page: '2', q: 'TESTER' }, ['LK', 'VN']);
+    expect(f.status).toBe('filing');
     expect(f.country).toBe('LK');
     const again = parseQueueFilters(Object.fromEntries(new URLSearchParams(queueQueryString(f, { includeQ: true }))), ['LK', 'VN']);
     expect(again).toEqual(f);

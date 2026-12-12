@@ -66,6 +66,8 @@ export function QueueBoard(props: QueueBoardProps) {
 
   const empty = !view.anyPaid
     ? t('queue.empty.none')
+    : view.tasksOnly && !fromPost && !view.passportMiss && Object.keys(props.filters).length === 0
+      ? <>{t('queue.empty.tasks')}{' '}<Link href="/applications?view=all">{t('queue.empty.showAll')}</Link></>
     : view.passportMiss || (fromPost && view.groups.length === 0)
       ? <>{t('queue.empty.passport')}{' '}<Link href={props.clearHref}>{t('queue.filter.clear')}</Link></>
       : (

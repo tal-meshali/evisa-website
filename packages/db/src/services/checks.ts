@@ -2,9 +2,11 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { runApplicationChecks, type Actor, type CheckOutcome } from '@evisa/core';
 import type { Db } from '../client';
 import { refuse } from '../errors';
-import { applications, checkResults, checkRuns, documents } from '../schema';
+import { applications, checkResults, checkRuns, documents, infoRequests } from '../schema';
+import { raiseAttentionIn, settleAttentionIn } from './attention';
+import { openFixRequest } from './fixes';
 import {
-  configFor, dataKey, inTx, knownSensitive, latestRun, loadApplication, logActivity, needUuid, readAnswers, readTripAnswers, refuseSensitiveText,
+  configFor, configOrNone, dataKey, inTx, knownSensitive, latestRun, loadApplication, logActivity, needUuid, readAnswers, readTripAnswers, refuseSensitiveText,
   requireOwner, requireStaff, today, type ApplicationRow, type Ctx, type OrderRow,
 } from './internal';
 import { applyTransition } from './transition';
@@ -65,21 +67,66 @@ export async function runChecksIn(ctx: Ctx, actor: Actor, order: OrderRow, app: 
   };
 }
 
-/** The system actor that marks an application ready when its checks pass (Tal 2026-12-05). */
+/** The system actor that moves a request on when its checks ran (Tal 2026-12-05). */
 export const AUTO_READY_ACTOR: Actor = { kind: 'system', id: 'auto-ready' };
 
 /**
- * After the checks that follow the customer's own action (payment, an edit, an answered info request): a paid
- * application in draft whose latest run has no failure is marked ready by the system, so filing starts without
- * waiting for a person. A failure leaves it in draft for staff. Returns true when it was marked.
+ * After the checks that follow the customer's own action (payment, an edit, an answered fix request), a paid
+ * request moves on without a person (plan, "How an order runs", step 2):
+ *   - no failure: it goes to filing, so the browser run starts;
+ *   - a failure the customer can fix (a field or a document of the form): a fix request is opened for exactly
+ *     those items and the customer is emailed the fix link (needs_fixes);
+ *   - a failure the customer cannot fix through the form (a trip date outside the apply window, for example):
+ *     it stays paid and a "needs attention" task is raised for staff.
+ * Returns the status it moved to, or null when it stayed where it was. Off when `autoReady` is off.
  */
-export async function markReadyIfChecksPass(ctx: Ctx, order: OrderRow, applicationId: string, run: CheckRunView): Promise<boolean> {
-  if (!ctx.deps.autoReady || !order.paidAt || run.failuresWithoutOverride > 0) return false;
+export async function settleAfterChecks(ctx: Ctx, order: OrderRow, applicationId: string, run: CheckRunView): Promise<'filing' | 'needs_fixes' | null> {
+  if (!ctx.deps.autoReady || !order.paidAt) return null;
   const [app] = await ctx.tx.select().from(applications).where(eq(applications.id, applicationId)).for('update');
-  if (!app || app.status !== 'draft') return false;
-  await applyTransition(ctx, AUTO_READY_ACTOR, order, app, 'markReady');
-  await logActivity(ctx, AUTO_READY_ACTOR, { action: 'application.auto_ready', orderId: order.id, applicationId: app.id, meta: { runId: run.runId, trigger: run.trigger } });
-  return true;
+  if (!app || app.status !== 'paid') return null;
+  if (run.failuresWithoutOverride === 0) {
+    await applyTransition(ctx, AUTO_READY_ACTOR, order, app, 'markReady');
+    await logActivity(ctx, AUTO_READY_ACTOR, { action: 'application.auto_ready', orderId: order.id, applicationId: app.id, meta: { runId: run.runId, trigger: run.trigger } });
+    await settleAttentionIn(ctx, AUTO_READY_ACTOR, { applicationId: app.id }, ['checks_failed'], 'The checks pass now.');
+    return 'filing';
+  }
+  const config = configOrNone(ctx, order);
+  const failures = run.results.filter((r) => r.result === 'fail' && !r.override);
+  const items = new Map<string, { type: 'field' | 'document'; key: string; label: string }>();
+  let fixable = !!config;
+  for (const f of failures) {
+    let item: { type: 'field' | 'document'; key: string; label: string } | null = null;
+    if (f.fieldKey?.startsWith('document.')) {
+      const spec = config?.documents.find((d) => d.kind === f.fieldKey!.slice('document.'.length));
+      if (spec) item = { type: 'document', key: spec.kind, label: spec.label.en };
+    } else if (f.fieldKey) {
+      const field = config?.fields.find((x) => x.key === f.fieldKey);
+      if (field) item = { type: 'field', key: field.key, label: field.label.en };
+    } else if (f.documentId) {
+      const [doc] = await ctx.tx.select({ kind: documents.kind }).from(documents).where(eq(documents.id, f.documentId));
+      const spec = config?.documents.find((d) => d.kind === doc?.kind);
+      if (spec) item = { type: 'document', key: spec.kind, label: spec.label.en };
+    }
+    if (!item) { fixable = false; break; }
+    items.set(`${item.type}:${item.key}`, item);
+  }
+  const [open] = await ctx.tx.select({ id: infoRequests.id }).from(infoRequests).where(and(eq(infoRequests.applicationId, app.id), isNull(infoRequests.resolvedAt)));
+  if (!fixable || items.size === 0 || open) {
+    await raiseAttentionIn(ctx, AUTO_READY_ACTOR, {
+      kind: 'checks_failed', orderId: order.id, applicationId: app.id, basis: `checks:${run.runId}`,
+      detail: `Checks failed and the customer cannot fix them through the form: ${[...new Set(failures.map((f) => f.rule))].join(', ')}`,
+    });
+    return null;
+  }
+  const list = [...items.values()];
+  await openFixRequest(ctx, AUTO_READY_ACTOR, order, app, { items: list, labels: list.map((i) => i.label), message: '', templateKey: null }, { basis: `checks:${run.runId}` });
+  await logActivity(ctx, AUTO_READY_ACTOR, { action: 'application.auto_fix_request', orderId: order.id, applicationId: app.id, meta: { runId: run.runId, trigger: run.trigger, items: list.length } });
+  return 'needs_fixes';
+}
+
+/** As `settleAfterChecks`; true when the request went to filing. */
+export async function markReadyIfChecksPass(ctx: Ctx, order: OrderRow, applicationId: string, run: CheckRunView): Promise<boolean> {
+  return (await settleAfterChecks(ctx, order, applicationId, run)) === 'filing';
 }
 
 /**

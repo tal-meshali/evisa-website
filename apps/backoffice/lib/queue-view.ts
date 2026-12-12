@@ -7,7 +7,7 @@ import 'server-only';
 import { offered, offeredCountries } from './countries';
 import { deadlineView, type AppStatus, type DeadlineView } from './deadline';
 import { formatIsoDate, listName } from './format';
-import { groupByOrder, hasAnyFilter, queueQueryString, STATUSES, type QueueFilters } from './mapping';
+import { groupByOrder, hasAnyFilter, onlyNeedsPerson, queueQueryString, STATUSES, type QueueFilters } from './mapping';
 import { queueEverything, queuePage, QUEUE_ORDERS_PER_PAGE, staffList, type QueueRow, type StaffActor } from './services';
 import { t, tn } from '../messages/en';
 
@@ -18,6 +18,8 @@ export interface QueueRowView {
   lead: boolean;
   status: AppStatus;
   failedChecks: string | null;
+  /** What waits for a person on this request, in words; null when the automation has it. */
+  task: { kind: 'captcha' | 'payment' | 'attention'; label: string } | null;
 }
 export interface QueueGroupView {
   orderId: string;
@@ -38,6 +40,10 @@ export interface QueueView {
   groups: QueueGroupView[];
   counts: Record<AppStatus, number>;
   countAll: number;
+  /** Requests waiting for a person (other filters applied): the three kinds of staff task. */
+  tasks: { captcha: number; payment: number; attention: number; total: number };
+  /** True when the list shows only requests waiting for a person. */
+  tasksOnly: boolean;
   tiles: { overdue: number; dueToday: number; unassigned: number; perAgent: Array<{ staffId: string; name: string; open: number }> };
   anyPaid: boolean;
   footer: string | null;
@@ -53,7 +59,7 @@ export interface QueueView {
   capped: boolean;
 }
 
-const OPEN = new Set<AppStatus>(['draft', 'needs_info', 'ready_to_submit']);
+const OPEN = new Set<AppStatus>(['paid', 'needs_fixes', 'filing']);
 
 export async function buildQueueView(actor: StaffActor, f: QueueFilters, term: string | undefined, now: Date): Promise<QueueView> {
   const [page, everything] = await Promise.all([queuePage(actor, f, term), queueEverything(actor)]);
@@ -88,7 +94,8 @@ export async function buildQueueView(actor: StaffActor, f: QueueFilters, term: s
         name: listName(r.surname, r.givenNames) || t('queue.noName'),
         lead: r.isLead && r.travelers > 1,
         status: r.status,
-        failedChecks: r.failedChecks > 0 && r.status === 'draft' ? tn('queue.checksFailed', r.failedChecks) : null,
+        failedChecks: r.failedChecks > 0 && r.status === 'paid' ? tn('queue.checksFailed', r.failedChecks) : null,
+        task: r.task ? { kind: r.task, label: r.task === 'attention' && r.attention.length ? r.attention.map((k) => t(`attention.kind.${k}`)).join(', ') : t(`queue.task.${r.task}`) } : null,
       })),
       country: config?.content.name.en ?? first.countryCode,
       unit: first.travelers > 1 && unit ? t(`queue.unit.${unit}`) : null,
@@ -111,6 +118,8 @@ export async function buildQueueView(actor: StaffActor, f: QueueFilters, term: s
   return {
     groups,
     counts: page.result.counts,
+    tasks: page.result.tasks,
+    tasksOnly: onlyNeedsPerson(f, term),
     countAll: STATUSES.reduce((sum, s) => sum + (page.result.counts[s] ?? 0), 0),
     tiles: {
       ...everything.tiles,

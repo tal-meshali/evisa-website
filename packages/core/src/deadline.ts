@@ -1,7 +1,7 @@
 /**
  * Filing deadline: the earlier of
  *  - our promise: `filingPromiseHours` working hours after payment (Sunday to Thursday, start to cutoff,
- *    Asia/Jerusalem by default from POLICY.workWeek); this clock pauses while an application is in needs_info;
+ *    Asia/Jerusalem by default from POLICY.workWeek); this clock pauses while an application is in needs_fixes;
  *  - the country's last safe apply date (cutoff hour on that date, moved back to a working day); never pauses.
  */
 import type { Timing } from '@evisa/countries';
@@ -52,7 +52,7 @@ export function computeFilingDeadline(input: {
 }
 
 /**
- * Pause the promise clock (an application entered needs_info). Returns the working time still left.
+ * Pause the promise clock (an application entered needs_fixes). Returns the working time still left.
  * While paused only the country's hard deadline applies.
  */
 export function pausePromise(input: {
@@ -69,7 +69,7 @@ export function pausePromise(input: {
 }
 
 /**
- * Resume the promise clock (no application is in needs_info any more).
+ * Resume the promise clock (no application is in needs_fixes any more).
  * A promise that was already overdue when paused (remaining 0) keeps its old deadline.
  */
 export function resumePromise(input: {

@@ -24,7 +24,7 @@ business time zone is `POLICY.workWeek.timeZone` (`Asia/Jerusalem`). Results car
 ```ts
 interface Actor { kind: 'traveler' | 'staff' | 'system'; id: string; role?: 'agent' | 'admin'; mfaVerifiedAt?: Date }
 SYSTEM_ACTOR(name): Actor
-type ApplicationStatus = 'draft' | 'needs_info' | 'ready_to_submit' | 'submitted' | 'approved' | 'rejected'   // APPLICATION_STATUSES
+type ApplicationStatus = 'draft' | 'needs_fixes' | 'filing' | 'submitted' | 'approved' | 'rejected'   // APPLICATION_STATUSES
 type Command = 'requestInfo' | 'travelerResolved' | 'markReady' | 'returnToDraft' | 'markSubmitted' | 'recordDecision'   // COMMANDS
 type AnswerValue = string | number | boolean | null
 type Answers = Record<string, AnswerValue>      // flat: the config field key ("passport.number") is the property name
@@ -46,7 +46,7 @@ MRZ lines joined by `\n`.
 decideTransition(facts: TransitionFacts, command: Command):
   { ok: true; from; to } | { ok: false; reason: TransitionRefusal }
 TRANSITIONS            // per command: allowed `from` and `to` statuses
-TRAVELER_EDITABLE      // ['draft', 'needs_info']
+TRAVELER_EDITABLE      // ['draft', 'needs_fixes']
 FINAL_STATUSES         // ['approved', 'rejected']
 ```
 
@@ -54,11 +54,11 @@ Pure decision. `TransitionFacts` is `{ status, actor, orderPaid }` plus what the
 
 | Command | From → to | Facts used | Refusal codes |
 |---|---|---|---|
-| `requestInfo` | draft, ready_to_submit → needs_info | `infoRequestCreated` | `staff_required`, `mfa_required`, `info_request_missing` |
-| `travelerResolved` | needs_info → draft | `unreplacedInfoItems`, `checksRerun` | `traveler_required`, `info_items_not_replaced`, `checks_not_rerun` |
-| `markReady` | draft → ready_to_submit | `latestCheckRun: { failuresWithoutOverride, current? } \| null` (`current: false` = run made for older answers or trip answers) | `staff_required`, `mfa_required`, `no_check_run`, `checks_stale`, `check_failures` |
-| `returnToDraft` | ready_to_submit → draft | `answersChanged` (any actor; it follows from an edit after payment, never a person's choice) | `illegal_transition` when nothing changed |
-| `markSubmitted` | ready_to_submit → submitted | `filing: { governmentReference, byHandSteps: [{ done, doneByKind }] }` | `staff_required`, `mfa_required`, `filing_missing`, `by_hand_step_not_ticked`, `by_hand_step_not_ticked_by_staff`, `government_reference_missing` |
+| `requestInfo` | draft, filing → needs_fixes | `infoRequestCreated` | `staff_required`, `mfa_required`, `info_request_missing` |
+| `travelerResolved` | needs_fixes → draft | `unreplacedInfoItems`, `checksRerun` | `traveler_required`, `info_items_not_replaced`, `checks_not_rerun` |
+| `markReady` | draft → filing | `latestCheckRun: { failuresWithoutOverride, current? } \| null` (`current: false` = run made for older answers or trip answers) | `staff_required`, `mfa_required`, `no_check_run`, `checks_stale`, `check_failures` |
+| `returnToDraft` | filing → draft | `answersChanged` (any actor; it follows from an edit after payment, never a person's choice) | `illegal_transition` when nothing changed |
+| `markSubmitted` | filing → submitted | `filing: { governmentReference, byHandSteps: [{ done, doneByKind }] }` | `staff_required`, `mfa_required`, `filing_missing`, `by_hand_step_not_ticked`, `by_hand_step_not_ticked_by_staff`, `government_reference_missing` |
 | `recordDecision` | submitted → approved or rejected | `decision: { outcome, governmentReference, decisionDate, fileSha256 }` | `staff_required`, `mfa_required`, `decision_missing`, `decision_incomplete` |
 
 Every command: wrong starting status → `illegal_transition`; unpaid order → `order_not_paid`. "Staff" means
@@ -114,7 +114,7 @@ promiseDeadlineWithPauses(paidAt, hours, pauses: [{ from, to | null }]): Date | 
 - Promise deadline = `timing.filingPromiseHours` working hours after payment.
 - Hard deadline = the country's last safe apply date (`arrival − latestDaysBeforeArrival`) at 17:00, moved
   back to the previous working day when that date is a Friday or Saturday. It never pauses.
-- Filing deadline = the earlier of the two. While paused (needs_info) only the hard deadline applies.
+- Filing deadline = the earlier of the two. While paused (needs_fixes) only the hard deadline applies.
 
 ## Timing rules (`timing.ts`)
 

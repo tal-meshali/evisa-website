@@ -33,10 +33,10 @@ TEST_DATABASE_ADMIN_URL=postgres://evisa:evisa@127.0.0.1:5432/postgres          
 
 **2. After payment, travelers edit only through an info request (B2).** `saveAnswers`, `saveAnswer`,
 `saveTripAnswers`, `recordPassportScan` and traveler `registerDocument` on a paid order refuse
-`not_editable { reason: 'paid' }` unless the application is `needs_info`, and then only for the field keys /
+`not_editable { reason: 'paid' }` unless the application is `needs_fixes`, and then only for the field keys /
 document kinds the open request names (`{ reason: 'not_requested', key }`). Trip answers: only requested trip
-fields, while some traveler of the order is `needs_info`. Unpaid drafts are unchanged.
-- An edit to trip answers after payment sends every `ready_to_submit` traveler of the order back to `draft`
+fields, while some traveler of the order is `needs_fixes`. Unpaid drafts are unchanged.
+- An edit to trip answers after payment sends every `filing` traveler of the order back to `draft`
   (internal command `returnToDraft`, logged `status.returnToDraft`, outbox `application.status_changed`) and
   re-runs the checks. `transition()` does not accept `returnToDraft`.
 - `markReady` refuses **`checks_stale`** when the latest check run was made for older answers or trip answers
@@ -72,7 +72,7 @@ government reference is then found only by its exact value (case, spaces and das
   same gateway reference for two orders is `payment_mismatch { reason: 'provider_ref_used_for_another_order' }`.
 - Paid after the country's last safe filing moment: `admin.alert { kind: 'paid_after_last_safe_filing' }`.
 
-**6. Filing checklist (S4).** When an application leaves `ready_to_submit` for anything but `submitted`
+**6. Filing checklist (S4).** When an application leaves `filing` for anything but `submitted`
 (`requestInfo`, or a trip edit), its filing's ticks are cleared (logged `filing.steps_reset`); the payment step
 keeps its tick when a government fee payment was recorded. The agent ticks the steps again.
 
@@ -357,8 +357,8 @@ Notes:
   answers). Send the returned `version` as the next `expectedVersion`. Only keys the config declares at that
   level are accepted. Saving a field or uploading a document named in an open info request marks that item
   replaced. **After payment** a traveler can only change what an open info request names, while that traveler
-  is `needs_info` (trip fields: while any traveler is), and each such save re-runs the checks; a trip edit sends
-  `ready_to_submit` travelers back to `draft`. Any change that can move the price (trip, product, travelers,
+  is `needs_fixes` (trip fields: while any traveler is), and each such save re-runs the checks; a trip edit sends
+  `filing` travelers back to `draft`. Any change that can move the price (trip, product, travelers,
   date of birth, nationality) drops the frozen price of an unpaid order.
 - **Trip dates.** `saveTripAnswers` copies the country's arrival and exit keys (`tripDateKeys(config)` from
   `@evisa/countries`) into `orders.arrival_date` and `orders.exit_date`; `updateTrip` and `createDraftOrder`
@@ -426,7 +426,7 @@ Files are stored unchanged under `orders/<orderId>/<documentId>.<ext>` (extensio
 | `issueDecisionLink` | owner | `{ decisionId }` or `{ applicationId }` | `{ url, expiresAt, mime, sha256, outcome }` |
 
 - A traveler upload must name a document kind of the country config, match its `accept` list and `maxBytes`
-  (and its bytes must be the type claimed in `mime`), and the application must be `draft`, or `needs_info` with
+  (and its bytes must be the type claimed in `mime`), and the application must be `draft`, or `needs_fixes` with
   that kind requested once the order is paid. Refusals: `unknown_document_kind` `document_type_not_accepted`
   `document_too_large` `not_editable` `order_purged`. A new upload of the same kind supersedes the old one.
 - `state` is always `accepted`: image checks (photo size, face, background) are not built.
@@ -500,9 +500,9 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
 | `resolveFormReport` | admin | `{ formReportId, note? }` | | `conflict` (already resolved) `sensitive_data_in_text` |
 | `recordRefund` | admin | see [payment](#payment) | | |
 
-- **Statuses.** `draft → needs_info → draft`, `draft → ready_to_submit → submitted → approved | rejected`,
-  `ready_to_submit → needs_info`, and `ready_to_submit → draft` when the trip answers change after payment
-  (internal; not a command the apps call). Leaving `ready_to_submit` for anything but `submitted` clears the
+- **Statuses.** `draft → needs_fixes → draft`, `draft → filing → submitted → approved | rejected`,
+  `filing → needs_fixes`, and `filing → draft` when the trip answers change after payment
+  (internal; not a command the apps call). Leaving `filing` for anything but `submitted` clears the
   filing's ticks. `transition(db, actor, { command: 'requestInfo' | 'travelerResolved' |
   'markReady' | 'markSubmitted' | 'recordDecision', ... })` and the named calls are the same code.
 - **`overrideCheck`** needs a reason and applies to one failed result of the latest run. A new run (after any
@@ -517,7 +517,7 @@ Actor: staff with a verified second factor. "Admin" means the staff row's role i
   each recording who and when. A by-hand step can be ticked only by a signed-in staff member; no system
   actor can tick it, and a CHECK constraint enforces the same in the database. `undo` reverses only the
   last ticked step. The payment step is ticked only by `recordGovFeePayment`. All travelers of the filing
-  must be `ready_to_submit` first.
+  must be `filing` first.
 - **`setGovernmentReference`** refuses a reference already used on another filing (`reference_duplicate`,
   with the other order's number; checked under a lock, so two filings cannot race to the same reference) and a
   reference that equals or contains a passport number or date of birth of any traveler on the order
@@ -604,8 +604,8 @@ Enforced in Postgres as well as in code (`migrations/0002_guards.sql`):
 - `applications.status` changes only inside a transaction that set `evisa.transition` to
   `<applicationId>:<newStatus>`; only the transition writer does.
 - `approved` or `rejected` requires a decision row; `submitted` requires the application's filing to hold the
-  same government reference and every by-hand step ticked by staff; `ready_to_submit` requires a check run for
-  the current answers version; `ready_to_submit → draft` is legal (an edit after "ready").
+  same government reference and every by-hand step ticked by staff; `filing` requires a check run for
+  the current answers version; `filing → draft` is legal (an edit after "ready").
 - Encrypted answers cannot be rewritten once an application is submitted or decided (only nulled by the purge).
 - `order_lines` rows can be deleted only while the order is unpaid; never truncated.
 - `activity_log`, `access_log` and `decisions` are insert-only (no update, delete or truncate).

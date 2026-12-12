@@ -133,7 +133,9 @@ export const decisions = pgTable('decisions', {
   govReference: text('gov_reference').notNull(),
   decisionDate: date('decision_date').notNull(),
   documentId: uuid('document_id').notNull(),
-  recordedBy: uuid('recorded_by').notNull(),
+  /** Null when the mailbox watcher recorded it; then `recordedBasis` is `mailbox:<Message-ID>`. */
+  recordedBy: uuid('recorded_by'),
+  recordedBasis: text('recorded_basis'),
   createdAt: ts('created_at').notNull().defaultNow(),
 });
 
@@ -165,11 +167,13 @@ export const checkResults = pgTable('check_results', {
 export const infoRequests = pgTable('info_requests', {
   id: id(),
   applicationId: uuid('application_id').notNull(),
-  fromStatus: text('from_status').$type<'draft' | 'ready_to_submit'>().notNull(),
+  fromStatus: text('from_status').$type<'paid' | 'filing' | 'submitted' | 'in_process'>().notNull(),
   items: jsonb('items').$type<InfoRequestItem[]>().notNull(),
   templateKey: text('template_key'),
   message: text('message'),
-  createdBy: uuid('created_by').notNull(),
+  /** Null when the system opened the request (failed checks at payment); then `createdBasis` says why. */
+  createdBy: uuid('created_by'),
+  createdBasis: text('created_basis'),
   createdAt: ts('created_at').notNull().defaultNow(),
   resolvedAt: ts('resolved_at'),
 });
@@ -384,8 +388,47 @@ export const orderPriceOptions = pgTable('order_price_options', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
+export const ATTENTION_KINDS = [
+  'run_stopped', 'checks_failed', 'email_unmatched', 'email_unrecognised', 'government_correction',
+  'decision_email', 'resubmit_correction', 'no_news', 'mailbox_unreadable',
+] as const;
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+
+/** "Needs attention" (0011): the automation stopped and a person must look. No personal values. */
+export const attentionFlags = pgTable('attention_flags', {
+  id: id(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+  kind: text('kind').$type<AttentionKind>().notNull(),
+  orderId: uuid('order_id'),
+  applicationId: uuid('application_id'),
+  filingId: uuid('filing_id'),
+  countryCode: text('country_code'),
+  detail: text('detail'),
+  basis: text('basis'),
+  raisedBy: text('raised_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  resolvedAt: ts('resolved_at'),
+  resolvedBy: uuid('resolved_by'),
+  resolution: text('resolution'),
+});
+
+export const GOVERNMENT_EMAIL_KINDS = ['received', 'in_process', 'correction', 'approved', 'rejected'] as const;
+export type GovernmentEmailKind = (typeof GOVERNMENT_EMAIL_KINDS)[number];
+
+/** Government emails the mailbox watcher handled (0011). Insert-only; never the subject or the body. */
+export const mailboxEvents = pgTable('mailbox_events', {
+  messageId: text('message_id').primaryKey(),
+  receivedAt: ts('received_at').notNull(),
+  sender: text('sender').notNull(),
+  countryCode: text('country_code'),
+  kind: text('kind').$type<GovernmentEmailKind | 'unrecognised' | 'unmatched'>().notNull(),
+  filingId: uuid('filing_id'),
+  outcome: text('outcome').notNull(),
+  handledAt: ts('handled_at').notNull().defaultNow(),
+});
+
 export const TABLES = {
   users, staff, orders, applications, filings, filingSteps, documents, checkRuns, checkResults, infoRequests,
   decisions, orderLines, priceSnapshots, payments, refunds, govFeePayments, activityLog, accessLog, consents,
-  countryState, outbox, emailLog, formReports, rateLimits, decisionReasons, servicePriceRules, orderPriceOptions,
+  countryState, outbox, emailLog, formReports, rateLimits, decisionReasons, servicePriceRules, orderPriceOptions, attentionFlags, mailboxEvents,
 } as const;
