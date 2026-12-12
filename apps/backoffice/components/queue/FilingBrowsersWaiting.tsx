@@ -23,6 +23,7 @@ export function FilingBrowsersWaiting() {
               <br />
               <span className="dv-data">{r.orderNo}</span> · {t(kind === 'payment' ? 'browser.queue.payment' : 'browser.queue.captcha')}{' '}
               <Link href={detailHref(r.orderNo, r.applicationId, 'submission')} data-testid="browser-waiting-open">{t('browser.queue.open')}</Link>
+              {kind === 'captcha' && r.status === 'running' ? <>{' · '}<Link href={`/filings/${r.filingId}/captcha`} data-testid="browser-waiting-phone">{t('browser.phone')}</Link></> : null}
             </span>
           );
         })}

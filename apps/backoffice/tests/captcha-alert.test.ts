@@ -1,14 +1,23 @@
 /** The CAPTCHA push (lib/browser-filing/alert.ts). No network: fetch is a stub. */
 import { describe, expect, it } from 'vitest';
-import { captchaAlert, sendAlert } from '@/lib/browser-filing/alert';
+import { alertLinkBase, captchaAlert, sendAlert } from '@/lib/browser-filing/alert';
 
-const alert = captchaAlert({ country: 'Morocco', orderNo: 'EV-1001', applicationId: 'app-7', backofficeUrl: 'http://bo.test/' });
+const FILING = '7d9c1a52-3a43-4a8e-9a55-0c1f8f1b2a10';
+const alert = captchaAlert({ country: 'Morocco', orderNo: 'EV-1001', filingId: FILING, linkBase: 'http://bo.test/' });
 
 describe('CAPTCHA alert', () => {
-  it('says which request and links to it, with ids only', () => {
-    expect(alert.click).toBe('http://bo.test/orders/EV-1001/app-7');
-    expect(alert.body).toBe('CAPTCHA waiting: Morocco request EV-1001, open http://bo.test/orders/EV-1001/app-7');
+  it('says which request and links to the phone page that solves it, with ids only', () => {
+    expect(alert.click).toBe(`http://bo.test/filings/${FILING}/captcha`);
+    expect(alert.body).toBe(`CAPTCHA waiting: Morocco request EV-1001. Solve it from your phone: http://bo.test/filings/${FILING}/captcha`);
     expect(alert.title).toBe('CAPTCHA waiting');
+  });
+
+  it('links from BO_ALERT_LINK_BASE when set, else BACKOFFICE_URL, else localhost', () => {
+    expect(alertLinkBase({ BO_ALERT_LINK_BASE: 'http://192.168.1.20:3001/', BACKOFFICE_URL: 'http://localhost:3001' })).toBe('http://192.168.1.20:3001');
+    expect(alertLinkBase({ BO_ALERT_LINK_BASE: '  ', BACKOFFICE_URL: 'https://bo.example.test' })).toBe('https://bo.example.test');
+    expect(alertLinkBase({ BO_ALERT_LINK_BASE: 'javascript:alert(1)', BACKOFFICE_URL: 'not a url' })).toBe('http://localhost:3001');
+    expect(alertLinkBase({})).toBe('http://localhost:3001');
+    expect(captchaAlert({ country: 'Morocco', orderNo: 'EV-1', filingId: FILING, linkBase: alertLinkBase({ BO_ALERT_LINK_BASE: 'http://10.0.0.5:3001' }) }).click).toBe(`http://10.0.0.5:3001/filings/${FILING}/captcha`);
   });
 
   it('posts a plain-text body with Title and Click headers', async () => {

@@ -22,7 +22,7 @@ import {
   recordDecision, recordGovFeePayment, recordRefund, registerDocument, reportFormChanged, requestInfo, resolveFormReport, runChecks, schema,
   listAttention, raiseAttention, resolveAttention, type AttentionView, type RaiseAttention,
   applyGovernmentEmail, handledMessages, listWatchedFilings, raiseNoNewsAlarms, WATCHER_ACTOR, type GovernmentEmailInput, type WatchedFiling,
-  setCountryState, setGovernmentReference, tickFilingStep, completeMailboxStep, FILER_ID, listFilingsToFile, startAutoFiling,
+  setCountryState, setGovernmentReference, tickFilingStep, completeMailboxStep, FILER_ID, listFilingsToFile, startAutoFiling, recordLiveView,
   type ActivityEntry, type ApplicationDetail, type CheckResultView, type CheckRunView, type Db, type DocumentView, type FilingStepView, type FilingView,
   type FormReportView, type InfoRequestPreview, type OrderMoney, type OrderOverview, type QueueResult, type QueueRow, type RefusalCode, type StaffView,
 } from '@evisa/db';
@@ -275,6 +275,8 @@ export const watcherNoNews = () => run((d) => raiseNoNewsAlarms(d, WATCHER_ACTOR
 export const watcherAttention = (input: RaiseAttention) => run((d) => raiseAttention(d, WATCHER_ACTOR, input));
 
 /** The order of a filing; writes no access row; unpaid orders are `not_found` (the pop-out's first read). */
+/** Tal 2026-12-12: the live CAPTCHA view of the filing browser was opened or closed by this staff member (no frame is stored). */
+export const logLiveView = (actor: StaffActor, input: { filingId: string; event: 'opened' | 'closed' }) => run((d) => recordLiveView(d, actor, input));
 export const filingOrder = (actor: StaffActor, filingId: string): Promise<Result<FilingOrderRef>> => run((d) => getFilingOrder(d, actor, { filingId }));
 /** Open paid orders of a country, for the Live/Draft confirmation. */
 export const openOrderCount = (actor: StaffActor, countryCode: string): Promise<Result<{ countryCode: string; openOrders: number }>> => run((d) => countOpenOrders(d, actor, { countryCode }));

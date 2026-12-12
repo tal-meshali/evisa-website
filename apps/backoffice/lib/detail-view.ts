@@ -119,6 +119,8 @@ export function activityWords(e: ActivityLike, labelOf: (key: string) => string)
     case 'filing.resubmitted': return done(t('activity.resubmitted'));
     case 'filing.in_process': return done(t('activity.inProcess'));
     case 'filing.auto_run_started': return done(t('activity.autoRun'));
+    case 'filing.live_view_opened': return done(t('activity.liveOpened', { name: who }));
+    case 'filing.live_view_closed': return done(t('activity.liveClosed', { name: who }));
     case 'application.auto_ready': return done(t('activity.autoReadyMove'));
     case 'application.auto_fix_request': return action(t('activity.autoFix', { items: fields }));
     case 'mailbox.government_email': return done(t('activity.govEmail', { kind: text(m.kind) }));

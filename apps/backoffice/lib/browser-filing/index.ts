@@ -36,8 +36,9 @@ import {
   documentLink, filerAttention, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
   type FilingView, type StaffActor,
 } from '../services';
-import { captchaAlert, sendAlert } from './alert';
+import { alertLinkBase, captchaAlert, sendAlert } from './alert';
 import { FilingInputError, portalDocument, toRunInput } from './input';
+import { LiveHub, type LivePage } from './live-core';
 
 type Page = Parameters<NonNullable<Parameters<typeof runFiling>[2]['onPage']>>[0];
 
@@ -93,8 +94,20 @@ interface RunEntry extends BrowserRunView {
 }
 
 /** One registry per server process (kept across hot reloads in development). */
-const g = globalThis as unknown as { __evisaBrowserRuns?: Map<string, RunEntry>; __evisaAutoFiler?: ReturnType<typeof setInterval>; __evisaDebugPort?: number };
+const g = globalThis as unknown as { __evisaBrowserRuns?: Map<string, RunEntry>; __evisaAutoFiler?: ReturnType<typeof setInterval>; __evisaDebugPort?: number; __evisaLiveHub?: LiveHub };
 const runs = (g.__evisaBrowserRuns ??= new Map<string, RunEntry>());
+
+/**
+ * The live CAPTCHA view (Tal 2026-12-12, `live.ts`): one picture feed per run, only while the run waits on the
+ * CAPTCHA. The run calls `liveHub.check` the moment its hand-off changes, so a feed ends before the run goes on
+ * to the pages with passport data.
+ */
+export const liveHub: LiveHub = (g.__evisaLiveHub ??= new LiveHub({
+  lookup: (filingId) => {
+    const r = runs.get(filingId);
+    return r ? { run: r, page: r.page as unknown as LivePage | null } : null;
+  },
+}));
 
 function view(r: RunEntry): BrowserRunView {
   const { abort: _a, page: _p, claimer: _c, captchaDone: _d, captchaTicked: _t, pending: _q, settle: _s, ...v } = r;
@@ -193,6 +206,7 @@ export function cancelBrowserFiling(filingId: string): boolean {
   const r = runs.get(filingId);
   if (!r || r.status !== 'running') return false;
   r.abort.abort();
+  liveHub.end(filingId, { state: 'moved-on', running: false });
   return true;
 }
 
@@ -272,10 +286,15 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
   }).catch(() => undefined));
   const event = async (e: RunEvent) => {
     if (e.type === 'step' && e.state === 'started') entry.step = e.step;
-    if (e.type === 'handoff') entry.waitingFor = e.state === 'waiting' ? { kind: e.kind, message: e.message } : null;
+    if (e.type === 'handoff') {
+      entry.waitingFor = e.state === 'waiting' ? { kind: e.kind, message: e.message } : null;
+      // Synchronously, before the run takes its next step: a live view ends when the CAPTCHA wait ends.
+      liveHub.check(entry.filingId);
+    }
     // Tal 2026-12-12: a person is alerted on the phone when the run waits on the CAPTCHA (ids and a link only).
     if (e.type === 'handoff' && e.kind === 'captcha' && e.state === 'waiting') {
-      void sendAlert(captchaAlert({ country: 'Morocco', orderNo: entry.orderNo, applicationId: entry.applicationId, backofficeUrl: ENV.backofficeUrl }));
+      // The link opens the phone page that solves it (`/filings/<id>/captcha`); BO_ALERT_LINK_BASE is the address the phone reaches.
+      void sendAlert(captchaAlert({ country: 'Morocco', orderNo: entry.orderNo, filingId: entry.filingId, linkBase: alertLinkBase() }));
     }
     // The CAPTCHA is done once the page moved on (mock) or the portal's email arrived (live), whichever the
     // run reports first. It is the tick of the worker who took it.
@@ -311,6 +330,7 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
     waitingFor: result.status === 'awaitingPayment' ? { kind: 'payment', message: 'Pay the government fee in the filing browser, then record the payment below.' } : null,
     endedAt: new Date(),
   });
+  liveHub.check(entry.filingId);
   await entry.settle();
   // A run that did not reach the payment page needs a person: one "needs attention" task on the filing. A run
   // the worker cancelled is theirs already. The wording is the runner's (step names, never a value).

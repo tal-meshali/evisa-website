@@ -22,7 +22,22 @@ const securityHeaders = [
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
 ];
 
+/**
+ * `next dev` serves its own scripts only to pages opened on localhost or the hostnames listed here. Solve the
+ * CAPTCHA from a phone (Tal 2026-12-12) opens the back office on a LAN address (BO_ALERT_LINK_BASE, or
+ * BACKOFFICE_URL when that is the LAN address): those hostnames are allowed. Development only; `next start`
+ * does not use this list.
+ */
+const devHosts = [process.env.BACKOFFICE_URL, process.env.BO_ALERT_LINK_BASE].flatMap((u) => {
+  try {
+    return u ? [new URL(u.trim()).hostname] : [];
+  } catch {
+    return [];
+  }
+});
+
 const config: NextConfig = {
+  allowedDevOrigins: [...new Set(devHosts)],
   transpilePackages: ['@evisa/ui', '@evisa/core', '@evisa/countries', '@evisa/db', '@evisa/emails', '@evisa/filler', '@evisa/legal', '@evisa/payments', '@evisa/portal-runner'],
   serverExternalPackages: ['pg', 'better-auth', 'playwright-core'],
   // The e2e runner builds into its own folder so it never clashes with `next build` or a running dev server.

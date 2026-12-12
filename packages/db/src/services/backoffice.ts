@@ -578,6 +578,26 @@ export function startAutoFiling(db: Db, actor: Actor, input: { filingId: string 
   });
 }
 
+export const LIVE_VIEW_EVENTS = ['opened', 'closed'] as const;
+export type LiveViewEvent = (typeof LIVE_VIEW_EVENTS)[number];
+
+/**
+ * Tal 2026-12-12: a staff member opened or closed the live view of the filing browser's CAPTCHA page (the back
+ * office's "Solve from phone" page), recorded as `filing.live_view_<event>` with no meta. Nothing of the page is
+ * stored: no picture, no position of a tap. Staff. Refusals: staff_required, mfa_required, invalid_input, not_found.
+ */
+export function recordLiveView(db: Db, actor: Actor, input: { filingId: string; event: LiveViewEvent }): Promise<{ activityId: string; action: string }> {
+  return inTx(db, async (ctx) => {
+    await requireStaff(ctx, actor);
+    if (!(LIVE_VIEW_EVENTS as readonly string[]).includes(input.event)) refuse('invalid_input', { field: 'event' });
+    const [filing] = await ctx.tx.select({ id: filings.id, orderId: filings.orderId }).from(filings).where(eq(filings.id, needUuid(input.filingId, 'filingId')));
+    if (!filing) return refuse('not_found', { what: 'filing' });
+    const action = `filing.live_view_${input.event}`;
+    const [r] = await ctx.tx.insert(activityLog).values({ at: ctx.now, actorKind: actor.kind, actorId: actor.id, action, orderId: filing.orderId, filingId: filing.id, meta: {} }).returning({ id: activityLog.id });
+    return { activityId: r!.id, action };
+  });
+}
+
 export interface FilingOrderRef {
   filingId: string; position: number; unit: 'family' | 'group' | 'person'; submittedAt: Date | null;
   orderId: string; orderNo: string; countryCode: string;

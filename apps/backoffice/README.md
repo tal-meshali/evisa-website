@@ -39,7 +39,51 @@ pnpm --filter @evisa/backoffice staff:reset-mfa --email <email>    # lost phone 
 | `GOV_FEE_CARD_LABELS` | Labels of the company cards for government fees, separated by `\|`. Never card numbers. |
 | `BO_PORTAL_URL_OVERRIDE` | Development only: replaces the official portal link (for the localhost mock portals). |
 | `BO_COUNTRIES_AS_IS` | `1` serves the country configs unverified outside production (tests of the Live refusal). |
+| `BO_ALERT_NTFY_URL` | ntfy-compatible URL for the CAPTCHA push (empty = logged only). |
+| `BO_ALERT_LINK_BASE` | Base of the push's link to the phone page, e.g. `http://192.168.1.20:3001`. Default `BACKOFFICE_URL`. |
 | `FILE_STORE_DIR`, `MAIL_OUTBOX_DIR`, keys | Same as the traveler site (see `packages/db/README.md`). |
+
+## Solve the CAPTCHA from a phone
+
+When an automatic filing waits on the CAPTCHA, the push (`BO_ALERT_NTFY_URL`) links to `/filings/<id>/captcha`
+(also "Solve from phone" on the submission panel and in the queue's "Filing browsers waiting" notice). The filing
+browser stays on the filing computer: the phone page shows a live picture of the run's page and sends the
+person's taps (clicks) and scrolls back. The person solves the CAPTCHA and taps the portal's Enter; the run
+goes on by itself. Nothing solves, reads or changes the CAPTCHA; there is no typing, key or navigation input.
+
+- Opening the page's stream takes the CAPTCHA when nobody holds it (same rules as "Solve the CAPTCHA", fresh
+  authenticator code included); another worker's CAPTCHA is refused ("taken by ...").
+- Pictures are sent only while the run is `running` and waits on the CAPTCHA, to the worker who holds it. The
+  run ends the stream the moment the CAPTCHA wait ends, and every frame is checked before it is sent: the
+  pages after the CAPTCHA hold passport data and are never streamed. Frames are not stored or logged.
+- "Live CAPTCHA view opened / closed by ..." is written to the filing's activity log.
+- Routes: `GET /api/filings/<id>/live` (text/event-stream) and `POST /api/filings/<id>/live/input`, staff session
+  with a verified code, same origin only (Origin / Sec-Fetch-Site, JSON only), 10 inputs per second at most.
+  Code: `lib/browser-filing/live-core.ts` (rules, feed, stream), `live.ts` (session, claim, log).
+
+**Same Wi-Fi.** The phone must reach this computer:
+
+1. Find the computer's LAN address (macOS: `ipconfig getifaddr en0`), e.g. `192.168.1.20`.
+2. Root `.env`: `BO_ALERT_LINK_BASE=http://192.168.1.20:3001`. Keep `BACKOFFICE_URL=http://localhost:3001`.
+   Restart the back office (the dev server reads the list of allowed hostnames at start).
+3. `next dev -p 3001` (the `dev` script) listens on every interface already. `next start` does too (default
+   `0.0.0.0`); pass `-H 0.0.0.0` to be explicit, or `-H 192.168.1.20` to listen on the LAN only. Allow incoming
+   connections for node if the macOS firewall asks.
+4. On the phone, open the push (or `http://192.168.1.20:3001/sign-in`) and sign in there with the password and
+   an authenticator code: the phone has its own session.
+
+Sign-in on a LAN address works while `BACKOFFICE_URL` is `http://...`: the `bo_` cookies are then not `Secure`,
+carry no `Domain` (they belong to the host that set them), and the sign-in actions check the request's own host,
+not `BACKOFFICE_URL`. When `BACKOFFICE_URL` is `https://...`, every cookie is `Secure` (`__Secure-` names) and a
+plain-http LAN address cannot sign in: use the https address instead (do not turn `Secure` off). Links in invites
+and password resets still use `BACKOFFICE_URL`.
+
+**Outside the office** (documentation only, nothing in this repo sets it up): do not open the port to the
+internet. Use a private tunnel that signs people in before they reach the back office, such as Tailscale (the
+phone on the same tailnet, `BO_ALERT_LINK_BASE=http://<machine>.<tailnet>.ts.net:3001` or Tailscale Serve with
+https) or Cloudflare Tunnel with Cloudflare Access. With an https tunnel address, set `BACKOFFICE_URL` to that
+address for that set-up, and make sure the tunnel passes the original `Host` (the input route checks that
+`Origin` matches the request host or `BACKOFFICE_URL`).
 
 ## Tests
 
@@ -58,7 +102,7 @@ database and run in order: `01-auth` creates the accounts that `02-flows` and `0
 `03-attacks` sends server actions directly (the `Next-Action` wire format, ids from the dev manifest) and
 checks the database (`E2E_DATABASE_URL`, the scratch database's owner) for access-log rows and state.
 
-Unit tests (`tests/`): `views.test.ts` (deadline cell, search classifier, the proxy dropping a passport-shaped
+Unit tests (`tests/`): `live-captcha.test.ts` (the live view's gate, input rules, rate limit, same-origin check, the feed with a fake page), `live-captcha.integration.test.ts` (a headless Chromium page on a local fixture: frames, a tap that ticks a fake checkbox, the stream ending when the wait ends; skipped without Chromium), `captcha-alert.test.ts` (the push and its link base), `views.test.ts` (deadline cell, search classifier, the proxy dropping a passport-shaped
 `?q=`, money, refusal messages), `mapping.test.ts` (service vocabulary, queue filters, assist rows, file
 names), `messages.test.ts` (copy, no inline styles), `auth-limits.test.ts` (parallel password attempts,
 step-up lockout, code reuse, the server-side idle window; against a scratch database).

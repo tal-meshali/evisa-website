@@ -67,6 +67,10 @@ export function BrowserFilingCard(p: {
             <SubmitButton size="sm" variant="primary" data-testid="browser-claim">{t(run?.captchaUnclaimed ? 'browser.claimDone' : 'browser.claim')}</SubmitButton>
           </ActionForm>
         ) : null}
+        {/* Tal 2026-12-12: solve it from a phone (the live picture of the filing browser); opening it takes the CAPTCHA. */}
+        {captchaWaiting && !other ? (
+          <Link className="dv-btn dv-btn--secondary dv-btn--sm" href={`/filings/${p.filingId}/captcha`} data-testid="browser-phone">{t('browser.phone')}</Link>
+        ) : null}
         {/* Automatic start: no button until a run ended; a person can start it again (or start it when automatic start is off). */}
         {!running && p.ready && (run || !autoStartOn()) ? (
           <ActionForm action={startBrowserFilingAction}>

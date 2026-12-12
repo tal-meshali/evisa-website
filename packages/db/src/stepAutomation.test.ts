@@ -217,4 +217,18 @@ describe('the automatic filer (Tal 2026-12-05)', () => {
     expect(await svc.listFilingsToFile(t.db, filer, { countryCode: 'MA' })).not.toContain(o.filingId);
     await refused(svc.startAutoFiling(t.db, filer, { filingId: o.filingId }), 'filing_in_hand');
   });
+
+  it('records the live CAPTCHA view opened and closed by a staff member (Tal 2026-12-12), nothing else', async () => {
+    const o = await readyOrder(1);
+    expect((await svc.recordLiveView(t.db, agent, { filingId: o.filingId, event: 'opened' })).action).toBe('filing.live_view_opened');
+    await svc.recordLiveView(t.db, agent, { filingId: o.filingId, event: 'closed' });
+    const rows = (await t.db.pool.query(`SELECT action, actor_id, actor_kind, meta FROM activity_log WHERE filing_id = $1 AND action LIKE 'filing.live_view_%' ORDER BY seq`, [o.filingId])).rows;
+    expect(rows).toEqual([
+      { action: 'filing.live_view_opened', actor_id: agent.id, actor_kind: 'staff', meta: {} },
+      { action: 'filing.live_view_closed', actor_id: agent.id, actor_kind: 'staff', meta: {} },
+    ]);
+    await refused(svc.recordLiveView(t.db, filer, { filingId: o.filingId, event: 'opened' }), 'staff_required');
+    await refused(svc.recordLiveView(t.db, agent, { filingId: o.filingId, event: 'frame' as never }), 'invalid_input');
+    await refused(svc.recordLiveView(t.db, agent, { filingId: '00000000-0000-4000-8000-000000000000', event: 'opened' }), 'not_found');
+  });
 });
