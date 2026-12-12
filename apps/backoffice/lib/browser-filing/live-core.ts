@@ -185,6 +185,11 @@ export interface LiveHubOptions {
   stillMs?: number;
   quality?: number;
   maxWidth?: number;
+  /**
+   * true = Chromium's screencast. Default false: screenshots only (each a complete composited page). Seen
+   * 2026-12-12 on a real phone: the screencast delivered reCAPTCHA image grids with every second column missing.
+   */
+  screencast?: boolean;
   limiter?: InputLimiter;
 }
 
@@ -374,7 +379,7 @@ export class LiveHub {
     const tickMs = this.opts.tickMs ?? 333;
     const stillMs = this.opts.stillMs ?? 2000;
     let screencast = false;
-    try {
+    if (this.opts.screencast === true) try {
       const cdp = await feed.page.context().newCDPSession(feed.page as never);
       if (feed.closed) {
         await cdp.detach().catch(() => undefined);
