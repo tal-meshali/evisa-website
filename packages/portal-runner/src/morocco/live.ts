@@ -6,14 +6,23 @@
  * checked on the page before use (form-change detection): anything missing, renamed or with a different option
  * list stops the run on that page with `formChanged`, and a person carries on with the assist sheet.
  *
- * NOT confirmed yet (nobody has seen these on the live portal): the cookie banner, the "Apply for eVisa"
- * dialog button, the step buttons' exact markup, how family members are added, the processing choice
- * (standard or express), the attachments page's file inputs, the review page and the validate button.
- * The driver does not guess these. A navigation button is clicked only when exactly one visible button
- * carries the expected text; otherwise the person is asked to click it. The run hands the filing over at the
- * first page it does not know ("Further information"), and the rest is done by a person with the assist sheet,
- * until those pages are confirmed at a supervised filing and added here.
+ * Pages seen live on 2026-12-12 (a supervised run that went as far as the file page) and
+ * automated here: Further information (arrival and exit dates only, then Next), Attachments (the photo and the
+ * passport page, each upload confirmed by the row's View/delete buttons, then Save) and the file page the
+ * portal returns to after Save (the request row, the validity dialog, "Enter" and "Add beneficiary").
+ *
+ * The run ends on that file page, before validation. "Enter" there is the FINAL validation and is never
+ * clicked: with `allowSubmit: false` the run stops there with `submitDisabled` (the dry run, as the mock driver
+ * does); with `allowSubmit: true` it hands over at "review", because validation, the processing choice
+ * (standard or express, probably at payment) and payment are not confirmed for automation yet.
+ *
+ * NOT automated yet: family members (added one by one with "Add beneficiary" on the file page, not seen
+ * beyond the button), validation and payment. A filing with family members is handed over before Save.
+ * Elsewhere a navigation button is clicked only when exactly one visible button carries the expected text;
+ * otherwise the person is asked to click it.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { defaultOccupation, dmy, e164, fromMailbox, moroccoInputProblems, type Driver, type DriverOutcome, type DriverRunOptions } from '../drivers';
 import { hostAllowed, type Portal } from '../portal';
 import type { RunInput } from '../types';
@@ -99,8 +108,56 @@ const SEL = {
   trip: {
     arrival: ng(`${D}refInfoVoyage.dateArrivee`, 'input'),
     exit: ng(`${D}refInfoVoyage.dateSortie`, 'input'),
+    next: '[ng-click="eVisaCrtl.goToPj()"]',
+  },
+  /** Attachments, seen live 2026-12-12: hidden file inputs inside table rows, "Select file" before an upload. */
+  attachments: {
+    /** The uploaded row's buttons (they replace "Select file"). */
+    view: '[ng-click="eVisaCrtl.downloadAttachment(item)"]',
+    remove: '[ng-click="eVisaCrtl.deleteAttachment(item)"]',
+    /** The photo preview: its src becomes a data: URL once the photo is uploaded. */
+    photoPreview: '#imageProfileEVisa',
+    save: 'button[type="submit"]:has-text("Save")',
+    /** Messages the portal may show next to a refused file (none were seen with valid files). */
+    messages: '.toast, .help-block',
+  },
+  /** The file page after Save, seen live 2026-12-12: the review before validation. */
+  file: {
+    /** A request row (Application Number | Family Name | First name | Passport number | Action). */
+    row: 'tr:has([ng-click="eVisaCrtl.editDemande(demande)"])',
+    message: 'text=/Before validating your request/i',
+    /** "Enter": the FINAL validation. Never clicked by this driver. */
+    validate: '[ng-click="eVisaCrtl.validateDossier()"]',
+    addBeneficiary: '[ng-click="eVisaCrtl.addBeneficiaire()"]',
+    /** "Your eVisa will be valid until DD/MM/YYYY for a single entry and a stay of 30 days maximum", Ok. */
+    validityOk: '[ng-click="$ctrl.cancel()"]',
   },
 };
+
+/**
+ * The two upload slots of the Attachments page (2026-12-12): input id, accepted extensions and the portal's
+ * "1 Mo" limit, read as 1,048,576 bytes.
+ */
+const MAX_UPLOAD_BYTES = 1_048_576;
+const SLOTS = [
+  { key: 'photo', input: '#file-PHT', what: 'Photo', exts: ['.jpg', '.jpeg'] },
+  { key: 'passportPage', input: '#file-PSP', what: 'Passport page', exts: ['.pdf', '.jpg', '.jpeg'] },
+] as const;
+
+/** What is wrong with the traveler's prepared files for the portal's slots (empty when they can be uploaded). */
+export function attachmentProblems(files: { photo?: string; passportPage?: string }): string[] {
+  const out: string[] = [];
+  for (const s of SLOTS) {
+    const file = files[s.key];
+    if (!file || !fs.existsSync(file)) { out.push(`${s.what}: the prepared file is missing`); continue; }
+    const ext = path.extname(file).toLowerCase();
+    if (!(s.exts as readonly string[]).includes(ext)) out.push(`${s.what}: the portal takes ${s.exts.map((e) => e.slice(1).toUpperCase()).join(', ')} only, not "${ext || 'no extension'}"`);
+    const size = fs.statSync(file).size;
+    if (size > MAX_UPLOAD_BYTES) out.push(`${s.what}: ${size} bytes, over the portal's 1 Mo limit (${MAX_UPLOAD_BYTES} bytes)`);
+    if (size === 0) out.push(`${s.what}: the prepared file is empty`);
+  }
+  return out;
+}
 
 /** Test passports, test emails and the mocks' fake nationality never go to the real portal. */
 export function looksLikeTestData(input: RunInput): boolean {
@@ -215,6 +272,10 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   const mailboxMs = opts.mailboxTimeoutMs ?? 15 * 60_000;
   if (!input.consent.agencyMailbox) p.stop('noConsent', 'the order has no consent to use the agency mailbox');
   if (!input.consent.submitToGovernment) p.stop('noConsent', 'the order has no consent to accept the portal terms and make the statements');
+  // The files are checked before the portal is touched: a request created and then abandoned for a file the
+  // portal would refuse helps nobody.
+  const fileProblems = attachmentProblems(lead.files);
+  if (fileProblems.length) p.stop('badInput', fileProblems.join('; '));
 
   // 1. Home page: "Do I need a visa?"
   await p.begin('eligibilityCheck');
@@ -366,22 +427,91 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   if (reference) await p.emit({ type: 'reference', reference });
   await p.end();
 
-  // 9. Further information: the dates are known; family members and processing are not confirmed yet.
+  // 9. Further information: only the arrival and exit dates (seen live 2026-12-12).
   await p.begin('furtherInformation');
   await p.expectPage('Further information', [
     { selector: SEL.trip.arrival, what: 'Arrival date' },
     { selector: SEL.trip.exit, what: 'Exit date' },
+    { selector: SEL.trip.next, what: 'Next button' },
   ]);
   await p.setQuietly(SEL.trip.arrival, dmy(input.trip.arrivalDate), 'Arrival date');
   await p.setQuietly(SEL.trip.exit, dmy(input.trip.departureDate), 'Exit date');
-  await p.banner('Automatic filing handed over: finish this page, the attachments, the review and validation with the assist sheet. The CAPTCHA and payment stay yours as always.', 'person');
-  void opts.allowSubmit; // the live driver never reaches the validate button yet
+  await clickButton(p, 'Next', present(p, `tr:has(${SLOTS[0].input})`), SEL.trip.next);
+  await p.end();
+
+  // 10. Attachments: the lead traveler's photo and passport page, each upload confirmed, then Save.
+  await p.begin('attachments');
+  const a = SEL.attachments;
+  await p.expectPage('Attachments', [
+    ...SLOTS.map((x) => ({ selector: `tr:has(${x.input})`, what: `${x.what} row` })),
+    { selector: a.save, what: 'Save button' },
+  ]);
+  for (const slot of SLOTS) await uploadChecked(p, slot, lead.files[slot.key]!);
+  await p.shot('attachments');
+  if (input.travelers.length > 1) {
+    await p.banner('Automatic filing handed over: the lead traveler is filled and the files are uploaded. Click Save, then add each family member with "Add beneficiary" on the file page, using the assist sheet. Validation and payment stay yours.', 'person');
+    return {
+      status: 'handedOver',
+      reference,
+      step: 'attachments',
+      detail: 'the lead traveler is filled and uploaded, Save not clicked; family members are added with Add beneficiary on the file page: not automated yet',
+    };
+  }
+  await clickButton(p, 'Save', present(p, SEL.file.validate), a.save);
+  await p.end();
+
+  // 11. The file page: the review before validation. "Enter" (validateDossier) is never clicked here.
+  // A request left here can be resumed later at #/e-visa/recherche (File Number + email, "Track", then the
+  // emailed OTP and "Verify", which leads to this page; "To Modify" reopens the form). Not automated: there is
+  // no session-expiry recovery in this driver yet, and resuming would be where it starts.
+  await p.begin('review');
+  const f = SEL.file;
+  // After Save the portal shows "Your eVisa will be valid until ..." with Ok; close it when it comes.
+  if (await waitUntil(present(p, f.validityOk), 5_000)) {
+    await p.find(f.validityOk).first().click({ timeout: p.stepTimeoutMs });
+    await waitUntil(async () => (await p.find(f.validityOk).count()) === 0, p.stepTimeoutMs);
+  }
+  await p.expectPage('File page (review before validation)', [
+    { selector: f.row, what: 'Request row', count: 1 },
+    { selector: f.message, what: '"Before validating your request" message', min: 1 },
+    { selector: f.validate, what: 'Enter (validation) button' },
+    { selector: f.addBeneficiary, what: 'Add beneficiary button' },
+  ]);
+  const cells = (await p.find(f.row).locator('td').allTextContents()).map((c) => c.replace(/\s+/g, ' ').trim());
+  const number = /^([A-Z]{3}-\d{2}-\d{6})-\d{2}$/.exec(cells[0] ?? '');
+  if (!number) p.stop('formChanged', 'File page: the request row does not start with an application number (XXX-26-NNNNNN-01)');
+  if ((cells[1] ?? '').toUpperCase() !== lead.surname.trim().toUpperCase()) p.stop('formChanged', 'File page: the request row\'s family name is not this traveler\'s');
+  const fileReference = number[1]!;
+  if (fileReference !== reference) await p.emit({ type: 'reference', reference: fileReference });
+  await p.shot('review');
+  if (!opts.allowSubmit) p.stop('submitDisabled', 'submitting is switched off for this run; the request is saved and waits on the file page, before validation ("Enter" not clicked)');
+  await p.banner('Automatic filing handed over on the file page: check the request against the passport, then validate ("Enter"), choose the processing and pay with the assist sheet. The run never validates.', 'person');
   return {
     status: 'handedOver',
-    reference,
-    step: 'furtherInformation',
-    detail: 'the live pages from here on (family members, processing, attachments, review, validation) are not confirmed for automation yet',
+    reference: fileReference,
+    step: 'review',
+    detail: 'validation, processing choice and payment are not confirmed for automation yet; a person validates on the file page',
   };
+}
+
+/**
+ * Uploads one file into its hidden input and confirms the portal took it, as seen live 2026-12-12: the row
+ * (the `tr` around the input) shows "View" and "delete" instead of "Select file", and for the photo the
+ * preview's src becomes a data: URL. Stops quoting the portal's message when the upload does not show.
+ */
+async function uploadChecked(p: Portal, slot: (typeof SLOTS)[number], file: string): Promise<void> {
+  const a = SEL.attachments;
+  await p.upload(slot.input, file, `${slot.what} upload`);
+  const row = p.page.locator('tr', { has: p.page.locator(slot.input) });
+  const done = await waitUntil(async () => {
+    const shown = (await row.locator(a.view).filter({ visible: true }).count()) === 1 && (await row.locator(a.remove).filter({ visible: true }).count()) === 1;
+    if (!shown || slot.key !== 'photo') return shown;
+    return ((await p.page.locator(a.photoPreview).first().getAttribute('src')) ?? '').startsWith('data:');
+  }, p.stepTimeoutMs);
+  if (done) return;
+  const msgs = (await p.find(a.messages).allTextContents().catch(() => [] as string[])).map((m) => m.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (msgs.length) p.stop('badInput', `${slot.what}: the portal did not take the file: "${msgs.join(' / ').slice(0, 250)}"`);
+  p.stop('formChanged', `${slot.what}: the upload was not confirmed (no "View" and "delete" in its row${slot.key === 'photo' ? ', or no photo preview' : ''}) and the portal shows no message`);
 }
 
 /**

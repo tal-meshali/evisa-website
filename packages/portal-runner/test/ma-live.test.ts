@@ -5,14 +5,27 @@
  * mechanics and its form-change stops, not that the live portal still looks like this.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { ageOn, defaultChromium, defaultOccupation, looksLikeTestData, maLiveDriver, maMockDriver, preflight, RunRefused, runFiling, type RunEvent, type RunInput } from '../src/index';
-import { phoneParts } from '../src/morocco/live';
+import { attachmentProblems, phoneParts } from '../src/morocco/live';
 import { fakeInput } from './stand-in';
 
 const FIXTURE = fs.readFileSync(path.join(import.meta.dirname, 'live-fixture.html'), 'utf8');
+
+/** Tiny generated upload files (a JPEG header, a PDF header), in a temp folder: no real document. */
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ma-live-'));
+function tmpFile(name: string, bytes: number, head: string): string {
+  const f = path.join(TMP, name);
+  const b = Buffer.alloc(bytes, 0x20);
+  Buffer.from(head, 'latin1').copy(b);
+  fs.writeFileSync(f, b);
+  return f;
+}
+const PHOTO = tmpFile('photo.jpg', 2_000, '\xff\xd8\xff\xe0');
+const PAGE = tmpFile('page.pdf', 3_000, '%PDF-1.4\n');
 
 /** Looks like a real filing (so the live guards let it through) but is invented, and never leaves the test. */
 function realLooking(): RunInput {
@@ -20,7 +33,7 @@ function realLooking(): RunInput {
   return {
     ...base,
     mailbox: 'filing-dv00001@agency-mail.co.il',
-    travelers: base.travelers.slice(0, 1).map((t) => ({ ...t, surname: 'Levi', givenNames: 'Dana', passport: { ...t.passport, number: '31234567' } })),
+    travelers: base.travelers.slice(0, 1).map((t) => ({ ...t, surname: 'Levi', givenNames: 'Dana', passport: { ...t.passport, number: '31234567' }, files: { photo: PHOTO, passportPage: PAGE } })),
   };
 }
 
@@ -52,6 +65,17 @@ describe('live driver guards (no browser)', () => {
   });
 });
 
+describe('attachment checks (no browser)', () => {
+  it('takes JPEG/JPG photos and PDF/JPEG/JPG passport pages up to 1,048,576 bytes', () => {
+    expect(attachmentProblems({ photo: PHOTO, passportPage: PAGE })).toEqual([]);
+    expect(attachmentProblems({ photo: tmpFile('exact.jpeg', 1_048_576, '\xff\xd8'), passportPage: tmpFile('page.JPG', 10, '\xff\xd8') })).toEqual([]);
+    expect(attachmentProblems({ photo: tmpFile('big.jpg', 1_048_577, '\xff\xd8'), passportPage: PAGE }).join()).toMatch(/Photo: 1048577 bytes, over the portal's 1 Mo limit/);
+    expect(attachmentProblems({ photo: tmpFile('photo.png', 10, 'PNG'), passportPage: PAGE }).join()).toMatch(/Photo: the portal takes JPG, JPEG only/);
+    expect(attachmentProblems({ photo: PHOTO, passportPage: tmpFile('page.pdf.png', 10, 'PNG') }).join()).toMatch(/Passport page: the portal takes PDF, JPG, JPEG only/);
+    expect(attachmentProblems({ photo: path.join(TMP, 'nope.jpg') }).join()).toMatch(/Photo: the prepared file is missing.*Passport page: the prepared file is missing/);
+  });
+});
+
 describe('occupation and telephone rules (no browser)', () => {
   it('counts whole years on the arrival date', () => {
     expect(ageOn('2009-06-15', '2027-06-14')).toBe(17);
@@ -75,7 +99,10 @@ describe('live driver against a local fixture of the portal pages', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: defaultChromium() });
   });
-  afterAll(async () => browser?.close());
+  afterAll(async () => {
+    await browser?.close();
+    fs.rmSync(TMP, { recursive: true, force: true });
+  });
 
   async function fixturePage(edit: (html: string) => string = (h) => h): Promise<{ context: BrowserContext; page: Page; hits: string[] }> {
     const context = await browser.newContext();
@@ -112,11 +139,20 @@ describe('live driver against a local fixture of the portal pages', () => {
   const run = (page: Page, input: RunInput, who: ReturnType<typeof person>) =>
     runFiling(input, who.hooks, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000, mailboxTimeoutMs: 15_000 });
 
-  it('fills every confirmed page (profession, telephone and email included), leaves only the CAPTCHA to the person, and hands over at Further information', async () => {
+  it('fills every confirmed page, uploads both files, saves, and a dry run stops on the file page before validation', async () => {
     const { context, page, hits } = await fixturePage();
     const who = person(page);
     const r = await runFiling(realLooking(), who.hooks, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: false, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000, mailboxTimeoutMs: 15_000 });
-    expect(r).toMatchObject({ status: 'handedOver', step: 'furtherInformation' });
+    expect(r).toMatchObject({ status: 'stopped', reason: 'submitDisabled', step: 'review' });
+    expect(r.detail).toContain('"Enter" not clicked');
+    // Both uploads confirmed, Save done, the validity dialog closed, and the final validation never clicked.
+    expect(await page.locator('#pj [ng-click="eVisaCrtl.deleteAttachment(item)"]').count()).toBe(2);
+    expect(await page.getAttribute('#imageProfileEVisa', 'src')).toMatch(/^data:/);
+    expect(await page.isVisible('#dossier')).toBe(true);
+    expect(await page.isVisible('#validity')).toBe(false);
+    expect(await page.evaluate('window.__validated')).toBe(false);
+    expect(who.events).toContainEqual({ type: 'reference', reference: 'ISR-26-000123' });
+    expect(await page.textContent('#rowName')).toBe('LEVI');
     expect(new Set(hits)).toEqual(new Set(['www.acces-maroc.ma']));
     const val = (m: string) => page.inputValue(`[ng-model="${m}"]`);
     expect(await val('eVisaVerifCtrl.mail')).toBe('filing-dv00001@agency-mail.co.il');
@@ -142,9 +178,61 @@ describe('live driver against a local fixture of the portal pages', () => {
     input.travelers[0]!.dateOfBirth = `${Number(arrival.slice(0, 4)) - 17}${arrival.slice(4)}`;
     input.travelers[0]!.occupation = '';
     const r = await run(page, input, who);
-    expect(r).toMatchObject({ status: 'handedOver', step: 'furtherInformation' });
+    expect(r).toMatchObject({ status: 'stopped', reason: 'submitDisabled', step: 'review' });
     expect(await page.inputValue('[ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.refProfession"]')).toBe('PR99');
     await context.close();
+  });
+
+  it('with submitting allowed, still never validates: it hands over on the file page', async () => {
+    const { context, page } = await fixturePage();
+    const who = person(page);
+    const r = await runFiling(realLooking(), who.hooks, { driver: maLiveDriver(), allowLive: true, page, allowSubmit: true, stepTimeoutMs: 5_000, handoffTimeoutMs: 15_000, mailboxTimeoutMs: 15_000 });
+    expect(r).toMatchObject({ status: 'handedOver', step: 'review', reference: 'ISR-26-000123' });
+    expect(r.detail).toContain('a person validates on the file page');
+    expect(await page.evaluate('window.__validated')).toBe(false);
+    await context.close();
+  });
+
+  it('hands over before Save when the filing has family members (Add beneficiary is not automated)', async () => {
+    const { context, page } = await fixturePage();
+    const who = person(page);
+    const input = realLooking();
+    input.travelers.push({ ...input.travelers[0]!, ref: 'app-2', role: 'beneficiary', givenNames: 'Noa', passport: { ...input.travelers[0]!.passport, number: '31234568' } });
+    const r = await run(page, input, who);
+    expect(r).toMatchObject({ status: 'handedOver', step: 'attachments' });
+    expect(r.detail).toContain('Add beneficiary on the file page: not automated yet');
+    expect(await page.locator('#pj [ng-click="eVisaCrtl.deleteAttachment(item)"]').count()).toBe(2);
+    expect(await page.isVisible('#dossier')).toBe(false);
+    await context.close();
+  });
+
+  it('stops before touching the portal when a file is too large or of the wrong type', async () => {
+    for (const files of [{ photo: tmpFile('huge.jpg', 1_048_577, '\xff\xd8'), passportPage: PAGE }, { photo: PHOTO, passportPage: tmpFile('page.png', 100, 'PNG') }]) {
+      const { context, page } = await fixturePage();
+      const who = person(page);
+      const input = realLooking();
+      input.travelers[0]!.files = files;
+      const r = await run(page, input, who);
+      expect(r).toMatchObject({ status: 'stopped', reason: 'badInput' });
+      expect(r.detail).toMatch(/over the portal's 1 Mo limit|the portal takes PDF, JPG, JPEG only/);
+      expect(await page.inputValue('[ng-model="IndexCtrl.nationaliteSelected"]')).toBe('');
+      expect(who.events.some((e) => e.type === 'step' && e.step === 'eligibilityCheck')).toBe(false);
+      await context.close();
+    }
+  });
+
+  it('stops quoting the portal when an upload is not confirmed, and says so when there is no message', async () => {
+    const refused = await fixturePage((h) => h.replace("window.__uploadRefused = ''", "window.__uploadRefused = 'PSP'"));
+    const r1 = await run(refused.page, realLooking(), person(refused.page));
+    expect(r1).toMatchObject({ status: 'stopped', reason: 'badInput', step: 'attachments' });
+    expect(r1.detail).toContain('Passport page: the portal did not take the file: "The file extension is not allowed"');
+    expect(await refused.page.isVisible('#dossier')).toBe(false);
+    await refused.context.close();
+    const silent = await fixturePage((h) => h.replace("window.__uploadSilent = ''", "window.__uploadSilent = 'PHT'"));
+    const r2 = await run(silent.page, realLooking(), person(silent.page));
+    expect(r2).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'attachments' });
+    expect(r2.detail).toContain('Photo: the upload was not confirmed');
+    await silent.context.close();
   });
 
   it('stops with the portal\'s own message when it finds the passport valid for 90 days or less', async () => {
@@ -159,7 +247,7 @@ describe('live driver against a local fixture of the portal pages', () => {
   it('reloads once when the eligibility lists fail to load, and stops quoting the toast when the reload does not help', async () => {
     const once = await fixturePage((h) => h.replace("window.__listsFail = 'never'", "window.__listsFail = 'once'"));
     const r1 = await run(once.page, realLooking(), person(once.page));
-    expect(r1).toMatchObject({ status: 'handedOver', step: 'furtherInformation' });
+    expect(r1).toMatchObject({ status: 'stopped', reason: 'submitDisabled', step: 'review' });
     await once.context.close();
     const always = await fixturePage((h) => h.replace("window.__listsFail = 'never'", "window.__listsFail = 'always'"));
     const r2 = await run(always.page, realLooking(), person(always.page));
