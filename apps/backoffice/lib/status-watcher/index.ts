@@ -21,7 +21,7 @@ import { mailboxSource } from '../agency-mailbox/source';
 import { offeredCountries } from '../countries';
 import { ENV } from '../env';
 import { watcherApply, watcherAttention, watcherFilings, watcherHandled, watcherNoNews, type WatchedFiling } from '../services';
-import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders } from './classify';
+import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders, PORTAL_EMAIL_FORMATS } from './classify';
 
 export interface WatcherRun {
   state: 'off' | 'ok' | 'unreadable';
@@ -39,7 +39,7 @@ const DAY = 24 * 3600_000;
 
 /** Portal hosts per offered country (the official site's host; the development override counts for every country). */
 function portalHosts(): Array<{ code: string; hosts: string[] }> {
-  return offeredCountries().map((c) => ({ code: c.code, hosts: allowedHostsFor([c.portal.officialUrl, ENV.portalUrlOverride]) }));
+  return offeredCountries().map((c) => ({ code: c.code, hosts: [...allowedHostsFor([c.portal.officialUrl, ENV.portalUrlOverride]), ...(PORTAL_EMAIL_FORMATS[c.code]?.senderHosts ?? [])] }));
 }
 
 export async function runStatusWatcher(now: Date = new Date()): Promise<WatcherRun> {
@@ -73,7 +73,7 @@ export async function runStatusWatcher(now: Date = new Date()): Promise<WatcherR
       const country = hosts.find((h) => isPortalSender(m.from, h.hosts))?.code ?? null;
       const pool: WatchedFiling[] = country ? filings.filter((f) => f.countryCode === country) : filings;
       const filing = findReference(m, pool);
-      const kind = classifyStatusEmail(m);
+      const kind = classifyStatusEmail(m, country);
       if (filing) {
         // Mail from before the filing was submitted belongs to the filing steps (the link, the code), not to its status.
         if (m.receivedAt.getTime() < filing.submittedAt.getTime() - MAILBOX_CLOCK_SKEW_MS) continue;

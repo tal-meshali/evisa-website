@@ -57,13 +57,32 @@ const PATTERNS: Array<{ kind: Exclude<StatusEmailKind, 'unrecognised'>; re: RegE
 ];
 
 /**
+ * What we know of a portal's real emails, from a real one a person showed us. A country listed here is still
+ * read with the general patterns too; these only add its own sender hosts and its exact wording.
+ *
+ * MA (approval email of 2025-03-25, shown by Tal 2026-12-12): sent by noreply@maec.gov.ma (the ministry, not the
+ * portal's host). Subject "Issuance of eVisa - ISR-25-002168". Body in Arabic, English and French: "Your eVisa
+ * application N° ISR-25-002168-05 is accepted, please download electronic visa in attachment." The number is the
+ * request's reference plus a two-digit number of the traveler. One PDF, "EVISA_ISR-25-002168-05.pdf": the visa.
+ */
+export const PORTAL_EMAIL_FORMATS: Record<string, { senderHosts: string[]; approved: RegExp[] }> = {
+  MA: {
+    senderHosts: ['maec.gov.ma'],
+    approved: [/\bissuance\s+of\s+e-?visa\b/i, /\be-?visa\s+application\s+N°?[^.\n]{0,60}\bis\s+accepted\b/i, /\bdemande\s+e-?visa\s+N°?[^.\n]{0,60}\best\s+accept[ée]e\b/i],
+  },
+};
+
+/**
  * What the email says. One kind of wording: that kind. A decision or a correction next to softer wording
  * ("received", "in process") wins, because those emails often quote the request's history. Two of rejected,
  * correction and approved together: unrecognised.
  */
-export function classifyStatusEmail(m: Pick<MailboxMessage, 'subject' | 'text' | 'html'>): StatusEmailKind {
+export function classifyStatusEmail(m: Pick<MailboxMessage, 'subject' | 'text' | 'html'>, countryCode?: string | null): StatusEmailKind {
   const body = bodyOf(m);
   const found = PATTERNS.filter((p) => p.re.test(body)).map((p) => p.kind);
+  // The portal's own approval wording counts as "approved" (a refusal or correction next to it still makes it unclear).
+  const format = countryCode ? PORTAL_EMAIL_FORMATS[countryCode] : undefined;
+  if (format?.approved.some((re) => re.test(body)) && !found.includes('approved')) found.push('approved');
   const strong = found.filter((k) => k === 'rejected' || k === 'correction' || k === 'approved');
   if (strong.length > 1) return 'unrecognised';
   if (strong.length === 1) return strong[0]!;

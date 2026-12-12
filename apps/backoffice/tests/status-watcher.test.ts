@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders } from '../lib/status-watcher/classify';
+import { classifyStatusEmail, decisionFile, findReference, isPortalSender, parseSenders, PORTAL_EMAIL_FORMATS } from '../lib/status-watcher/classify';
 
 const mail = (subject: string, text = '') => ({ subject, text, html: null });
 
@@ -69,5 +69,33 @@ describe('status watcher: the visa file', () => {
     expect(decisionFile([png, png])).toBeNull();
     expect(decisionFile([])).toBeNull();
     expect(decisionFile([{ filename: 'x.zip', mime: 'application/zip', bytes: new Uint8Array([1]) }])).toBeNull();
+  });
+});
+
+describe('status watcher: the Morocco approval email (real format, fake numbers)', () => {
+  const real = {
+    subject: 'Issuance of eVisa - ISR-26-000111',
+    text: 'Hello Miss, Sir\n\nYour eVisa application N° *ISR-26-000111-05* is accepted, please\ndownload electronic visa in attachment.\n\nBonjour Madame/Monsieur\n\nVotre demande eVisa N° *ISR-26-000111-05* est acceptée, veuillez\ntélécharger votre visa électronique en pj.',
+    html: null,
+  };
+  it('comes from the ministry host', () => {
+    expect(isPortalSender('noreply@maec.gov.ma', PORTAL_EMAIL_FORMATS.MA!.senderHosts)).toBe(true);
+  });
+  it('names the request even with the traveler suffix', () => {
+    const filings = [{ reference: 'ISR-26-000111' }, { reference: 'ISR-26-000112' }];
+    expect(findReference(real, filings)).toBe(filings[0]);
+  });
+  it('is an approval for Morocco, by subject or by body', () => {
+    expect(classifyStatusEmail(real, 'MA')).toBe('approved');
+    expect(classifyStatusEmail({ ...real, subject: 'eVisa' }, 'MA')).toBe('approved');
+    expect(classifyStatusEmail({ subject: real.subject, text: '', html: null }, 'MA')).toBe('approved');
+  });
+  it('is not read that way for another country, and a refusal next to it stays unclear', () => {
+    expect(classifyStatusEmail(real, 'VN')).toBe('unrecognised');
+    expect(classifyStatusEmail({ ...real, text: `${real.text}\nYour other application was rejected.` }, 'MA')).toBe('unrecognised');
+  });
+  it('keeps the attached PDF as the visa', () => {
+    const pdf = { filename: 'EVISA_ISR-26-000111-05.pdf', mime: 'application/pdf', bytes: new Uint8Array([37, 80, 68, 70]) };
+    expect(decisionFile([pdf])).toEqual({ bytes: pdf.bytes, mime: 'application/pdf' });
   });
 });
