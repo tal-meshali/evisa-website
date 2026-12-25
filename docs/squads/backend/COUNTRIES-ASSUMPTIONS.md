@@ -60,7 +60,7 @@ Left out on purpose: purposes "holiday" (same code as sightseeing) and "yoga_ayu
 
 From the mock (`morocco-evisa-mock`, `targets/mock.js`):
 - Sex, passport issuing authority (free text), address in Morocco, mobile, occupation as free text.
-- Up to 5 companions per file (the mock's own choice; the config sets no `maxGroup` because the live limit is unknown), arrival at least 4 days ahead, at most 180 days ahead.
+- Up to 5 companions per file (the mock's own choice; the config sets `maxGroup: 10` since v7, the limit in the portal's own script, read 2026-12-25), arrival at least 4 days ahead, at most 180 days ahead.
 - CAPTCHA on the email step; declaration and fee shown before validation; card payment with 3-D Secure.
 
 From the live map (`targets/live.js`, Tal's own application on 2026-11-27; notes `reference-morocco-evisa-portal`, `reference-morocco-evisa-mock`; filler README):
@@ -83,8 +83,8 @@ Unverified:
 - The Eligibility step repeats nationality, residence and passport type and is where the date of birth is typed first (mapped with `also`).
 - The telephone is sent as `+972...`; the live widget wants the country picked and the national number typed.
 - The seven conditions are copied word for word from the filler's `fill.js`, not from the live page. The mock also has a declaration box on the review page; the live review page is unseen. One says "I am traveling for tourism purposes", so only tourism is offered; business (which needs an invitation upload) is left out.
-- How family members are added, the Attachments page for each person, review, validation and payment. Whether a CAPTCHA appears on the live email step.
-- Live family-size limit (none is set). Earliest apply day (150 days before arrival) is illustrative.
+- The family members' pages as shown live. From the portal's script (read 2026-12-25): "Add beneficiary" on the file page opens the same form with nothing filled in, and Save returns to the file page. Review, validation and payment. Whether a CAPTCHA appears on the live email step.
+- Earliest apply day (150 days before arrival) is illustrative.
 - `trip.entryPoint` and `trip.flightNumbers` are in the filler template and the design, but neither the mock nor the live map has a field for them: collected as optional, not mapped.
 
 ## Vietnam (VN): e-visa, one application per person

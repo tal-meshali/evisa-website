@@ -159,7 +159,7 @@ compares both for every offered config and 1 to 25 travelers). This function add
 
 | Unit | Result |
 |---|---|
-| `family` (Morocco) | One filing: first traveler `applicant`, the rest `beneficiary`. A family larger than `maxGroup` (none today) throws `AssistSheetError('tooManyTravelers')`: splitting a family is an open decision |
+| `family` (Morocco) | One filing: first traveler `applicant`, the rest `beneficiary`. A family larger than `maxGroup` (10 for Morocco since config v7, as many as an order takes) throws `AssistSheetError('tooManyTravelers')`: splitting a family is an open decision |
 | `group` (Sri Lanka) | Groups of up to `maxGroup` (10) members; 12 travelers become 10 + 2, both `overflow: true` |
 | `person` (Vietnam) | One filing per traveler, each with only that traveler's documents |
 

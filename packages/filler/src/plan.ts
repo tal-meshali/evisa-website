@@ -8,7 +8,7 @@
  *   group  (Sri Lanka) consecutive groups of up to `maxGroup` members
  *   person (Vietnam)   one application, and so one sheet, per traveler
  *
- * A family larger than `maxGroup` (none today: Morocco has no limit) throws `AssistSheetError`
+ * A family larger than `maxGroup` (Morocco: 10, as many as an order takes) throws `AssistSheetError`
  * (`tooManyTravelers`): who would be the applicant of a second family file is an open business question,
  * and core does not split families either. Every filing carries `split` (its position and the number of
  * filings), which `buildAssistSheet` turns into the sheet's `filing` block and a warning.

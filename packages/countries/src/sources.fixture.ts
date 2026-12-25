@@ -181,7 +181,7 @@ export const SOURCES: Record<'LK' | 'MA' | 'VN', CountrySource> = {
       { id: 'departureDate', key: 'trip.departureDate' },
       { id: 'purpose', key: 'trip.purpose' },
       { id: 'processing', step: 'furtherInformation', mention: 'standard or express' },
-      { id: 'beneficiary', step: 'furtherInformation', mention: 'family member' },
+      { id: 'beneficiary', step: 'attachments', mention: 'family member' },
       { id: 'email', mailbox: true },
       { id: 'passportBio', document: 'passportPage' },
       { id: 'photo', document: 'photo' },

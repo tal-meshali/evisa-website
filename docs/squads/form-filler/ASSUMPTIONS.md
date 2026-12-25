@@ -15,15 +15,16 @@ from a website; the only network traffic was to the local mocks on 127.0.0.1 dur
      person, and the COVID-19 question once per person, has not been seen.
    - Morocco: the home-page check and the Eligibility step are filled once with the applicant's values;
      Personal information and its passport block are listed per person (applicant, then each beneficiary);
-     the trip block once. How the live portal adds family members is unverified, so beneficiaries get the
-     same field list as the applicant.
+     the trip block once. The live portal asks every family member for the same pages as the applicant (its
+     script, read 2026-12-25), so beneficiaries get the same field list.
    - Vietnam: nothing repeats; one sheet per traveler.
 3. **Lead traveler** = first traveler of the filing. Family: first is `applicant`, others `beneficiary`.
    Group: all `member`. Person: `applicant`.
 4. **Overflow.** The split is core's `planFilings` (groups split by `maxGroup`; families never split). A
    family larger than `maxGroup` makes `planFilingSheets` throw: who the applicant of a second family file
-   would be is an **open decision (needs Tal)**. Today no family config has `maxGroup`, so nothing throws;
-   the Morocco mock takes at most 6 people per file; whether the live portal has a limit is unverified.
+   would be is an **open decision (needs Tal)**. Morocco has `maxGroup: 10` since config v7
+   (the portal's own limit, from its script) and an order takes at most 10 travelers, so nothing throws; the
+   Morocco mock takes at most 6 people per file.
    A one-member group left by a split gets a warning to check whether the portal wants an individual
    application; whether Sri Lanka's group form accepts one member is unverified.
 5. **e164** needs a country code in our value (`+…` or `00…`). A national number is not guessed into an
@@ -114,8 +115,8 @@ listed by `mappingFindings()` (printed by the contract tests).
   but no longer maps it; it maps `passport.issuingCountry`, which the mock does not have.
 - `home.country` (country of residence) and the Eligibility step's repeated values have no place in the mock.
 - The mock has 6 travel conditions; the config has 7 government declarations.
-- The mock takes at most 5 companions (6 people); the config has no `maxGroup`, so nothing splits or
-  warns for a larger family.
+- The mock takes at most 5 companions (6 people); the config and the live portal take 10, so a family
+  of 7 to 10 cannot be tried on the mock.
 - The mock keeps one photo and one passport page per file; the config asks for both per person.
 - The mock's page for a family member has four inputs, its API takes the full person.
 - The mock has no General Terms box and no 6-digit emailed code; its bank page asks for a code.
