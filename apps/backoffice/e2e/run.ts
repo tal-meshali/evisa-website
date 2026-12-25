@@ -62,7 +62,7 @@ async function main() {
   let code = 1;
   try {
     // 1. Seed through the service layer as the owner, with the file store the server will use.
-    const seedEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: t.connectionString, DATABASE_ADMIN_URL: t.ownerConnectionString, FILE_STORE_DIR: dirs.files, SEED_AUTO_FILING_ORDER: existsSync(maMockScript) ? '1' : '0' };
+    const seedEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: t.connectionString, DATABASE_ADMIN_URL: t.ownerConnectionString, FILE_STORE_DIR: dirs.files, SEED_SPLIT_FAMILY_ORDER: '1', SEED_AUTO_FILING_ORDER: existsSync(maMockScript) ? '1' : '0' };
     const seeded = await run(join(repoRoot, 'node_modules/.bin/tsx'), ['--env-file-if-exists=../../.env', 'src/seed.ts'], { cwd: join(repoRoot, 'packages/db'), env: seedEnv });
     if (seeded.code !== 0) throw new Error('seed failed');
 

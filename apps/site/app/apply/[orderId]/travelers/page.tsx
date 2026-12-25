@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { POLICY, ageOn, zonedDate, type Answers } from '@evisa/core';
+import { MAX_ORDER_TRAVELERS, POLICY, ageOn, zonedDate, type Answers } from '@evisa/core';
 import { publicProjection } from '@evisa/countries';
 import { attempt, getSpecialCategoryConsents, recordCollectionNoticeShown } from '@evisa/db';
 import { Actions, Card, Heading, InlineStatus, LinkButton, Notice, PersonPick, Stack, Text } from '@evisa/ui';
@@ -15,13 +15,13 @@ import { db } from '@/lib/data';
 import { fieldId, fieldsLeft, hasAnyAnswer, validateFields } from '@/lib/issues';
 import { collectionNotice, specialCategoryNotice } from '@/lib/legal';
 import { applyContext } from '@/lib/order';
+import { reuseGroups } from '@/lib/reuse';
 import { groupFields } from '@/lib/sections';
 import { formatDate, plural, t, todayInIsrael, travelerName, type MessageKey } from '@/messages';
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.travelers'), country: '', brand: POLICY.brand.name }) };
 type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
 const SECTION_TITLE: Record<string, MessageKey> = { passport: 'form.section.passport', contact: 'form.section.contact', about: 'form.section.about' };
-const MAX_TRAVELERS = 10;
 
 export default async function TravelersPage({ params, searchParams }: Props) {
   const { orderId } = await params;
@@ -45,7 +45,6 @@ export default async function TravelersPage({ params, searchParams }: Props) {
   const selected = rows.find((r) => r.app.applicationId === query.t) ?? rows.find((r) => r.left > 0) ?? rows[0]!;
   const nextIncomplete = rows.find((r) => r.app.applicationId !== selected.app.applicationId && r.left > 0);
   const removing = rows.find((r) => r.app.applicationId === query.remove && rows.length > 1);
-  const max = Math.min(MAX_TRAVELERS, config.portal.maxGroup ?? MAX_TRAVELERS);
 
   // The notice is shown on every view of this step; that it was shown is recorded with its content hash.
   const notice = await collectionNotice().catch(() => null);
@@ -103,7 +102,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
                 </li>
               ))}
             </ul>
-            {rows.length < max ? (
+            {rows.length < MAX_ORDER_TRAVELERS ? (
               <FlushForm action={`${base}/travelers/add`}>
                 <FlushSubmit variant="secondary" block>
                   {t('travelers.add')}
@@ -111,7 +110,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
               </FlushForm>
             ) : (
               <Text size="sm" muted>
-                {t('travelers.max', { max })}
+                {t('travelers.max', { max: MAX_ORDER_TRAVELERS })}
               </Text>
             )}
           </Card>
@@ -212,6 +211,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           firstTraveler={selected.app.isLead}
           supportEmail={POLICY.brand.supportEmail}
           gate={gate}
+          reuse={reuseGroups(pub.fields, rows.filter((r) => r !== selected).map((r) => ({ name: r.name, answers: r.app.answers })), ruleCtx)}
         />
         </fieldset>
       </Card>

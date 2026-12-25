@@ -163,6 +163,8 @@ async function main() {
     await make(pick('VN'), 1, 'rejected', true);
     // Last, so the numbers above stay as they were: a Morocco order on the government's urgent track (Express).
     if (has('MA')) await make('MA', 1, 'ready', true, true);
+    // The back office end-to-end run only: a Morocco family larger than one portal request, filed in two parts.
+    if (process.env.SEED_SPLIT_FAMILY_ORDER === '1' && has('MA')) await make('MA', 12, 'paid', false);
     // The back office end-to-end run only: a Morocco order paid with passing checks, so the system marks it
     // ready on its own and automatic filing starts it (Tal 2026-12-05). After the others: nothing above moves.
     if (process.env.SEED_AUTO_FILING_ORDER === '1' && has('MA')) {

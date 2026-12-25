@@ -59,7 +59,7 @@ const run = <T>(call: (d: Db) => Promise<T>): Promise<Result<T>> => attempt(() =
 /** For reads whose refusal is a page-level state: throws the `ServiceError` (pages map `not_found` to the 404 page). */
 const must = <T>(call: (d: Db) => Promise<T>): Promise<T> => call(db());
 
-export { isServiceError } from '@evisa/db';
+export { CODE_NOT_ASKED_BASIS, isServiceError } from '@evisa/db';
 
 // ---------------------------------------------------------------- staff (link to the sign-in library)
 
@@ -259,6 +259,8 @@ export const filerStart = (filingId: string) => run((d) => startAutoFiling(d, FI
 export const filerFilingView = (filingId: string): Promise<Result<FilingView>> => run((d) => getFiling(d, FILER, { filingId, purpose: 'assist_view' }));
 export const filerDocumentLink = (documentId: string) => run((d) => issueDocumentLink(d, FILER, { documentId, purpose: 'portal_upload' }));
 export const filerFromMailbox = (input: { filingId: string; stepKey: string; messageId: string }) => run((d) => completeMailboxStep(d, FILER, input));
+/** The portal signed in from the emailed link without asking for a code: the code step is done with no message. */
+export const filerCodeNotAsked = (input: { filingId: string; stepKey: string }) => run((d) => completeMailboxStep(d, FILER, { ...input, codeNotAsked: true }));
 
 /** The run could not finish: a "needs attention" task on the filing (one open per filing). */
 export const filerAttention = (input: RaiseAttention) => run((d) => raiseAttention(d, FILER, input));

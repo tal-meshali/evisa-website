@@ -16,6 +16,7 @@ import { Button, FieldMessage, Heading, Input, Select, Textarea } from '@evisa/u
 import { hasUnsaved, registerScope, reportScope, type SavePhase } from '@/client/saveStore';
 import type { CountryOption } from '@/lib/countryNames';
 import { fieldId, fieldLabel, issueMessage, validateFields } from '@/lib/issues';
+import { sameValues, type ReuseGroup, type ReuseOption } from '@/lib/reuse';
 import { isWide } from '@/lib/sections';
 import { formatDate, loc, plural, t } from '@/messages';
 import { DatePartsFields, joinDateParts, splitIsoDate, type DatePartsValue } from './DatePartsFields';
@@ -99,6 +100,8 @@ export interface FormRendererProps {
    * not rendered is never sent. `before`: shown above the first of `keys` when they are rendered.
    */
   gate?: { keys: readonly string[]; node?: ReactNode; before?: ReactNode };
+  /** Traveler form: answers of the order's other travelers that may be copied into this one (lib/reuse.ts). */
+  reuse?: readonly ReuseGroup[];
   /** Traveler form: "Fill in from a passport photo". Saves the MRZ lines read in the browser. */
   scanPassport?: (lines: string[], expectedVersion: number) => Promise<ScanOutcome>;
   /** Where a scanned photo is kept as the passport page (the country's passportPage document). */
@@ -141,6 +144,9 @@ export function FormRenderer(props: FormRendererProps) {
   const [suggestion, setSuggestion] = useState<string | null>(null);
   /** Fields filled from a passport scan, with the value filled in: the mark stays while the value is unchanged. */
   const [scanned, setScanned] = useState<Record<string, { value: string; name: boolean }>>({});
+
+  /** The "use another traveler's" box that has the focus: it stays until the focus leaves, even when used up. */
+  const [reuseFocus, setReuseFocus] = useState<string | null>(null);
 
   // Mutable save machinery (not render state).
   const valuesRef = useRef(values);
@@ -429,6 +435,18 @@ export function FormRenderer(props: FormRendererProps) {
     return { ok: true, filled: found.length };
   };
 
+  /** Copies another traveler's answer: every field of the group at once, then checked and saved like typed answers. */
+  const applyReuse = (group: ReuseGroup, option: ReuseOption) => {
+    const next = { ...valuesRef.current, ...Object.fromEntries(group.keys.map((k) => [k, toText(option.values[k])])) };
+    valuesRef.current = next;
+    setValues(next);
+    setDateParts((prev) => ({ ...prev, ...Object.fromEntries(group.keys.filter((k) => byKey.get(k)?.type === 'date').map((k) => [k, splitIsoDate(next[k]!)])) }));
+    setNotes((prev) => ({ ...prev, ...Object.fromEntries(group.keys.map((k) => [k, null])) }));
+    setErrors((prev) => ({ ...prev, ...Object.fromEntries(group.keys.map((k) => [k, messageFor(k, next)])) }));
+    report();
+    void send();
+  };
+
   const resolveConflict = (key: string, choice: 'mine' | 'theirs') => {
     const theirs = conflictsRef.current[key] ?? null;
     const rest = { ...conflictsRef.current };
@@ -484,8 +502,53 @@ export function FormRenderer(props: FormRendererProps) {
   const gated = props.gate ? fields.filter((f) => props.gate!.keys.includes(f.key) && isFieldActive(f as never, ctxNow)) : [];
   const firstGated = gated[0]?.key;
 
+  /** The box before a group's first shown field. None when nothing differs from the form or a conflict is open. */
+  const renderReuse = (field: PublicField): ReactNode => {
+    const group = props.reuse?.find((g) => g.keys.includes(field.key));
+    if (!group || group.keys.find((k) => byKey.has(k) && isFieldActive(byKey.get(k) as never, ctxNow)) !== field.key) return null;
+    if (group.keys.some((k) => !byKey.has(k) || k in conflicts || props.gate?.keys.includes(k))) return null;
+    const chosen = group.options.findIndex((o) => sameValues(group.keys, o.values, ctxNow.answers));
+    if (group.options.length === 1 && chosen === 0 && reuseFocus !== group.id) return null;
+    const id = `reuse-${scope}-${group.id}`;
+    const text = (o: ReuseOption) => {
+      // The one-line address repeats its parts: shown only where a country asks for nothing else.
+      const filled = group.keys.filter((k) => o.values[k] !== null);
+      const value = (filled.length > 1 ? filled.filter((k) => k !== 'homeAddress') : filled).map((k) => display(byKey.get(k)!, o.values[k]!)).join(', ');
+      return t('travelers.reuse.option', { name: o.names.length > 1 ? plural('travelers.reuse.names', o.names.length - 1, { name: o.names[0]! }) : o.names[0]!, value });
+    };
+    return (
+      <div key={id} className={group.keys.length > 1 || isWide(field) ? 'dv-field site-field-wide' : 'dv-field'} data-reuse={group.id}>
+        <label className="dv-label" htmlFor={id}>
+          {t(`travelers.reuse.${group.id}`)}
+        </label>
+        <Select
+          id={id}
+          value={chosen < 0 ? '' : String(chosen)}
+          onFocus={() => setReuseFocus(group.id)}
+          onBlur={() => setReuseFocus(null)}
+          onChange={(e) => {
+            const option = group.options[Number(e.target.value)];
+            if (e.target.value !== '' && option) applyReuse(group, option);
+          }}
+        >
+          <option value="">{t('form.select.prompt')}</option>
+          {group.options.map((o, i) => (
+            <option key={i} value={String(i)}>
+              {text(o)}
+            </option>
+          ))}
+        </Select>
+        <p className="dv-msg dv-msg--muted" role="status">
+          {chosen >= 0 ? <span>{t('travelers.reuse.done')}</span> : null}
+        </p>
+      </div>
+    );
+  };
+
   const renderField = (field: PublicField): ReactNode => {
     if (!isFieldActive(field as never, ctxNow)) return null;
+    const box = renderReuse(field);
+    if (box) return [box, renderOne(field)];
     if (props.gate?.node && gated.some((f) => f.key === field.key)) {
       return field.key === firstGated ? <div key={field.key} className="site-field-wide">{props.gate.node}</div> : null;
     }

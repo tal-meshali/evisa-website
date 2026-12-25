@@ -22,7 +22,7 @@ export interface MailboxSteps {
 
 const DAY = 24 * 3600_000;
 
-export async function mailboxSteps(actor: StaffActor, f: FilingView, opts: { address: string | null; portalUrls: string[]; now?: Date }): Promise<MailboxSteps> {
+export async function mailboxSteps(actor: StaffActor, f: FilingView, opts: { address: string | null; portalUrls: string[]; now?: Date; hold?: boolean }): Promise<MailboxSteps> {
   let steps = f.steps;
   const out: MailboxSteps = { reader: 'off', readFailed: false, steps, found: {} };
   const source = mailboxSource();
@@ -41,7 +41,8 @@ export async function mailboxSteps(actor: StaffActor, f: FilingView, opts: { add
     return out;
   }
 
-  for (let round = 0; round < 4; round++) {
+  // `hold`: another filing's run is waiting for its own emails in the same mailbox; no message is taken here now.
+  for (let round = 0; round < (opts.hold ? 0 : 4); round++) {
     const current = steps.find((s) => s.current);
     if (!current || current.mode !== 'mailbox' || current.done) break;
     const before = steps.filter((s) => s.position < current.position && s.done && (s.mode === 'person' || s.mode === 'mailbox'));

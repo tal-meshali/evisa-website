@@ -6,7 +6,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { zonedTimeToUtc, type Actor, type ApplicationStatus } from '@evisa/core';
-import { FIXTURE_FX, fixtureAnswers } from '@evisa/core/fixtures';
+import { FIXTURE_FX, fixtureAnswers, fixtureFamily } from '@evisa/core/fixtures';
 import * as svc from './index';
 import { ServiceError, type RefusalCode } from './errors';
 import { createTestDatabase, type TestDatabase } from './testing';
@@ -105,6 +105,41 @@ describe('paid → filing with no staff', () => {
     expect(row).toMatchObject({ status: 'filing', task: 'captcha', attention: [] });
     // The filer finds it at once.
     expect(await svc.listFilingsToFile(t.db, filer, { countryCode: 'MA' })).toContain(o.filingId);
+  });
+
+  it('a family larger than the portal takes is filed in parts: own applicant, fee, reference and submission each', async () => {
+    fixtureFamily.portal.maxGroup = 10; // as Morocco's config since v7
+    try {
+      const o = await paidOrder('MA', 12);
+      expect(o.filingIds).toHaveLength(2);
+      const parts = await Promise.all(o.filingIds.map((filingId) => svc.getFiling(t.db, filer, { filingId })));
+      expect(parts.map((f) => f.travelers.map((x) => x.applicationId))).toEqual([o.appIds.slice(0, 10), o.appIds.slice(10)]);
+      expect(parts.map((f) => [f.feeDue.travelers, f.feeDue.original[0]!.amountMinor])).toEqual([[10, 77000], [2, 77000]]); // the fixture's fee is per filing
+      const ready = await svc.listFilingsToFile(t.db, filer, { countryCode: 'MA' });
+      expect(ready).toEqual(expect.arrayContaining(o.filingIds));
+
+      // The second part first: it needs nothing from the first.
+      const second = await personSteps(o.filingIds[1]!);
+      await svc.markSubmitted(t.db, filer, { filingId: o.filingIds[1]! });
+      expect(await statusOf(o.appIds[10]!)).toBe('submitted');
+      expect(await statusOf(o.appIds[0]!)).toBe('filing');
+      await refused(svc.setGovernmentReference(t.db, agent, { filingId: o.filingIds[0]!, reference: second }), 'reference_duplicate');
+      const first = await personSteps(o.filingIds[0]!);
+      await svc.markSubmitted(t.db, filer, { filingId: o.filingIds[0]! });
+      expect((await svc.getOrderOverview(t.db, agent, { orderNo: o.orderNo })).filings.map((f) => f.governmentReference)).toEqual([first, second]);
+    } finally {
+      delete fixtureFamily.portal.maxGroup;
+    }
+  });
+
+  it('an order holds up to 50 travelers', async () => {
+    const { userId } = await svc.ensureUser(t.db, system, { email: `flow${++n}@example.test` });
+    const user: Actor = { kind: 'traveler', id: userId };
+    const input = { countryCode: 'MA', productCode: PRODUCT.MA!, email: 'big@example.test' };
+    await refused(svc.createDraftOrder(t.db, user, { ...input, travelerCount: 51 }), 'too_many_travelers');
+    const o = await svc.createDraftOrder(t.db, user, { ...input, travelerCount: 49 });
+    await svc.addTraveler(t.db, user, { orderId: o.orderId });
+    await refused(svc.addTraveler(t.db, user, { orderId: o.orderId }), 'too_many_travelers');
   });
 
   it('a failed check the customer can fix opens a fix request by itself: needs_fixes, the action-needed email, no staff', async () => {

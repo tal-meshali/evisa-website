@@ -32,7 +32,7 @@ items marked **squad** need another squad to act.
 
 | Assumption | Where to change |
 |---|---|
-| At most 10 travelers per order. | `MAX_TRAVELERS` in `services/orders.ts` |
+| At most 50 travelers per order (2026-12-25). What a portal takes in one request is `portal.maxGroup`; a larger order is filed in parts. | `MAX_ORDER_TRAVELERS` in `@evisa/core` `filing.ts` |
 | Only nationalities in `POLICY.nationalitiesServed` (now `ISR`) can order, and the product must list the nationality. Nationality is per order, not per traveler. **Tal** (decision 6). | `createDraftOrder` |
 | Filings and their step lists are created at payment, from the country's filing unit, in traveler order. Travelers cannot be added or removed after payment. | `markPaidFromPaymentEvent` |
 | An unpaid order follows the newest config (re-pinned on resume and at price freeze). A paid order uses exactly the version it was paid under, loaded with `getCountryVersion`; if that version cannot be loaded the call refuses `config_version_unavailable`. **squad** (countries): keep every version that a paid, unpurged order may still use in the registry. | `configFor` in `services/internal.ts` |
