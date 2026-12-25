@@ -13,3 +13,37 @@ export function startRefusal(p: { filingId: string; open: readonly string[]; liv
   if (p.auto && p.open.length >= p.maxOpen) return 'busy';
   return null;
 }
+
+/** The request part of a Morocco number: ISR-26-NNNNNN, also from a traveler's ISR-26-NNNNNN-NN. Null for anything else. */
+export function requestNumber(raw: string | null | undefined): string | null {
+  return /^([A-Z]{3}-\d{2}-\d{6})(-\d{2})?$/.exec((raw ?? '').trim().toUpperCase())?.[1] ?? null;
+}
+
+export type StartPlan =
+  /** A new request, with a new CAPTCHA. `known`: the request that stays on the portal, when there is one. */
+  | { kind: 'new'; known: string | null }
+  /** Continue the request that exists: no CAPTCHA. */
+  | { kind: 'resume'; reference: string }
+  /** A reference is saved that is not a request number: a person corrects it or asks for a new request. */
+  | { kind: 'badReference'; reference: string };
+
+/**
+ * What starting a run on this filing does. A live filing that has a portal request goes on with it: a second
+ * request for the same travelers is made only when a person asks for one (`newRequest`). The number is the last
+ * run's (in memory), or the saved reference, which wins when it was saved after that run ended (a correction).
+ * The mock cannot resume, and an automatic start is only ever a filing's first.
+ */
+export function startPlan(p: {
+  live: boolean;
+  auto?: boolean;
+  newRequest?: boolean;
+  run: { reference: string | null; endedAt: Date | null } | null;
+  saved: { reference: string | null; at: Date | null };
+}): StartPlan {
+  const saved = p.saved.reference?.trim() || null;
+  const corrected = !!saved && !!p.saved.at && !!p.run?.endedAt && p.saved.at > p.run.endedAt;
+  const raw = corrected ? saved : (p.run?.reference?.trim() || saved);
+  const reference = requestNumber(raw);
+  if (!p.live || p.auto || p.newRequest || !raw) return { kind: 'new', known: p.live ? (reference ?? raw) : null };
+  return reference ? { kind: 'resume', reference } : { kind: 'badReference', reference: raw };
+}

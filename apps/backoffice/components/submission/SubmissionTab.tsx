@@ -329,7 +329,7 @@ export async function SubmissionTab(p: SubmissionProps) {
         </Notice>
       ) : null}
       {others ? <Notice tone="warning">{t('sub.othersNotReady')}</Notice> : null}
-      <BrowserFilingCard countryCode={order.countryCode} filingId={f.filingId} ready={!mailboxBlocked && !sheetError} submitted={submitted} hidden={place} refreshHref={p.selfHref({})} me={p.s.actor.id} />
+      <BrowserFilingCard countryCode={order.countryCode} filingId={f.filingId} ready={!mailboxBlocked && !sheetError} submitted={submitted} saved={{ reference: f.governmentReference, at: f.governmentReferenceSetAt }} hidden={place} refreshHref={p.selfHref({})} me={p.s.actor.id} />
       {submitted ? <Notice tone="success" data-testid="filed-notice">{t('sub.filedBy', { instant: formatInstant(f.submittedAt!), name: p.staffName([...steps].reverse().find((x) => x.doneByStaffId)?.doneByStaffId) })}</Notice> : null}
       <Checklist>{items}</Checklist>
       {submitted ? (

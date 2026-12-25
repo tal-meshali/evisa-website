@@ -23,6 +23,13 @@
  * do not say which request they are for (`startRefusal`). The next ready filing starts by itself when the run
  * has ended. Messages that were in the mailbox before a run started are never used by it.
  *
+ * Starting again (live) continues the filing's portal request when it has one (`startPlan`), with no CAPTCHA; a
+ * second request is made only when a person asks for it. The request number is saved as the act of the person who
+ * took the CAPTCHA, or who continues the request. Until then it is in memory only (a "needs attention" task says
+ * so; the task's text cannot hold the number, which reads like a date or passport number and is removed). If the
+ * server stops before that, a person must read the number on the portal or in its emails and save it; the next
+ * run then continues that request.
+ *
  * The run state is kept in memory (one run per filing) and shown in the queue and on the submission panel.
  * Prepared files are written to a private temporary folder and deleted when the run ends. Nothing here logs a
  * passport value.
@@ -31,7 +38,7 @@ import 'server-only';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { maLiveDriver, maMockDriver, preflight, runFiling, RunRefused, type Driver, type MailboxFind, type RunEvent, type RunResult, type StopReason } from '@evisa/portal-runner';
+import { maLiveDriver, maMockDriver, preflight, resumeInput, runFiling, RunRefused, type Driver, type MailboxFind, type RunEvent, type RunInput, type RunResult, type StopReason } from '@evisa/portal-runner';
 import { allowedHostsFor, MAILBOX_CLOCK_SKEW_MS, pickMessages, type MailboxMessage } from '../agency-mailbox/extract';
 import { mailboxSource } from '../agency-mailbox/source';
 import { orderConfig } from '../countries';
@@ -40,7 +47,7 @@ import {
   documentLink, filerAttention, filerCodeNotAsked, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
   type FilingView, type StaffActor,
 } from '../services';
-import { startRefusal } from './decide';
+import { requestNumber, startPlan, startRefusal, type StartPlan } from './decide';
 import { FilingInputError, portalDocument, toRunInput } from './input';
 import { stopReasonText } from './reason';
 
@@ -83,6 +90,8 @@ export interface BrowserRunView {
   /** For stopped: starting again later with the same data may get further (a portal outage); null when unknown. */
   retryable: boolean | null;
   reference: string | null;
+  /** This run continues a request made earlier (no CAPTCHA). */
+  resumed: boolean;
   endedAt: Date | null;
   /** Mock only: the browser's debugging port, for the end-to-end test that plays the person. */
   debugPort: number | null;
@@ -119,12 +128,24 @@ export function browserRun(filingId: string): BrowserRunView | null {
   return r ? view(r) : null;
 }
 
+/** What pressing Start does for this filing now, for the panel. */
+export function nextStart(filingId: string, saved: { reference: string | null; at: Date | null }): StartPlan {
+  return startPlan({ live: browserFilingMode() === 'live', run: runs.get(filingId) ?? null, saved });
+}
+
+/** Will the back office start this filing by itself? False once it did, or when a person took the filing in hand. */
+export async function willAutoStart(filingId: string): Promise<boolean> {
+  if (!autoStartOn() || runs.has(filingId)) return false;
+  const ids = await filerFilingsToFile('MA');
+  return ids.ok && ids.value.includes(filingId);
+}
+
 /** Runs waiting for a person (CAPTCHA or payment), for the queue. */
 export function runsWaiting(): BrowserRunView[] {
   return [...runs.values()].filter((r) => (r.status === 'running' && r.waitingFor) || r.captchaUnclaimed || r.status === 'awaitingPayment').map(view);
 }
 
-export type StartRefusal = 'off' | 'notMorocco' | 'running' | 'submitted' | 'notReady' | 'noMailbox' | 'refused' | 'error' | 'busy' | 'mailboxBusy';
+export type StartRefusal = 'off' | 'notMorocco' | 'running' | 'submitted' | 'notReady' | 'noMailbox' | 'refused' | 'error' | 'busy' | 'mailboxBusy' | 'badReference';
 
 function driverFor(mode: BrowserFilingMode): Driver {
   return mode === 'live' ? maLiveDriver() : maMockDriver(ENV.portalUrlOverride);
@@ -135,21 +156,22 @@ function driverFor(mode: BrowserFilingMode): Driver {
  * member who pressed Start, or 'auto' for the back office's own start. Refusals: the mode is off, not a Morocco
  * filing, already running, already submitted, not every traveler is ready, no agency mailbox, too many runs
  * open (`startRefusal`), or the runner's own guards (`problems`: wording without values).
+ * A live filing that has a portal request continues it, unless a person asks for a `newRequest` (`startPlan`).
  */
-export async function startBrowserFiling(starter: StaffActor | 'auto', filingId: string): Promise<{ ok: true } | { ok: false; code: StartRefusal; problems?: string[] }> {
+export async function startBrowserFiling(starter: StaffActor | 'auto', filingId: string, opts: { newRequest?: boolean } = {}): Promise<{ ok: true } | { ok: false; code: StartRefusal; problems?: string[] }> {
   const mode = browserFilingMode();
   if (mode === 'off') return { ok: false, code: 'off' };
   const no = startRefusal({ filingId, open: openFilings(), live: mode === 'live', auto: starter === 'auto', maxOpen: maxOpen() });
   if (no) return { ok: false, code: no };
   starting.add(filingId);
   try {
-    return await prepareAndStart(starter, filingId, mode);
+    return await prepareAndStart(starter, filingId, mode, !!opts.newRequest);
   } finally {
     starting.delete(filingId);
   }
 }
 
-async function prepareAndStart(starter: StaffActor | 'auto', filingId: string, mode: BrowserFilingMode): Promise<{ ok: true } | { ok: false; code: StartRefusal; problems?: string[] }> {
+async function prepareAndStart(starter: StaffActor | 'auto', filingId: string, mode: BrowserFilingMode, newRequest: boolean): Promise<{ ok: true } | { ok: false; code: StartRefusal; problems?: string[] }> {
   const auto = starter === 'auto';
   const fv = auto ? await filerFilingView(filingId) : await filingView(starter, filingId);
   if (!fv.ok) return { ok: false, code: 'error' };
@@ -162,13 +184,18 @@ async function prepareAndStart(starter: StaffActor | 'auto', filingId: string, m
   if (!config) return { ok: false, code: 'error' };
   const product = f.order.urgentTrack ? 'evisa-express' : (f.order.productCode as 'evisa-standard');
   const driver = driverFor(mode);
+  const previous = runs.get(filingId) ?? null;
+  const plan = startPlan({ live: mode === 'live', auto, newRequest, run: previous, saved: { reference: f.governmentReference, at: f.governmentReferenceSetAt } });
+  if (plan.kind === 'badReference') return { ok: false, code: 'badReference' };
+  const resume = plan.kind === 'resume' ? plan.reference : null;
+  const forRun = (input: RunInput) => (resume ? resumeInput(input, resume) : input);
 
   // Check everything that needs no file before writing any file.
   let dir: string | null = null;
   try {
     const names = new Map<string, string>();
     for (const t of f.travelers) for (const kind of ['photo', 'passportPage']) { const d = portalDocument(t.documents, kind); if (d) names.set(d.documentId, 'pending'); }
-    preflight(toRunInput(f, { product, mailbox: ENV.agencyMailbox, files: names }), { driver, allowLive: mode === 'live' });
+    preflight(forRun(toRunInput(f, { product, mailbox: ENV.agencyMailbox, files: names })), { driver, allowLive: mode === 'live' });
 
     dir = await mkdtemp(join(tmpdir(), 'evisa-filing-'));
     const files = new Map<string, string>();
@@ -186,17 +213,27 @@ async function prepareAndStart(starter: StaffActor | 'auto', filingId: string, m
         await writeFile(path, file.bytes, { mode: 0o600 });
         files.set(d.documentId, path);
       }
-    const input = toRunInput(f, { product, mailbox: ENV.agencyMailbox, files });
+    const input = forRun(toRunInput(f, { product, mailbox: ENV.agencyMailbox, files }));
     const debugPort = mode === 'mock' && process.env.BO_BROWSER_FILING_DEBUG_PORT ? Number(process.env.BO_BROWSER_FILING_DEBUG_PORT) + ((g.__evisaDebugPort = (g.__evisaDebugPort ?? -1) + 1) % 20) : null;
     const launchArgs = debugPort ? [`--remote-debugging-port=${debugPort}`] : undefined;
     preflight(input, { driver, allowLive: mode === 'live', launchArgs });
     // Once per filing, ever, for an automatic start (a restart never files the same travelers twice).
     if (auto && !(await filerStart(filingId)).ok) return { ok: false, code: 'running' };
 
+    // The number is kept from here on, whatever happens to this run: saved by the person who continues the request.
+    // Refused when another filing has it: that request is not this filing's.
+    if (resume && !auto && requestNumber(f.governmentReference) !== resume) {
+      const saved = await saveReference(starter, { filingId, reference: resume });
+      if (!saved.ok) throw new RunRefused([saved.code === 'reference_duplicate' ? 'another filing has this portal request number' : 'the portal request number could not be saved']);
+    }
+
     const entry: RunEntry = {
-      filingId, orderNo: f.order.orderNo, applicationId: f.travelers[0]!.applicationId, auto, startedBy: auto ? 'auto' : starter.id, startedAt: new Date(), status: 'running', step: null, waitingFor: null, reason: null, detail: null, retryable: null, reference: null, endedAt: null,
-      claimedBy: auto ? null : starter.id, captchaUnclaimed: false, debugPort,
-      abort: new AbortController(), page: null, claimer: auto ? null : starter, captchaDone: false, captchaTicked: false, pending: [], settle: async () => undefined,
+      filingId, orderNo: f.order.orderNo, applicationId: f.travelers[0]!.applicationId, auto, startedBy: auto ? 'auto' : starter.id, startedAt: new Date(), status: 'running', step: null, waitingFor: null, reason: null, detail: null, retryable: null, reference: resume, resumed: !!resume, endedAt: null,
+      // A resume has no CAPTCHA, so whoever starts it is not credited with one. It was solved when the request was
+      // made: while its step is open, the panel keeps asking who did, and the steps that wait for it are kept.
+      claimedBy: auto || resume ? null : starter.id, captchaUnclaimed: false, debugPort,
+      abort: new AbortController(), page: null, claimer: auto || resume ? null : starter, captchaDone: !!resume, captchaTicked: false,
+      pending: resume ? (previous?.pending ?? []).filter((job) => !job.person) : [], settle: async () => undefined,
     };
     runs.set(filingId, entry);
     const cleanup = dir;
@@ -291,6 +328,7 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
       await job.run(entry.claimer!).catch(() => undefined);
     }
   }).catch(() => undefined));
+  await entry.settle();
   const event = async (e: RunEvent) => {
     if (e.type === 'step' && e.state === 'started') entry.step = e.step;
     if (e.type === 'handoff') entry.waitingFor = e.state === 'waiting' ? { kind: e.kind, message: e.message } : null;
@@ -341,7 +379,7 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
   if ((result.status === 'stopped' || result.status === 'handedOver') && !entry.abort.signal.aborted)
     await filerAttention({
       kind: 'run_stopped', orderId: f.order.orderId, filingId: f.filingId, countryCode: f.order.countryCode, basis: `run:${f.filingId}`,
-      detail: `${result.status === 'handedOver' ? 'Handed over' : 'Stopped'} at "${result.step ?? entry.step ?? 'start'}"${result.status === 'stopped' && result.reason ? `: ${stopReasonText(result.reason, result.detail ?? null)}` : result.detail ? `: ${result.detail}` : ''}`.slice(0, 500), // a family's detail says who is saved and who is left
+      detail: `${entry.reference && !entry.claimer && !entry.resumed ? 'The portal gave a request number that is not saved yet: open the filing and confirm who solved the CAPTCHA. ' : ''}${result.status === 'handedOver' ? 'Handed over' : 'Stopped'} at "${result.step ?? entry.step ?? 'start'}"${result.status === 'stopped' && result.reason ? `: ${stopReasonText(result.reason, result.detail ?? null)}` : result.detail ? `: ${result.detail}` : ''}`.slice(0, 500), // a family's detail says who is saved and who is left
     }).catch(() => undefined);
 }
 

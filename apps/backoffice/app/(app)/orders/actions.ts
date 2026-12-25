@@ -254,7 +254,7 @@ export async function startBrowserFilingAction(_p: FormState, d: FormData): Prom
   const no = await unpaid(p, { filingId });
   if (no) return no;
   if (!s.mfaFresh) return fail(t('error.stepUp.required'), { stepUp: true });
-  const r = await startBrowserFiling(s.actor, filingId);
+  const r = await startBrowserFiling(s.actor, filingId, { newRequest: str(d, 'newRequest') === '1' });
   if (!r.ok) return fail(r.problems?.length ? t('browser.refused.problems', { problems: r.problems.join('; ') }) : t(`browser.refused.${r.code}`));
   return goFiling(p, d, filingId, 'browser');
 }

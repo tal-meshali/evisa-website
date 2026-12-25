@@ -50,7 +50,10 @@ first request), so they run with nobody signed in; only the CAPTCHA (and the gov
   on its own. `BO_BROWSER_FILING=off|mock|live` (default off), `BO_BROWSER_FILING_AUTO=0` turns the automatic
   start off. Each filing is started automatically once, ever (recorded in the database). Live
   runs go one at a time, because they share the agency mailbox and the portal's emails do not say which request
-  they are for; the next ready filing starts when the run has ended.
+  they are for; the next ready filing starts when the run has ended. Starting a live run again continues the
+  filing's portal request when its number is known (the last run's, or the saved reference), without a CAPTCHA;
+  a new request is a separate button. While nobody has said they solved the CAPTCHA, the number is in memory
+  only: after a server restart, save it as the reference first.
 - the mailbox status watcher (`lib/status-watcher`, `ensureStatusWatcher`): `BO_STATUS_WATCHER=off` turns it off;
   it also needs `BO_AGENCY_MAILBOX` and a readable mailbox.
 
