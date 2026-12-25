@@ -358,7 +358,7 @@ export const en = {
 
   // 6.8 Trip step
   "trip.title": "Your trip",
-  "trip.lead": "Tell us where and when. We use the dates to check the apply window.",
+  "trip.lead": "Tell us where and when. We use the dates to check the apply window. You answer this page once, for every traveler on the order.",
   "trip.email.label": "Your email",
   "trip.email.hint": "We save your application under this address and send your receipt and order updates to it. When you continue, we email you a 6-digit code to confirm it. No marketing. <privacy>How we use your data</privacy>",
   "trip.email.required": "Enter your email so we can save your application.",
@@ -414,6 +414,14 @@ export const en = {
   "travelers.remove.keep": "Keep",
   "travelers.removed": "{name} was removed.",
   "travelers.remove.refused": "We could not remove this traveler. An order needs at least one.",
+  "travelers.reuse.mobile": "Use another traveler's number",
+  "travelers.reuse.email": "Use another traveler's email",
+  "travelers.reuse.home": "Use another traveler's home address",
+  "travelers.reuse.stay": "Use another traveler's hotel or address",
+  "travelers.reuse.option": "{name}: {value}",
+  "travelers.reuse.names.one": "{name} and 1 more",
+  "travelers.reuse.names.other": "{name} and {count} more",
+  "travelers.reuse.done": "Filled in below. You can still change it.",
   "travelers.next": "Continue to {name}",
   "scan.offer.title": "Scan the passport to fill this in",
   "scan.offer.body": "Take a photo of the passport's photo page. We read the two lines of letters and <<< at the bottom, and you check the details before anything is filled in.",

@@ -101,6 +101,8 @@ a log line or an email; only the public projection of a country config reaches a
   - `apply.spec.ts`: Sri Lanka and Morocco orders from home to confirmation at 390 and 1440 px, axe
     (WCAG 2.1 A/AA) on every screen, no passport number or date of birth in any URL, storage or cookie; a
     second user cannot open the first user's order.
+  - `reuse.spec.ts`: "Use another traveler's number / home address" on the Travelers step (`src/lib/reuse.ts` lists
+    the answers that can be copied; never a religion or health answer), saved on the server and still editable.
   - `trips.spec.ts`: My trips and the decision download (owner-only POST) at both widths; the fix flow;
     webhook 400 and stub-gateway 404/403.
   - `sso.spec.ts`: "Continue with …" against the local mock provider (`e2e/mock-oidc.ts`, 127.0.0.1:3990, PKCE

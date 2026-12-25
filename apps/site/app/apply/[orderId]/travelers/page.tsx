@@ -15,6 +15,7 @@ import { db } from '@/lib/data';
 import { fieldId, fieldsLeft, hasAnyAnswer, validateFields } from '@/lib/issues';
 import { collectionNotice, specialCategoryNotice } from '@/lib/legal';
 import { applyContext } from '@/lib/order';
+import { reuseGroups } from '@/lib/reuse';
 import { groupFields } from '@/lib/sections';
 import { formatDate, plural, t, todayInIsrael, travelerName, type MessageKey } from '@/messages';
 
@@ -212,6 +213,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           firstTraveler={selected.app.isLead}
           supportEmail={POLICY.brand.supportEmail}
           gate={gate}
+          reuse={reuseGroups(pub.fields, rows.filter((r) => r !== selected).map((r) => ({ name: r.name, answers: r.app.answers })), ruleCtx)}
         />
         </fieldset>
       </Card>
