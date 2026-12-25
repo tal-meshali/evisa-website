@@ -53,9 +53,8 @@ anything is under `test/`, and it talks to the local mocks on 127.0.0.1.
    split itself is `planFilingSheets`' job.
 7. **Core decides the split.** `planFilingSheets` takes the split from `@evisa/core`'s `planFilings` (core
    is the source of truth) and adds only roles and per-filing data; a test compares both for every offered
-   config and 1 to 25 travelers. Core does not split a family; when a family exceeds `maxGroup` (none does
-   today) `planFilingSheets` throws rather than invent a second applicant, until that is decided. Each
-   filing carries `split { position, count }`, and the sheet's `filing` block says where the filing sits
+   config and 1 to 25 travelers. A family larger than `maxGroup` becomes several filings, the first
+   traveler of each its applicant (decided 2026-12-25). Each filing carries `split { position, count }`, and the sheet's `filing` block says where the filing sits
    and who its applicant is; a split order gets a warning (review S6).
 8. **Target schema: a hand-off step is a different shape, not a flag.** Automated steps (`fill`, `upload`,
    `navigate`) and hand-off steps are two strict object types. A hand-off has `key`, `kind`, `instruction`,

@@ -134,6 +134,28 @@ describe('steps the traveler consented to', () => {
     expect(log.some((l) => l.action === 'filing.steps_automatic')).toBe(true);
   });
 
+  it('a portal that signs in from the link without a code: the code step is done, with no mailbox message recorded', async () => {
+    const filer: Actor = { kind: 'system', id: svc.FILER_ID };
+    const o = await readyOrder(2);
+    const notAsked = (stepKey: string) => svc.completeMailboxStep(t.db, filer, { filingId: o.filingId, stepKey, codeNotAsked: true });
+    await svc.tickFilingStep(t.db, agent, { filingId: o.filingId, stepKey: 'captcha' });
+    await refused(notAsked('openEmailLink'), 'step_not_mailbox'); // only a code can be skipped
+    await refused(notAsked('oneTimeCode'), 'step_out_of_order');
+    await svc.completeMailboxStep(t.db, filer, { filingId: o.filingId, stepKey: 'openEmailLink', messageId: `<${randomUUID()}@portal.test>` });
+    // Left open, the step would block the payment and "mark as submitted".
+    await refused(svc.recordGovFeePayment(t.db, agent, { filingId: o.filingId, amountMinor: 77000, currency: 'MAD', cardLabel: 'Company card ending 4821' }), 'step_out_of_order');
+    const r = await notAsked('oneTimeCode');
+    expect(byKey(r.steps, 'oneTimeCode')).toMatchObject({ done: true, doneByKind: 'system', doneByStaffId: null, doneBasis: svc.CODE_NOT_ASKED_BASIS });
+    expect(r.steps.find((s) => s.current)!.stepKey).toBe('payFee');
+    // A second filing can skip its code too (the basis is not a message, so it is not "used").
+    const o2 = await readyOrder(2);
+    await svc.tickFilingStep(t.db, agent, { filingId: o2.filingId, stepKey: 'captcha' });
+    await svc.completeMailboxStep(t.db, filer, { filingId: o2.filingId, stepKey: 'openEmailLink', messageId: `<${randomUUID()}@portal.test>` });
+    await svc.completeMailboxStep(t.db, filer, { filingId: o2.filingId, stepKey: 'oneTimeCode', codeNotAsked: true });
+    const log = await svc.listActivity(t.db, agent, { orderId: o.orderId, filter: 'activity' });
+    expect(log.filter((l) => l.action === 'filing.step_not_asked')).toHaveLength(1);
+  });
+
   it('an order paid under the older consent wording keeps a person’s tick on the steps it does not cover', async () => {
     const o = await readyOrder(1);
     const f = await svc.getFiling(t.db, agent, { filingId: o.filingId });

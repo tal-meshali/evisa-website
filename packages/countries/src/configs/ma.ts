@@ -12,8 +12,11 @@
  *    public browsing): the government's stated processing time, 72 hours standard / 24 hours express
  *    "(working days in Morocco)"; no age-based fee or fee exemption is stated.
  *
+ *  - The portal's own public front-end script (app.js, saved 2026-12-25): the limit of 10 travelers per request
+ *    and how family members are added. Read in the script, not seen on the live pages.
+ *
  * NOT verified: visible labels, field order, where sex and the address in Morocco sit on the live form,
- * how family members are added, the attachments page, review and payment.
+ * the family members' pages as shown live, validation and payment.
  */
 import { commonInfoRequestTemplates, independentFaqs, photoRetakeTemplateIndependent } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
@@ -63,8 +66,10 @@ export const ma: OfferedCountryInput = {
    * v3 (2026-12-01): the government's stated processing time on each product; child pricing recorded as not
    * stated by any official source. v2 is in history/ma.v2.ts.
    * v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/ma.v3.ts.
+   * v7 (2026-12-25): at most 10 travelers per request (the portal's own limit), and the family steps as the
+   * portal does them. v6 is in history/ma.v6.ts.
    */
-  version: 6,
+  version: 7,
   availability: 'offered',
   content: {
     name: en('Morocco'),
@@ -341,7 +346,8 @@ export const ma: OfferedCountryInput = {
   portal: {
     officialUrl: 'https://www.acces-maroc.ma',
     filingUnit: 'family',
-    // No maxGroup: the live limit on family size is unknown (the mock's 5 companions is its own choice).
+    /** The portal's script (app.js, saved 2026-12-25): MAX_EVISA_DEMANDE_PAR_DOSSIER = 10, "Add beneficiary" is disabled at 10 rows. */
+    maxGroup: 10,
     pages: PAGES,
     steps: [
       {
@@ -387,13 +393,13 @@ export const ma: OfferedCountryInput = {
       },
       {
         key: 'furtherInformation',
-        label: en('Fill Further Information: trip dates and address, processing speed as paid (standard or express), and add each family member'),
+        label: en('Fill Further Information: trip dates and address, and processing speed as paid (standard or express)'),
         kind: 'fill',
         byHand: false,
       },
       {
         key: 'attachments',
-        label: en('Attachments: upload the PHOTO (JPG) and PASSPORT (PDF) for each person, then Save'),
+        label: en('Attachments: upload the PHOTO (JPG) and PASSPORT (PDF), then Save. For each family member click "Add beneficiary" on the page that follows and do the same steps again from Eligibility (nothing is pre-filled for them)'),
         kind: 'upload',
         byHand: false,
       },
@@ -421,10 +427,10 @@ export const ma: OfferedCountryInput = {
     eligibilityCheckedAt: '2026-11-27',
     notes: [
       'Drafted from the family filler’s live notes (one real application on 2026-11-27 reached Personal Information) and the local mock. The field list has not been confirmed by a watched filing.',
-      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country; the free-text issuing authority is used by the mock only); how family members are added; the Attachments page; review, validation and payment; whether a CAPTCHA appears on the email step.',
+      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country; the free-text issuing authority is used by the mock only); the family members’ pages (how they are added is known from the portal’s script, read 2026-12-25, not seen live); validation and payment; whether a CAPTCHA appears on the email step.',
       'The seven travel conditions are copied word for word from the filler, not from the live page. Conditions for fieldsVerified: compare them with the live page, and record any declaration box on the review page (the mock has one).',
       'The telephone is sent as +972...; the live widget wants the country picked from a flag list and the national number typed. Names and passport numbers are sent in capitals: our choice.',
-      'The live limit on family size is unknown, so no limit is set. Timing is illustrative except the 30-day stay and the 180-day validity. The official passport rule is 90 days from the application day and valid past departure; the live portal refused (2026-12-12) a passport valid less than 90 days past the trip with "must be greater than 90 days", reference date unknown. The config requires 91 days from exit, which covers both readings. The decision time is the standard one; express is about 1 business day.',
+      'The portal takes at most 10 travelers in one request (its script, read 2026-12-25). Timing is illustrative except the 30-day stay and the 180-day validity. The official passport rule is 90 days from the application day and valid past departure; the live portal refused (2026-12-12) a passport valid less than 90 days past the trip with "must be greater than 90 days", reference date unknown. The config requires 91 days from exit, which covers both readings. The decision time is the standard one; express is about 1 business day.',
       'Fees were seen on the portal on 2026-11-27. The traveler’s own email is not typed on the portal: the agency mailbox is (plan decision 3, pending).',
     ].join(' '),
   },

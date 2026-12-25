@@ -3,7 +3,7 @@
  * sign-in code route right after the code was verified (review B1). Never for an unverified email.
  */
 import 'server-only';
-import type { Answers } from '@evisa/core';
+import { orderTravelerCount, type Answers } from '@evisa/core';
 import { attempt, createDraftOrder, saveTripAnswers } from '@evisa/db';
 import { countryStates, db, offeredCountry } from './data';
 import { travelerActor } from './session';
@@ -24,7 +24,7 @@ export async function createStartedOrder(input: StartInput): Promise<string | nu
   const product = config.products.find((p) => p.code === input.product) ?? config.products[0]!;
   const dateKeys = tripDateKeys(config);
   const date = (key: string) => (typeof input.answers[key] === 'string' ? (input.answers[key] as string) : undefined);
-  const travelerCount = Number.isInteger(input.travelers) && input.travelers >= 1 && input.travelers <= 10 ? input.travelers : 1;
+  const travelerCount = orderTravelerCount(input.travelers);
   try {
     const actor = await travelerActor(input.email);
     const created = await attempt(() =>

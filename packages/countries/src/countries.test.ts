@@ -92,9 +92,11 @@ describe('configs parse', () => {
     expect(c.fields.find((f) => f.key === 'email')?.official, 'traveler email is not typed on the portal').toBeUndefined();
   });
 
-  it('limits a Sri Lanka group to 10 and sets no limit where the portal limit is unknown', () => {
+  it('limits a Sri Lanka group and a Morocco family to 10 and sets no limit where the portal limit is unknown', () => {
     expect(getOffered('LK').portal.maxGroup).toBe(10);
-    expect(getOffered('MA').portal.maxGroup).toBeUndefined();
+    expect(getOffered('MA').portal.maxGroup).toBe(10);
+    expect(getCountryVersion('MA', 6)).toMatchObject({ version: 6, portal: { filingUnit: 'family' } }); // orders paid under v6 keep it
+    expect((getCountryVersion('MA', 6) as OfferedCountry).portal.maxGroup).toBeUndefined();
     expect(getOffered('VN').portal.maxGroup).toBeUndefined();
   });
 
@@ -618,10 +620,10 @@ describe('public projection', () => {
     expect(pub.documents).toEqual(c.documents);
     expect(pub.declarations).toEqual(c.declarations);
     expect(pub.content.faqs).toEqual(c.content.faqs);
-    expect(pub.maxTravelers).toBe(10);
+    expect(pub.maxPerFiling).toBe(10);
     expect(pub.verification).toEqual({ fieldsVerified: false, eligibilityCheckedAt: '2026-11-27' });
-    expect(publicProjection(getOffered('VN')).maxTravelers).toBeUndefined();
-    expect(publicProjection(getOffered('MA')).maxTravelers).toBeUndefined();
+    expect(publicProjection(getOffered('VN')).maxPerFiling).toBeUndefined();
+    expect(publicProjection(getOffered('MA')).maxPerFiling).toBe(10);
   });
 
   it('does not change or share memory with the frozen config', () => {

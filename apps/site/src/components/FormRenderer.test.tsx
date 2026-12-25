@@ -4,13 +4,14 @@ import { getCountry, publicProjection, type OfferedCountry } from '@evisa/countr
 import type { PublicField } from '@evisa/countries/public';
 import { countryOptions } from '@/lib/countryNames';
 import { fieldsLeft, issueMessage, validateFields } from '@/lib/issues';
+import { reuseGroups, type ReuseGroup } from '@/lib/reuse';
 import { groupFields, sectionOf } from '@/lib/sections';
 import { FormRenderer, type RendererSection } from './FormRenderer';
 
 const config = (code: string) => getCountry(code) as OfferedCountry;
 const titles: Record<string, string> = { passport: 'Passport details', contact: 'Contact and home address', about: 'More about this traveler', country: 'Only for here' };
 
-function render(code: string, answers: Record<string, string | boolean | null> = {}, gate?: { keys: string[]; node?: React.ReactNode; before?: React.ReactNode }) {
+function render(code: string, answers: Record<string, string | boolean | null> = {}, gate?: { keys: string[]; node?: React.ReactNode; before?: React.ReactNode }, reuse?: ReuseGroup[]) {
   const pub = publicProjection(config(code));
   const fields = pub.fields.filter((f: PublicField) => f.level === 'traveler');
   const sections: RendererSection[] = groupFields(fields).map((s) => ({ id: s.id, title: titles[s.id], fields: s.fields }));
@@ -26,6 +27,7 @@ function render(code: string, answers: Record<string, string | boolean | null> =
       headingLevel={2}
       supportEmail="support@example.test"
       gate={gate}
+      reuse={reuse}
     />,
   );
   return { html, sections, fields, pub };
@@ -116,5 +118,57 @@ describe('religion / health questions behind the consent notice (Tal, 2026-11-30
     expect(open.indexOf('id="recorded"')).toBeLessThan(open.indexOf('id="f-app1-religion"'));
     const lk = render('LK', {}, { keys: ['covidVaccinated'], node: <p id="the-notice">notice</p> }).html;
     expect(lk).not.toContain('id="f-app1-covidVaccinated-true"');
+  });
+});
+
+describe("another traveler's answers", () => {
+  const HOME = { 'home.line1': '1 Test Street', 'home.line2': 'Apt 4', 'home.city': 'Testville', 'home.state': 'Center', 'home.zip': '12345', 'home.country': 'ISR', homeAddress: '1 Test Street, Testville, Israel' };
+  const ctx = (answers: Record<string, string | null>) => ({ today: '2026-12-01', answers, tripAnswers: {} });
+  const offer = (code: string, others: { name: string; answers: Record<string, string | null> }[]) => reuseGroups(publicProjection(config(code)).fields, others, ctx as never);
+
+  it('offers each distinct valid answer once, with who gave it', () => {
+    const groups = offer('MA', [
+      { name: 'NOA', answers: { mobile: '+972501234567', ...HOME } },
+      { name: 'DAN', answers: { mobile: '+972501234567' } },
+      { name: 'GAL', answers: { mobile: 'not a phone', 'home.city': 'Testville' } },
+      { name: 'TAL', answers: { mobile: null } },
+    ]);
+    expect(groups.map((g) => g.id)).toEqual(['mobile', 'home']);
+    expect(groups[0]!.options).toEqual([{ names: ['NOA', 'DAN'], values: { mobile: '+972501234567' } }]);
+    expect(groups[1]!.options.map((o) => o.names)).toEqual([['NOA']]); // GAL's half address is not offered
+    expect(Object.keys(groups[1]!.options[0]!.values).sort()).toEqual(Object.keys(HOME).sort());
+  });
+
+  it('keeps optional parts left empty as null, so copying clears them', () => {
+    const { 'home.line2': _a, 'home.zip': _b, ...short } = HOME;
+    expect(offer('MA', [{ name: 'NOA', answers: { ...short } }])[0]!.options[0]!.values).toMatchObject({ 'home.line2': null, 'home.zip': null });
+  });
+
+  it('covers email and the stay address when a country asks them per traveler, and never a religion or health answer', () => {
+    // Today both are asked once for the order, in every country: no box.
+    for (const code of ['MA', 'LK', 'VN']) expect(offer(code, [{ name: 'NOA', answers: { email: 'a@example.test', 'trip.addressInMorocco': 'Hotel' } }])).toEqual([]);
+    const fields = publicProjection(config('MA')).fields.map((f) => (['email', 'trip.addressInMorocco'].includes(f.key) ? { ...f, level: 'traveler' as const } : f));
+    const answers = { email: 'a@example.test', 'trip.addressInMorocco': 'Test Hotel, Beach Road' };
+    expect(reuseGroups(fields, [{ name: 'NOA', answers }], ctx as never).map((g) => g.id)).toEqual(['email', 'stay']);
+    const special = fields.map((f) => (f.key === 'email' ? { ...f, specialCategory: { category: 'health', reason: { en: 'x' } } } : f)) as PublicField[];
+    expect(reuseGroups(special, [{ name: 'NOA', answers }], ctx as never).map((g) => g.id)).toEqual(['stay']);
+  });
+
+  it('shows a labelled box before the field, and one box for the whole address', () => {
+    const reuse = offer('MA', [{ name: 'NOA', answers: { mobile: '+972501234567', ...HOME } }]);
+    const { html } = render('MA', {}, undefined, reuse);
+    expect(html).toContain('<label class="dv-label" for="reuse-app1-mobile">Use another traveler&#x27;s number</label>');
+    expect(html).toContain('NOA: +972501234567');
+    expect(html).toContain('NOA: 1 Test Street, Apt 4, Testville, Center, 12345, Israel');
+    expect(html.match(/data-reuse=/g)).toHaveLength(2);
+    expect(html.indexOf('id="reuse-app1-home"')).toBeLessThan(html.indexOf('id="f-app1-home-line1"'));
+  });
+
+  it('shows no box when there is nothing to offer, or only what the form already has', () => {
+    expect(render('MA').html).not.toContain('data-reuse');
+    const one = offer('MA', [{ name: 'NOA', answers: { mobile: '+972501234567' } }]);
+    expect(render('MA', { mobile: '+972501234567' }, undefined, one).html).not.toContain('data-reuse');
+    const two = offer('MA', [{ name: 'NOA', answers: { mobile: '+972501234567' } }, { name: 'DAN', answers: { mobile: '+972507654321' } }]);
+    expect(render('MA', { mobile: '+972501234567' }, undefined, two).html).toContain('data-reuse="mobile"');
   });
 });

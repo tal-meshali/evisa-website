@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
-  checkApplyWindow, compileValidator, hardDeadline, isIsoDate, POLICY, quoteOrder as coreQuote, QuoteError, resolveTrack, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
+  checkApplyWindow, compileValidator, hardDeadline, isIsoDate, MAX_ORDER_TRAVELERS, POLICY, quoteOrder as coreQuote, QuoteError, resolveTrack, TRAVELER_EDITABLE, WELL_KNOWN_KEYS,
   type Actor, type Answers, type AnswerValue, type ApplicationStatus, type FxRate, type Quote, type ServiceComponent, type ValidationIssue,
 } from '@evisa/core';
 import { blindIndex, generateDataKey, sha256Hex } from '@evisa/core/server';
@@ -21,7 +21,6 @@ import {
   refreshPurgeAfter, requireOwner, requireStaff, sealAnswers, sealTripAnswers, strOrNull, today, type ApplicationRow, type Ctx, type OrderRow,
 } from './internal';
 
-const MAX_TRAVELERS = 10;
 const normEmail = (e: string): string => {
   const v = (e ?? '').trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? v : refuse('invalid_input', { field: 'email' });
@@ -237,7 +236,7 @@ export function createDraftOrder(db: Db, actor: Actor, input: {
     const nationality = input.nationality ?? POLICY.nationalitiesServed[0];
     if (!product.nationalities.includes(nationality) || !(POLICY.nationalitiesServed as readonly string[]).includes(nationality)) refuse('nationality_not_served', { nationality });
     if (!Number.isInteger(input.travelerCount) || input.travelerCount < 1) refuse('invalid_input', { field: 'travelerCount' });
-    if (input.travelerCount > MAX_TRAVELERS) refuse('too_many_travelers', { max: MAX_TRAVELERS });
+    if (input.travelerCount > MAX_ORDER_TRAVELERS) refuse('too_many_travelers', { max: MAX_ORDER_TRAVELERS });
     checkTrip(input);
 
     const orderId = randomUUID();
@@ -343,7 +342,7 @@ export function addTraveler(db: Db, actor: Actor, input: { orderId: string }): P
     const order = await loadOrder(ctx, { orderId: input.orderId });
     editableUnpaid(actor, order);
     const apps = await orderApplications(ctx, order.id);
-    if (apps.length >= MAX_TRAVELERS) refuse('too_many_travelers', { max: MAX_TRAVELERS });
+    if (apps.length >= MAX_ORDER_TRAVELERS) refuse('too_many_travelers', { max: MAX_ORDER_TRAVELERS });
     const [a] = await ctx.tx.insert(applications).values({ orderId: order.id, position: apps.length, createdAt: ctx.now, updatedAt: ctx.now }).returning();
     await dropPrice(ctx, order.id);
     await logActivity(ctx, actor, { action: 'traveler.added', orderId: order.id, applicationId: a!.id });

@@ -251,6 +251,8 @@ export class Portal {
     const loc = await this.one(selector, what, false); // file inputs are often hidden behind a button
     if ((await loc.getAttribute('type')) !== 'file') this.stop('formChanged', `${what}: not a file input any more`);
     if (!fs.existsSync(file)) this.stop('badInput', `${what}: the prepared file is missing`);
+    // Emptied first (no event): Chromium reports no change when the same input gets the same path again.
+    await loc.evaluate((el) => { (el as HTMLInputElement).value = ''; });
     await loc.setInputFiles(file);
   }
 
@@ -326,6 +328,13 @@ export class Portal {
     const file = `${String(++this.shotNo).padStart(2, '0')}-${this.opts.label ? `${this.opts.label}-` : ''}${name}.png`;
     await this.page.screenshot({ path: path.join(dir, file), fullPage: true }).then(() => this.screenshots.push(file)).catch(() => undefined);
   }
+}
+
+/** Any error of a run as a stop: a closed browser, or something unexpected on the current step. */
+export function asStop(p: Portal, e: unknown): StopRun {
+  if (e instanceof StopRun) return e;
+  if (p.page.isClosed()) return new StopRun('closed', p.step, 'the browser was closed');
+  return new StopRun('formChanged', p.step, `unexpected: ${String((e as Error)?.message ?? e).split('\n')[0]!.slice(0, 200)}`);
 }
 
 function safeOrigin(url: string): string {

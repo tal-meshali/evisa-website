@@ -216,12 +216,13 @@ are not flagged. It is a filter for mistakes, not a proof.
 
 ```ts
 planFilings(config, travelerRefs: string[]): Array<{ position; unit; travelerRefs; steps: PlannedStep[] }>
+MAX_ORDER_TRAVELERS                       // 50: most travelers in one order (ours; a portal's limit is portal.maxGroup)
 planSteps(config): PlannedStep[]          // { position, key, label (English), kind, byHand }
 interface FileStore { put(key, bytes, opts?); get(key): Promise<Uint8Array>; delete(key); signedUrl(key, { expiresInSeconds, contentType? }): Promise<string> }
 class FileNotFoundError
 ```
 
-`family` → one filing; `group` → one per `maxGroup` travelers; `person` → one per traveler. Every filing gets
+`family` and `group` → one per `maxGroup` consecutive travelers (a family without `maxGroup`: one filing); `person` → one per traveler. Every filing gets
 its own copy of the config's portal steps.
 
 ## `@evisa/core/server` (`crypto.ts`, `filelinks.ts`)

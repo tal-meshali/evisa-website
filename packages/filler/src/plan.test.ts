@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getOffered, listCountries, type OfferedCountry } from '@evisa/countries';
 import { planFilings } from '@evisa/core';
 import { syntheticOrder } from '../test/synthetic-order';
-import { AssistSheetError, buildAssistSheet } from './assist-sheet';
+import { buildAssistSheet } from './assist-sheet';
 import { planFilingSheets } from './plan';
 
 describe('planFilingSheets', () => {
@@ -34,15 +34,20 @@ describe('planFilingSheets', () => {
     for (const p of plan) expect(() => buildAssistSheet(lk, p.filingData)).not.toThrow();
   });
 
-  it('family larger than maxGroup throws instead of inventing a second applicant (review S6)', () => {
-    // the reviewer's reproduction: core plans [7], the old filler planned [6, 1]
+  it('family overflow: 23 travelers become 10 + 10 + 3, each with its own applicant', () => {
     const ma = getOffered('MA');
-    const capped = { portal: { ...ma.portal, maxGroup: 6 } };
-    const order = syntheticOrder(ma, { travelers: 7 });
-    expect(planFilings(capped, order.travelers.map((t) => t.ref)).map((f) => f.travelerRefs.length)).toEqual([7]);
-    expect(() => planFilingSheets(capped, order)).toThrow(AssistSheetError);
-    expect(() => planFilingSheets(capped, order)).toThrow(/open decision/);
-    expect(planFilingSheets(capped, syntheticOrder(ma, { travelers: 6 }))).toHaveLength(1);
+    const plan = planFilingSheets(ma, syntheticOrder(ma, { travelers: 23 }));
+    expect(plan.map((p) => p.travelerRefs.length)).toEqual([10, 10, 3]);
+    expect(plan.every((p) => p.overflow && p.count === 3)).toBe(true);
+    expect(plan.map((p) => p.travelerRefs[0])).toEqual(['traveler-1', 'traveler-11', 'traveler-21']);
+    for (const p of plan) {
+      expect(p.filingData.travelers.map((t) => t.role)).toEqual(p.travelerRefs.map((_, i) => (i === 0 ? 'applicant' : 'beneficiary')));
+      expect(p.filingData.documents.every((d) => p.travelerRefs.includes(d.travelerRef))).toBe(true);
+    }
+    const second = buildAssistSheet(ma, plan[1]!.filingData);
+    expect(second.filing).toEqual({ position: 1, count: 3, split: true, leadRef: 'traveler-11', applicantRef: 'traveler-11' });
+    expect(second.warnings.join('\n')).toMatch(/family filing 2 of 3, because the portal takes at most 10 .* is its applicant, and it gets its own reference/);
+    expect(planFilingSheets(ma, syntheticOrder(ma, { travelers: 10 }))).toHaveLength(1);
   });
 
   it('the split is exactly core planFilings for every offered config, 1 to 25 travelers (review S6)', () => {
@@ -52,15 +57,7 @@ describe('planFilingSheets', () => {
       for (let n = 1; n <= 25; n++) {
         const order = syntheticOrder(config, { travelers: n });
         const core = planFilings(config, order.travelers.map((t) => t.ref));
-        let ours: ReturnType<typeof planFilingSheets>;
-        try {
-          ours = planFilingSheets(config, order);
-        } catch (e) {
-          // only the undecided family overflow may refuse; core then plans one file larger than maxGroup
-          expect(config.portal.filingUnit, `${config.code} ${n}`).toBe('family');
-          expect(e).toBeInstanceOf(AssistSheetError);
-          continue;
-        }
+        const ours = planFilingSheets(config, order);
         expect(ours.map((p) => [p.position, p.travelerRefs]), `${config.code} with ${n}`).toEqual(core.map((p) => [p.position, p.travelerRefs]));
         expect(ours.every((p) => p.count === core.length && p.unit === config.portal.filingUnit)).toBe(true);
       }

@@ -55,7 +55,7 @@ export { FILER_ID } from './services/internal';
 export {
   assignOrder, assignToMe, FORM_CHANGE_KINDS, getApplicationDetail, getFiling, getFilingOrder, getOrderOverview, listActivity, listFormReports, listStaff, markReady,
   acknowledgeFiling, markSubmitted, previewInfoRequest, queryQueue, recordDecision, recordGovFeePayment, reportFormChanged, requestInfo, resolveFormReport, resolveInfo,
-  setGovernmentReference, tickFilingStep, completeMailboxStep, transition, listFilingsToFile, startAutoFiling,
+  setGovernmentReference, tickFilingStep, completeMailboxStep, CODE_NOT_ASKED_BASIS, transition, listFilingsToFile, startAutoFiling,
   type ActivityEntry, type ApplicationDetail, type FilingOrderRef, type FilingStepView, type FilingSummary, type FilingView, type FormChangeKind, type FormReportView,
   type InfoRequestInput, type InfoRequestPreview, type OrderOverview, type QueueInput, type QueueResult, type QueueRow, type RecordDecisionInput,
   type StaffView, type TransitionInput,

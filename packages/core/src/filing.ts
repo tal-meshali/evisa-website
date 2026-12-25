@@ -1,11 +1,21 @@
 /**
  * Filing planner. The government-side unit comes from the config:
- *  family (Morocco): one filing for the whole order;
+ *  family (Morocco): the whole order, in filings of up to `maxGroup` consecutive travelers; the first of each
+ *                    is its applicant. Without `maxGroup` (Morocco configs before v7): one filing;
  *  group (Sri Lanka): one filing per group of up to `maxGroup` travelers;
  *  person (Vietnam): one filing per traveler.
  * Each filing gets its own copy of the portal step checklist.
  */
 import type { OfferedCountry, StepKind } from '@evisa/countries';
+
+/**
+ * Most travelers one order can hold. Ours, not a portal's: what a portal takes in one request is the config's
+ * `portal.maxGroup`, and a larger order is filed as several requests.
+ */
+export const MAX_ORDER_TRAVELERS = 50;
+
+/** The number of travelers asked for, or 1 when it is not one an order can hold. */
+export const orderTravelerCount = (n: number): number => (Number.isInteger(n) && n >= 1 && n <= MAX_ORDER_TRAVELERS ? n : 1);
 
 export interface PlannedStep {
   position: number;
@@ -37,12 +47,8 @@ export function planSteps(config: Pick<OfferedCountry, 'portal'>): PlannedStep[]
 export function planFilings(config: Pick<OfferedCountry, 'portal'>, travelerRefs: readonly string[]): PlannedFiling[] {
   if (travelerRefs.length === 0) return [];
   const unit = config.portal.filingUnit;
-  let groups: string[][];
-  if (unit === 'person') groups = travelerRefs.map((r) => [r]);
-  else if (unit === 'group') {
-    const max = config.portal.maxGroup ?? travelerRefs.length;
-    groups = [];
-    for (let i = 0; i < travelerRefs.length; i += max) groups.push(travelerRefs.slice(i, i + max));
-  } else groups = [[...travelerRefs]];
+  const max = unit === 'person' ? 1 : (config.portal.maxGroup ?? travelerRefs.length);
+  const groups: string[][] = [];
+  for (let i = 0; i < travelerRefs.length; i += max) groups.push(travelerRefs.slice(i, i + max));
   return groups.map((refs, position) => ({ position, unit, travelerRefs: refs, steps: planSteps(config) }));
 }

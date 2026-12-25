@@ -6,13 +6,14 @@ import { markSubmittedAction, openDocumentAction, saveReferenceAction, savePayme
 import { orderConfig } from '@/lib/countries';
 import { kindLabel, travelerName, viewerLabels } from '@/lib/detail-context';
 import { mailboxSteps } from '@/lib/agency-mailbox';
+import { mailboxInUse } from '@/lib/browser-filing';
 import { ENV } from '@/lib/env';
 import { formatBytes, formatDate, formatInstant, formatMoney } from '@/lib/format';
 import { assistRows, toFilingData } from '@/lib/mapping';
 import { detailHref } from '@/lib/paths';
-import { filingView, openFormReports, type FilingView, type OrderOverview } from '@/lib/services';
+import { CODE_NOT_ASKED_BASIS, filingView, openFormReports, type FilingView, type OrderOverview } from '@/lib/services';
 import type { StaffSession } from '@/lib/session';
-import { t, type MessageKey } from '@/messages/en';
+import { t, tn, type MessageKey } from '@/messages/en';
 import { ActionForm, FieldError, SubmitButton, TextInput } from '../forms';
 import { BoStatusBadge } from '../queue/QueueTable';
 import { Hidden } from '../detail/Hidden';
@@ -70,18 +71,19 @@ export async function SubmissionTab(p: SubmissionProps) {
   const members = order.travelers.filter((x) => summary.applicationIds.includes(x.applicationId)).sort((a, b) => a.position - b.position);
   const unit = order.filingUnit ?? config.portal.filingUnit;
 
-  // Filing switcher for one-filing-per-person orders.
-  const strip = unit === 'person' && order.filings.length > 1 ? (
+  // Filing switcher: one filing per person, or a family or group larger than the portal takes in one request.
+  const strip = order.filings.length > 1 ? (
     <nav aria-label={t('sub.filings.label')}>
       <ul className="bo-assist__pages">
         {order.filings.map((f) => {
-          const who = order.travelers.find((x) => f.applicationIds.includes(x.applicationId));
-          const ready = order.travelers.filter((x) => f.applicationIds.includes(x.applicationId)).every((x) => x.status === 'filing');
+          const inside = order.travelers.filter((x) => f.applicationIds.includes(x.applicationId)).sort((a, b) => a.position - b.position);
+          const who = inside[0];
+          const ready = inside.every((x) => x.status === 'filing');
           const state = f.submittedAt ? t('sub.filing.state.filed') : ready ? t('sub.filing.state.open') : t('sub.filing.state.locked');
           return (
             <li key={f.filingId}>
               <Link className="dv-chip" aria-current={f.filingId === p.filingId ? 'page' : undefined} href={who ? detailHref(order.orderNo, who.applicationId, 'submission') : '#'}>
-                {who ? travelerName(who) : ''}<span className="dv-chip__count">{state}</span>
+                {who ? (inside.length > 1 ? tn('sub.filings.more', inside.length - 1, { name: travelerName(who) }) : travelerName(who)) : ''}<span className="dv-chip__count">{state}</span>
               </Link>
             </li>
           );
@@ -124,7 +126,7 @@ export async function SubmissionTab(p: SubmissionProps) {
   if (!r.ok) return <Notice tone="danger" icon="alert" role="alert">{t('error.generic')}</Notice>;
   const f = r.value;
   const submitted = !!f.submittedAt;
-  const others = unit === 'person' && order.travelers.some((x) => !summary.applicationIds.includes(x.applicationId) && x.status !== 'filing' && !order.filings.find((y) => y.applicationIds.includes(x.applicationId))?.submittedAt);
+  const others = order.filings.length > 1 && order.travelers.some((x) => !summary.applicationIds.includes(x.applicationId) && x.status !== 'filing' && !order.filings.find((y) => y.applicationIds.includes(x.applicationId))?.submittedAt);
   const lead = order.travelers.find((x) => x.isLead);
   const nameOf = (id: string) => { const x = order.travelers.find((y) => y.applicationId === id); return x ? travelerName(x) : t('activity.traveler'); };
   const place = { orderNo: order.orderNo, applicationId: p.applicationId, filingId: f.filingId, popout: p.popout ? '1' : undefined };
@@ -158,7 +160,7 @@ export async function SubmissionTab(p: SubmissionProps) {
   const mailbox = sheet ? sheet.mailbox.address : null;
   const mailboxBlocked = config.portal.needsMailbox && (!sheet || !mailbox || sheet.mailbox.missing || !!sheet.mailbox.problem);
   // Emailed links and codes: read from the agency mailbox now, completing the step they belong to.
-  const mb = await mailboxSteps(p.s.actor, f, { address: mailboxBlocked ? null : mailbox, portalUrls: [config.portal.officialUrl, ENV.portalUrlOverride] });
+  const mb = await mailboxSteps(p.s.actor, f, { address: mailboxBlocked ? null : mailbox, portalUrls: [config.portal.officialUrl, ENV.portalUrlOverride], hold: mailboxInUse(f.filingId) });
   const steps = mb.steps;
   const doneNow = new Set(steps.filter((x) => x.done).map((x) => x.stepKey));
   const filingLine = sheet && sheet.filing.count > 1 && unit !== 'person' ? t('sub.filing.of', { k: sheet.filing.position + 1, n: sheet.filing.count }) : null;
@@ -168,12 +170,14 @@ export async function SubmissionTab(p: SubmissionProps) {
   steps.forEach((step, i) => {
     const text = STEP_TEXT[step.kind] ?? STEP_TEXT.navigate!;
     const mode = step.mode;
+    const notAsked = step.doneBasis === CODE_NOT_ASKED_BASIS;
     let state: ChecklistState = step.done ? 'done' : step.current && !submitted ? 'current' : 'upcoming';
     let blockedText: string | null = null;
     if (!step.done && step.kind === 'declaration' && govDeclarations.some((x) => !consentOf(x.key, x.version))) { state = step.current ? 'blocked' : state; blockedText = t('step.declaration.missing'); }
     if (!step.done && (step.kind === 'emailLink' || step.kind === 'otp') && mode !== 'withPayment' && mailboxBlocked) { state = step.current ? 'blocked' : state; blockedText = t('step.mailbox.missing'); }
     const meta = !step.done ? undefined
       : mode === 'consent' ? t('step.auto.consentMeta', { instant: formatInstant(step.doneAt!, { year: false }) })
+      : notAsked ? t('step.auto.codeNotAskedMeta', { instant: formatInstant(step.doneAt!, { year: false }) })
       : mode === 'mailbox' && step.doneByKind === 'system' ? t('step.auto.mailboxMeta', { instant: formatInstant(mb.found[step.stepKey]?.receivedAt ?? step.doneAt!, { year: false }) })
       : t('sub.doneMeta', { name: step.doneByName ?? t('activity.someone'), instant: formatInstant(step.doneAt!, { year: false }) });
     const canUndo = !submitted && step.done && mode === 'person' && lastDone?.stepKey === step.stepKey && step.doneByStaffId === p.s.actor.id && step.kind !== 'payment';
@@ -219,7 +223,7 @@ export async function SubmissionTab(p: SubmissionProps) {
               <a className="dv-btn dv-btn--secondary dv-btn--sm" href={hit.link} target="_blank" rel="noopener noreferrer" data-testid={`mailbox-link-${step.stepKey}`}>{t('step.auto.openLink')}</a>
             </p>
           ) : null}
-          {mode === 'mailbox' && step.done && !hit && !submitted ? <p className="bo-step__help">{t('step.auto.mailboxGone')}</p> : null}
+          {mode === 'mailbox' && step.done && !hit && !submitted && !notAsked ? <p className="bo-step__help">{t('step.auto.mailboxGone')}</p> : null}
           {mailbox ? <p className="bo-p bo-small">{t('step.mailbox')}: <span className="dv-data">{mailbox}</span></p> : null}
           {mode === 'mailbox' && !step.done && step.current && mb.reader !== 'off' ? <p className="bo-p bo-small"><Link href={p.selfHref({})} data-testid="mailbox-recheck">{t('step.auto.recheck')}</Link></p> : null}
         </>
@@ -325,7 +329,7 @@ export async function SubmissionTab(p: SubmissionProps) {
         </Notice>
       ) : null}
       {others ? <Notice tone="warning">{t('sub.othersNotReady')}</Notice> : null}
-      <BrowserFilingCard countryCode={order.countryCode} filingId={f.filingId} ready={!mailboxBlocked && !sheetError} submitted={submitted} hidden={place} refreshHref={p.selfHref({})} me={p.s.actor.id} />
+      <BrowserFilingCard countryCode={order.countryCode} filingId={f.filingId} ready={!mailboxBlocked && !sheetError} submitted={submitted} saved={{ reference: f.governmentReference, at: f.governmentReferenceSetAt }} hidden={place} refreshHref={p.selfHref({})} me={p.s.actor.id} />
       {submitted ? <Notice tone="success" data-testid="filed-notice">{t('sub.filedBy', { instant: formatInstant(f.submittedAt!), name: p.staffName([...steps].reverse().find((x) => x.doneByStaffId)?.doneByStaffId) })}</Notice> : null}
       <Checklist>{items}</Checklist>
       {submitted ? (
@@ -340,7 +344,7 @@ export async function SubmissionTab(p: SubmissionProps) {
               </li>
             ))}
           </ul>
-          {unit === 'person' ? (() => {
+          {order.filings.length > 1 ? (() => {
             const next = order.filings.find((y) => !y.submittedAt && y.filingId !== f.filingId);
             const who = next ? order.travelers.find((x) => next.applicationIds.includes(x.applicationId)) : null;
             return who ? <Link href={detailHref(order.orderNo, who.applicationId, 'submission')} data-testid="next-filing">{t('sub.next', { name: travelerName(who) })}</Link> : null;

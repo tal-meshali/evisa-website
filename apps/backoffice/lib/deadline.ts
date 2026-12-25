@@ -17,7 +17,7 @@ export interface DeadlineInput {
   filedAt: Date | null;
   /** Latest decision date (calendar date). */
   decidedOn: string | null;
-  /** One-filing-per-person orders: filings done and in total. */
+  /** Filings done and in total (more than one: per person, or a family or group the portal takes in parts). */
   filings?: { done: number; total: number };
 }
 

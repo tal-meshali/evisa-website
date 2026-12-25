@@ -7,7 +7,7 @@
  *
  * Private: the whole `portal` (steps, pages, filing unit, mailbox flag, terms date), every field's
  * `official` mapping, verification notes, request-info templates.
- * Derived: `officialUrl` (from `portal.officialUrl`) and `maxTravelers` (from `portal.maxGroup`).
+ * Derived: `officialUrl` (from `portal.officialUrl`) and `maxPerFiling` (from `portal.maxGroup`).
  *
  * This module has no runtime imports.
  */
@@ -46,7 +46,7 @@ export const PUBLIC_KEYS = {
   photo: ['widthPx', 'heightPx', 'background'],
   declaration: ['key', 'version', 'text', 'source'],
   verification: ['fieldsVerified', 'verifiedAt', 'eligibilityCheckedAt'],
-  /** Not copied as `portal`: `officialUrl` moves to the top level and `maxGroup` becomes `maxTravelers`. */
+  /** Not copied as `portal`: `officialUrl` moves to the top level and `maxGroup` becomes `maxPerFiling`. */
   portal: ['officialUrl', 'maxGroup'],
 } as const;
 
@@ -68,8 +68,8 @@ export type PublicOfferedCountry = Omit<OfferedCountry, 'portal' | 'fields' | 'v
   fields: PublicField[];
   /** The government's own site, for "apply without us". */
   officialUrl: string;
-  /** Most travelers one order can hold; absent = no known limit. */
-  maxTravelers?: number;
+  /** Most travelers the portal takes in one request; absent = no known limit. A larger order is filed in parts. */
+  maxPerFiling?: number;
   verification: Omit<OfferedCountry['verification'], 'notes'>;
 };
 
@@ -141,6 +141,6 @@ export function publicProjection(config: CountryConfig): PublicCountry {
     verification,
   });
   out.officialUrl = config.portal.officialUrl;
-  if (config.portal.maxGroup) out.maxTravelers = config.portal.maxGroup;
+  if (config.portal.maxGroup) out.maxPerFiling = config.portal.maxGroup;
   return out as unknown as PublicOfferedCountry;
 }
