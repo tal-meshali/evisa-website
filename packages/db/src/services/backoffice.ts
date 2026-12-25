@@ -289,7 +289,7 @@ export interface FilingStepView {
    * consent does not cover), `mailbox`, `consent`, `withPayment`, `reference` or `guide` (nothing to tick).
    */
   mode: StepMode;
-  /** What a step completed by the system rests on: `consent:key@v,…`, `mailbox:<Message-ID>`, `reference`, `payment`. */
+  /** What a step completed by the system rests on: `consent:key@v,…`, `mailbox:<Message-ID>`, `portal:code-not-asked`, `reference`, `payment`. */
   doneBasis: string | null;
   /** The first open person or mailbox step: the one the checklist waits on, and the only one that can be ticked. */
   current: boolean;
@@ -850,20 +850,26 @@ export function tickFilingStep(db: Db, actor: Actor, input: { filingId: string; 
   });
 }
 
+/** The basis of a one-time-code step the portal skipped: it signed in from the emailed link alone. */
+export const CODE_NOT_ASKED_BASIS = 'portal:code-not-asked';
+
 /**
  * Complete an emailed-link or one-time-code step from a message the back office read in the agency mailbox
  * (Tal 2026-12-03: the traveler's `agencyMailbox` consent covers it). Recorded as done by the system with
  * `mailbox:<messageId>` as the basis; one message completes one step, ever (unique index). The code or link
  * itself is never stored. The caller is a staff session (the page that read the mailbox) or the automatic filer.
+ * `codeNotAsked` instead of a message: the portal signed in from the emailed link without asking for a code, so
+ * no message exists. One-time-code steps only; recorded with `CODE_NOT_ASKED_BASIS`, never as a mailbox message.
  * Refusals: staff_required, mfa_required, not_found, order_not_paid, filing_submitted, not_ready,
  * step_not_found, step_not_mailbox, step_out_of_order ({ currentStepKey }), invalid_input (messageId),
  * mailbox_message_used.
  */
-export function completeMailboxStep(db: Db, actor: Actor, input: { filingId: string; stepKey: string; messageId: string }): Promise<{ steps: FilingStepView[] }> {
+export function completeMailboxStep(db: Db, actor: Actor, input: { filingId: string; stepKey: string } & ({ messageId: string } | { codeNotAsked: true })): Promise<{ steps: FilingStepView[] }> {
   return inTx(db, async (ctx) => {
     await requireStaffOrFiler(ctx, actor);
-    const messageId = (input.messageId ?? '').trim();
-    if (!messageId || messageId.length > 900 || /[\u0000-\u001f\u007f]/.test(messageId)) refuse('invalid_input', { field: 'messageId' });
+    const notAsked = 'codeNotAsked' in input;
+    const messageId = notAsked ? '' : (input.messageId ?? '').trim();
+    if (!notAsked && (!messageId || messageId.length > 900 || /[\u0000-\u001f\u007f]/.test(messageId))) refuse('invalid_input', { field: 'messageId' });
     const { filing, order, apps } = await loadFiling(ctx, input.filingId);
     if (!order.paidAt) refuse('order_not_paid');
     if (filing.submittedAt) refuse('filing_submitted');
@@ -873,14 +879,14 @@ export function completeMailboxStep(db: Db, actor: Actor, input: { filingId: str
     const modes = modesOf(steps, await automationContext(ctx, order));
     const index = steps.findIndex((s) => s.stepKey === input.stepKey);
     if (index < 0) refuse('step_not_found', { stepKey: input.stepKey });
-    if (modes[index] !== 'mailbox') refuse('step_not_mailbox', { stepKey: input.stepKey });
-    const basis = `mailbox:${messageId}`;
-    const [used] = await ctx.tx.select({ id: filingSteps.id }).from(filingSteps).where(eq(filingSteps.doneBasis, basis)).limit(1);
+    if (modes[index] !== 'mailbox' || (notAsked && steps[index]!.kind !== 'otp')) refuse('step_not_mailbox', { stepKey: input.stepKey });
+    const basis = notAsked ? CODE_NOT_ASKED_BASIS : `mailbox:${messageId}`;
+    const [used] = notAsked ? [] : await ctx.tx.select({ id: filingSteps.id }).from(filingSteps).where(eq(filingSteps.doneBasis, basis)).limit(1);
     if (used) refuse('mailbox_message_used');
     const step = steps[index]!;
     if (!step.doneAt) {
       await tickStep(ctx, actor, order, filing.id, step.stepKey, null, basis);
-      await logActivity(ctx, actor, { action: 'filing.step_from_mailbox', orderId: order.id, filingId: filing.id, meta: { stepKey: step.stepKey, kind: step.kind } });
+      await logActivity(ctx, actor, { action: notAsked ? 'filing.step_not_asked' : 'filing.step_from_mailbox', orderId: order.id, filingId: filing.id, meta: { stepKey: step.stepKey, kind: step.kind } });
     }
     return { steps: await stepViews(ctx, filing.id, order) };
   });

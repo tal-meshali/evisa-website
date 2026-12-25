@@ -27,6 +27,10 @@
  * `timeout`: nothing to resume, the run starts again from the home page. `input.resume` starts a run that way
  * for a request saved earlier.
  *
+ * Signing in (the portal's script, read 2026-12-25): the emailed link either asks for the emailed code (seen
+ * live) or signs in at once and opens the form at Eligibility (`signedIn`, known from the script only). An
+ * expired link opens the tracking page (script only): the run stops with `timeout`.
+ *
  * NOT automated yet: family members (added one by one with "Add beneficiary" on the file page, not seen
  * beyond the button), validation and payment. A filing with family members is handed over before Save.
  * Elsewhere a navigation button is clicked only when exactly one visible button carries the expected text;
@@ -276,6 +280,14 @@ class SessionExpired extends Error {
  */
 async function sessionExpired(p: Portal): Promise<string | null> {
   if (p.page.isClosed()) return null;
+  const tracking = await trackingPage(p);
+  if (tracking) return tracking;
+  const expired = (await p.portalMessages().catch(() => [] as string[])).find((m) => SESSION_EXPIRED.test(m));
+  return expired ? `the portal shows "${expired.slice(0, 150)}"` : null;
+}
+
+/** What shows the browser is on the tracking page (its URL or its form), or null. Read only. */
+async function trackingPage(p: Portal): Promise<string | null> {
   let hash = '';
   try {
     hash = new URL(p.page.url()).hash;
@@ -284,8 +296,7 @@ async function sessionExpired(p: Portal): Promise<string | null> {
   }
   if (hash.startsWith('#/e-visa/recherche')) return 'the portal sent the browser to its tracking page';
   if ((await p.find(SEL.tracking.number).count().catch(() => 0)) > 0) return 'the portal shows its tracking form';
-  const expired = (await p.portalMessages().catch(() => [] as string[])).find((m) => SESSION_EXPIRED.test(m));
-  return expired ? `the portal shows "${expired.slice(0, 150)}"` : null;
+  return null;
 }
 
 /** Throws SessionExpired when the page did not reach `until` because the session ended. */
@@ -394,7 +405,8 @@ async function runLive(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
     try {
       await startRequest(p, input, run, mailboxMs);
     } catch (e) {
-      const how = await expiryBehind(p, e);
+      // A timeout here already says what did not come (an expired link, no email, nobody at the CAPTCHA).
+      const how = e instanceof StopRun && e.reason === 'timeout' ? null : await expiryBehind(p, e);
       if (!how) throw e;
       noNumber(how);
     }
@@ -481,17 +493,48 @@ async function startRequest(p: Portal, input: RunInput, run: LiveRun, mailboxMs:
   await p.begin('openEmailLink');
   if (!link || !hostAllowed((link as { value: string }).value, LIVE_HOSTS)) p.stop('offPortal', 'the emailed link does not point to the portal');
   const opened = new Date();
+  const staleError = await p.technicalError(); // a toast from an earlier page outlives the navigation
   await p.page.goto((link as { value: string }).value);
   await p.end();
 
-  // 5. One-time code from the second email
+  // 5. One-time code from the second email, unless the portal signs in from the link alone
   await p.begin('oneTimeCode');
+  if (await signedIn(p, staleError)) {
+    await p.emit({ type: 'codeNotAsked' });
+    await p.end();
+    return;
+  }
   await p.expectPage('One-time code page', [{ selector: SEL.otp, what: 'Code box' }]);
   const code = await fromMailbox(p, 'otp', opened, mailboxMs);
   run.usedCodes.push(code.messageId);
   await p.fill(SEL.otp, code.value, 'Code box');
   await clickButton(p, 'Verify', present(p, SEL.eligibility.dateOfBirth));
   await p.end();
+}
+
+/**
+ * After the emailed link opened: true when the form is already at Eligibility (signed in without a code), false
+ * for the code field or a page the caller's check will name. Stops for an expired link (the tracking page) and
+ * for a new technical-error toast. Only the code field was seen live; the rest is from the portal's script.
+ */
+async function signedIn(p: Portal, staleError: string | null): Promise<boolean> {
+  const code = present(p, SEL.otp);
+  const form = present(p, SEL.eligibility.dateOfBirth);
+  const landed = async () => (await code()) || (await form()) || !!(await trackingPage(p));
+  const failed = async () => {
+    const toast = await p.technicalError();
+    return !!toast && toast !== staleError;
+  };
+  await waitUntil(async () => (await landed()) || (await failed()), p.stepTimeoutMs);
+  // The form's own lists can raise the same toast while the page is still loading: give the page a moment.
+  if (!(await landed())) await waitUntil(landed, 3_000);
+  if (await form()) return true;
+  if (await code()) return false;
+  if (await trackingPage(p))
+    p.stop('timeout', 'the emailed link has expired: the portal opened its tracking page instead of the form. No request exists yet, so the run must start again from the home page (with a new CAPTCHA)');
+  const toast = await p.technicalError();
+  if (toast) p.stop('portalUnavailable', `the emailed link did not open the form: "${toast}"`);
+  return false;
 }
 
 /**

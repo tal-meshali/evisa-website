@@ -61,6 +61,8 @@ export type RunEvent =
   | { type: 'step'; step: string; state: 'started' | 'done' }
   | { type: 'handoff'; kind: HandoffKind; step: string; state: 'waiting' | 'done'; message: string }
   | { type: 'mailbox'; kind: 'emailLink' | 'otp'; state: 'waiting' | 'done'; messageId?: string }
+  /** The portal signed in from the emailed link without asking for a one-time code (no message to wait for). */
+  | { type: 'codeNotAsked' }
   | { type: 'reference'; reference: string }
   /** `retryable`: see `isRetryable` (optional for events recorded before it existed). */
   | { type: 'stopped'; reason: StopReason; step: string; detail: string; retryable?: boolean };

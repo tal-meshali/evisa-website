@@ -16,6 +16,9 @@
      "To Modify" reopens the form at Eligibility with Personal information and the travel conditions empty and
      the uploaded files kept. A stand-in `angular` gives the request number (numDemande) once the family name is
      typed. window.__uploads counts uploads.
+     __signIn: what the emailed link does ('code' as seen live; from the portal's script only: 'direct' opens the form
+     at Eligibility without a code, 'expired' goes to the tracking page, 'error' to the home page with a toast; 'blank'
+     shows nothing, for a page nobody knows).
      __uploadToast (same, with two "Technical error" toasts instead), __dobMessage (with __dobRejected: the help text
      shown next to the date of birth). -->
 <html><head><meta charset="utf-8"><title>fixture</title></head><body>
@@ -111,6 +114,7 @@
 </section>
 <div id="toasts"></div>
 <script>
+  window.__signIn = 'code';
   window.__listsFail = 'never';
   window.__dobRejected = false;
   window.__passport90 = false;
@@ -208,7 +212,15 @@
     document.getElementById('form').hidden = !h.startsWith('#/e-visa/formulaire');
     document.getElementById('recherche').hidden = !h.startsWith('#/e-visa/recherche');
   }
-  addEventListener('hashchange', route); route();
+  // The emailed link (its token in the URL).
+  function signIn() {
+    const error = 'Technical error occurred, please refresh the page and try again';
+    if (window.__signIn === 'direct') show('elig');
+    if (window.__signIn === 'blank') show('none');
+    if (window.__signIn === 'expired') { toast('The link has expired'); location.hash = '#/e-visa/recherche'; }
+    if (window.__signIn === 'error') { toast(error); location.hash = '#/'; }
+  }
+  addEventListener('hashchange', () => { route(); if (location.hash.includes('token=')) signIn(); }); route();
   if (location.hash.startsWith('#/e-visa/formulaire') && sessionStorage.getItem('step')) show(sessionStorage.getItem('step'));
 </script>
 </body></html>

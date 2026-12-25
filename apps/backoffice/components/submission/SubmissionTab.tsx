@@ -10,7 +10,7 @@ import { ENV } from '@/lib/env';
 import { formatBytes, formatDate, formatInstant, formatMoney } from '@/lib/format';
 import { assistRows, toFilingData } from '@/lib/mapping';
 import { detailHref } from '@/lib/paths';
-import { filingView, openFormReports, type FilingView, type OrderOverview } from '@/lib/services';
+import { CODE_NOT_ASKED_BASIS, filingView, openFormReports, type FilingView, type OrderOverview } from '@/lib/services';
 import type { StaffSession } from '@/lib/session';
 import { t, type MessageKey } from '@/messages/en';
 import { ActionForm, FieldError, SubmitButton, TextInput } from '../forms';
@@ -168,12 +168,14 @@ export async function SubmissionTab(p: SubmissionProps) {
   steps.forEach((step, i) => {
     const text = STEP_TEXT[step.kind] ?? STEP_TEXT.navigate!;
     const mode = step.mode;
+    const notAsked = step.doneBasis === CODE_NOT_ASKED_BASIS;
     let state: ChecklistState = step.done ? 'done' : step.current && !submitted ? 'current' : 'upcoming';
     let blockedText: string | null = null;
     if (!step.done && step.kind === 'declaration' && govDeclarations.some((x) => !consentOf(x.key, x.version))) { state = step.current ? 'blocked' : state; blockedText = t('step.declaration.missing'); }
     if (!step.done && (step.kind === 'emailLink' || step.kind === 'otp') && mode !== 'withPayment' && mailboxBlocked) { state = step.current ? 'blocked' : state; blockedText = t('step.mailbox.missing'); }
     const meta = !step.done ? undefined
       : mode === 'consent' ? t('step.auto.consentMeta', { instant: formatInstant(step.doneAt!, { year: false }) })
+      : notAsked ? t('step.auto.codeNotAskedMeta', { instant: formatInstant(step.doneAt!, { year: false }) })
       : mode === 'mailbox' && step.doneByKind === 'system' ? t('step.auto.mailboxMeta', { instant: formatInstant(mb.found[step.stepKey]?.receivedAt ?? step.doneAt!, { year: false }) })
       : t('sub.doneMeta', { name: step.doneByName ?? t('activity.someone'), instant: formatInstant(step.doneAt!, { year: false }) });
     const canUndo = !submitted && step.done && mode === 'person' && lastDone?.stepKey === step.stepKey && step.doneByStaffId === p.s.actor.id && step.kind !== 'payment';
@@ -219,7 +221,7 @@ export async function SubmissionTab(p: SubmissionProps) {
               <a className="dv-btn dv-btn--secondary dv-btn--sm" href={hit.link} target="_blank" rel="noopener noreferrer" data-testid={`mailbox-link-${step.stepKey}`}>{t('step.auto.openLink')}</a>
             </p>
           ) : null}
-          {mode === 'mailbox' && step.done && !hit && !submitted ? <p className="bo-step__help">{t('step.auto.mailboxGone')}</p> : null}
+          {mode === 'mailbox' && step.done && !hit && !submitted && !notAsked ? <p className="bo-step__help">{t('step.auto.mailboxGone')}</p> : null}
           {mailbox ? <p className="bo-p bo-small">{t('step.mailbox')}: <span className="dv-data">{mailbox}</span></p> : null}
           {mode === 'mailbox' && !step.done && step.current && mb.reader !== 'off' ? <p className="bo-p bo-small"><Link href={p.selfHref({})} data-testid="mailbox-recheck">{t('step.auto.recheck')}</Link></p> : null}
         </>

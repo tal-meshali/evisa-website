@@ -4,7 +4,8 @@
  *  - Consent steps (portal terms, government declarations, review, final submit) are completed by the system
  *    as soon as everyone in the filing is ready to submit, with the order's consent records as the basis.
  *  - Mailbox steps (emailed link, one-time code) are completed when the back office has read the message from
- *    the agency mailbox (`completeMailboxStep` in backoffice.ts), with the message id as the basis.
+ *    the agency mailbox (`completeMailboxStep` in backoffice.ts), with the message id as the basis;
+ *    or, for the code, when the portal signed in from the link without asking for one (no message is recorded).
  *  - "Copy the reference" is completed when the reference is saved; a code after the payment, with the payment.
  *  - Only the CAPTCHA and the payment wait for a person's tick (and any step an older order's consent does
  *    not cover, which keeps `by_hand`).

@@ -33,7 +33,7 @@ import { mailboxSource } from '../agency-mailbox/source';
 import { orderConfig } from '../countries';
 import { ENV } from '../env';
 import {
-  documentLink, filerAttention, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
+  documentLink, filerAttention, filerCodeNotAsked, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
   type FilingView, type StaffActor,
 } from '../services';
 import { FilingInputError, portalDocument, toRunInput } from './input';
@@ -284,6 +284,10 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
       // Already done by the panel, or a resumed run's second code for a step already done: refused (a result, not
       // a throw), fine.
       if (key) entry.pending.push({ person: false, run: () => filerFromMailbox({ filingId: f.filingId, stepKey: key, messageId }) });
+    }
+    if (e.type === 'codeNotAsked') {
+      const key = stepOfKind('otp');
+      if (key) entry.pending.push({ person: false, run: () => filerCodeNotAsked({ filingId: f.filingId, stepKey: key }) });
     }
     if (e.type === 'reference') {
       entry.reference = e.reference;

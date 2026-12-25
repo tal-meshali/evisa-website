@@ -118,7 +118,9 @@ describe('occupation and telephone rules (no browser)', () => {
 describe('live driver against a local fixture of the portal pages', () => {
   let browser: Browser;
   beforeAll(async () => {
-    browser = await chromium.launch({ headless: true, executablePath: defaultChromium() });
+    // Chromium opens a connection to the host before route interception answers the request: a closed loopback port
+    // as the proxy keeps even that connection on this machine.
+    browser = await chromium.launch({ headless: true, executablePath: defaultChromium(), proxy: { server: 'http://127.0.0.1:9', bypass: '<-loopback>' } });
   });
   afterAll(async () => {
     await browser?.close();
@@ -323,6 +325,38 @@ describe('live driver against a local fixture of the portal pages', () => {
     expect(r).toMatchObject({ status: 'stopped', reason: 'formChanged', step: 'travelConditions' });
     expect(await page.locator('#cond input:checked').count()).toBe(0);
     await context.close();
+  });
+
+  describe('what the emailed link opens', () => {
+    const linkOpens = (what: string) => fixturePage((h) => h.replace("window.__signIn = 'code'", `window.__signIn = '${what}'`));
+
+    it('goes on without a code when the portal signs in from the link alone', async () => {
+      const { context, page } = await linkOpens('direct');
+      const who = person(page);
+      const r = await run(page, realLooking(), who);
+      expect(r).toMatchObject({ status: 'stopped', reason: 'submitDisabled', step: 'review' });
+      expect(who.mailboxCalls.map((c) => c.kind)).toEqual(['emailLink']);
+      expect(who.events).toContainEqual({ type: 'codeNotAsked' });
+      expect(who.events.some((e) => e.type === 'mailbox' && e.kind === 'otp')).toBe(false);
+      expect(who.events).toContainEqual({ type: 'step', step: 'oneTimeCode', state: 'done' });
+      await context.close();
+    });
+
+    it('stops with a clear reason for an expired link, a technical error and a page it does not know', async () => {
+      for (const [what, reason, detail] of [
+        ['expired', 'timeout', /the emailed link has expired.*start again from the home page/],
+        ['error', 'portalUnavailable', /^the emailed link did not open the form: "Technical error occurred/],
+        ['blank', 'formChanged', /One-time code page: Code box: missing/],
+      ] as const) {
+        const { context, page } = await linkOpens(what);
+        const who = person(page);
+        const r = await run(page, realLooking(), who);
+        expect(r).toMatchObject({ status: 'stopped', reason, step: 'oneTimeCode' });
+        expect(r.detail).toMatch(detail);
+        expect(who.mailboxCalls.map((c) => c.kind)).toEqual(['emailLink']);
+        await context.close();
+      }
+    });
   });
 
   it('stops when the emailed link points somewhere else', async () => {

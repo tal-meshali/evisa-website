@@ -423,6 +423,7 @@ export const en = {
   // Tal 2026-12-03: steps the traveler's consent covers complete on their own; only CAPTCHA and payment are ticked.
   'step.auto.consentMeta': "From the traveler's consent · {instant}",
   'step.auto.mailboxMeta': 'Read from the agency mailbox · {instant}',
+  'step.auto.codeNotAskedMeta': 'The portal signed in without asking for a code · {instant}',
   'step.auto.consent.terms': "Covered by the traveler's consent at checkout: accept the portal's terms on their behalf. Nothing to tick here.",
   'step.auto.consent.declaration': "Covered by the traveler's consent at checkout: tick these statements on the portal on their behalf. Nothing to tick here.",
   'step.auto.consent.review': "Covered by the traveler's consent at checkout: the traveler confirmed the details before paying. Continue past the portal's summary page.",
