@@ -1,26 +1,39 @@
 <!doctype html>
-<!-- TEST FIXTURE. A stand-in for the live Morocco portal's pages, built only from the ng-model names recorded
-     during Tal's application on 2026-11-27. It is served by Playwright route interception in place of
-     https://www.acces-maroc.ma/ ; no request reaches the real portal. Not a copy of the portal.
-     Additions from the live pages seen 2026-12-12: the result dialog, the eligibility step's lists (and their
-     "Technical error" toast), the email field, the intl-tel-input telephone and the 90-day passport message.
-     Further information's Next, the Attachments page (hidden file inputs whose rows switch to View/delete) and
-     the file page after Save (request row, validity dialog, Enter, Add beneficiary) follow the pages seen live
-     2026-12-12. "Enter" records a click in window.__validated (it must never be clicked).
-     Switches for tests (replace the text): __listsFail ('never' | 'once' | 'always'), __dobRejected, __passport90,
-     __uploadRefused ('' | 'PHT' | 'PSP': that upload shows a message and no View/delete), __uploadSilent (same, no message),
-     __expireAt ('' | 'condNext' | 'persNext': that Next sends the browser to the tracking page, as an expired
-     session did live 2026-12-12) and __expireTimes (how many times it does so).
-     The tracking page (#/e-visa/recherche, seen live 2026-12-12): File Number and email, Track, then the OTP field
-     with Verify and Resend code; Verify with code 482913 and request ISR-26-000123 leads to the file page, whose
-     "To Modify" reopens the form at Eligibility with Personal information and the travel conditions empty and
-     the uploaded files kept. A stand-in `angular` gives the request number (numDemande) once the family name is
-     typed. window.__uploads counts uploads.
-     __signIn: what the emailed link does ('code' as seen live; from the portal's script only: 'direct' opens the form
-     at Eligibility without a code, 'expired' goes to the tracking page, 'error' to the home page with a toast; 'blank'
-     shows nothing, for a page nobody knows).
-     __uploadToast (same, with two "Technical error" toasts instead), __dobMessage (with __dobRejected: the help text
-     shown next to the date of birth). -->
+<!-- TEST FIXTURE. A stand-in for the live Morocco portal's pages, built only from recorded field names. It is served
+     by Playwright route interception in place of https://www.acces-maroc.ma/ ; no request reaches the real portal.
+     Not a copy of the portal.
+
+     SEEN LIVE (2026-11-27, 2026-12-12, 2026-12-25), for the lead traveler only: the home page and its result
+     dialog, the email page, the code field, the eligibility step's lists (and their "Technical error" toast), the
+     travel conditions, personal information (email, intl-tel-input telephone, 90-day passport message), further
+     information, the attachments (hidden file inputs whose rows switch to View/delete), the file page after Save
+     (request row, validity dialog, Enter, Add beneficiary) and the tracking page.
+     FROM THE PORTAL'S SCRIPT ONLY (saved 2026-12-25), never seen live: signing in without a code, an expired link,
+     a row per family member that exists from the travel conditions' Next on, each Next saving the traveler, the
+     empty form of an added traveler (option values such as ISR, POR, OR.1, AUCUN), Cancel, the limit of 10 and
+     the different-email dialog.
+
+     State: `rows` is what the "portal" saved (one object per traveler), `cur` the traveler whose form is open. The
+     DOM fields are filled from `cur` when a form opens and written back at each Next, which also saves them.
+     A stand-in `angular` gives the open traveler's number (numDemande).
+
+     Switches for tests (replace the text). A traveler is given by position from 1; 0 means any.
+     __signIn: what the emailed link does: 'code', 'direct' (the form at Eligibility, no code), 'expired' (the tracking
+       page), 'error' (the home page with a toast), 'blank' (a page nobody knows).
+     __listsFail ('never' | 'once' | 'always'), __dobRejected, __dobMessage (the help text then shown), __passport90.
+     __uploadRefused ('' | 'PHT' | 'PSP': that upload shows a message and no View/delete), __uploadSilent (same, no
+       message), __uploadToast (same, with two "Technical error" toasts).
+     __expireAt: '' or the click that finds the session ended and lands on the tracking page: 'add', 'eligNext',
+       'condNext' (nothing saved), 'condSaved' (the row was created first), 'persNext', 'tripNext', 'save';
+       __expireTraveler: whose click, __expireTimes: how often.
+     __condError: that traveler's conditions Next saves the row, then shows a "Technical error" toast and stays.
+     __persError: that traveler's personal information Next shows a message and stays.
+     __emailDifferent: that traveler's personal information Next opens the different-email dialog.
+     __noVisa: that traveler's eligibility Next opens the result dialog instead of the conditions.
+     __seed: rows saved by an earlier run ([{ nom, prenom, numPasseport, files: ['PHT', 'PSP'] }]). The default is one
+       empty row, used only when the tracking page is opened with nothing saved.
+     Records: __forbidden (clicks that must never happen), __clicks (every Next and Save, per traveler), __uploads,
+     __loads (page loads). -->
 <html><head><meta charset="utf-8"><title>fixture</title></head><body>
 <section id="home">
   <select ng-model="IndexCtrl.nationaliteSelected"><option value="">-</option><option value="615">ISRAEL</option><option value="1">OTHER</option></select>
@@ -44,22 +57,29 @@
     <button ng-click="rechercheCtrl.verify()" onclick="verifyTrack()">Verify</button> <button ng-click="rechercheCtrl.resendOtp()">Resend code</button></div>
 </section>
 <section id="form" hidden>
-  <div id="otp"><input ng-model="eVisaCrtl.otpCode"><button onclick="if(document.querySelector('[ng-model=\'eVisaCrtl.otpCode\']').value==='482913'){show('elig')}">Verify</button></div>
-  <div id="elig" hidden>
+  <div id="otp"><input ng-model="eVisaCrtl.otpCode"><button onclick="if(document.querySelector('[ng-model=\'eVisaCrtl.otpCode\']').value==='482913') openForm(lead())">Verify</button></div>
+  <div id="elig" hidden oninput="eligCheck()" onchange="eligCheck()">
     <select name="nationaliteSelected"><option value="">-</option></select>
+    <select name="paysResidenceSelected"><option value="">-</option></select>
     <div class="form-group"><label>Date of Birth *</label>
-    <input name="dateNaissance" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance" class="dob1 ng-invalid ng-invalid-required"
-      oninput="const ok=!!this.value&&!window.__dobRejected; this.classList.toggle('ng-invalid',!ok); this.classList.toggle('ng-invalid-required',!ok); document.getElementById('eligNext').disabled=!ok;
-        const m=document.getElementById('dobMsg'); m.textContent=window.__dobMessage; m.hidden=ok||!window.__dobMessage">
+    <input name="dateNaissance" readonly ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance">
     <span id="dobMsg" class="help-block" hidden></span></div>
-    <button id="eligNext" disabled ng-click="eVisaCrtl.goToClause()" onclick="show('cond')">Next</button>
+    <select name="typePasseportSelected"><option value="">-</option><option value="DIP">DIPLOMATIC</option><option value="POR">ORDINARY PASSPORT</option></select>
+    <select name="categorieVisaSelected"><option value="">-</option><option value="OR.1">TOURIST</option><option value="OR.3">BUSINESS</option></select>
+    <select name="visaAdditionnelSelected"><option value="">-</option><option value="AUCUN">NONE</option><option value="SCH">SCHENGEN</option></select>
+    <button class="cancel" ng-click="eVisaCrtl.cancelDemande()" onclick="forbidden('cancelDemande')">Cancel</button>
+    <button id="eligNext" disabled ng-click="eVisaCrtl.goToClause()" onclick="eligNext()">Next</button>
+    <div id="noVisa" class="result-admissibilite" hidden>You do not need a visa</div>
   </div>
   <div id="cond" hidden>
     <script>for (let i = 0; i < 7; i++) document.write('<label><input type="checkbox" ng-model="eVisaCrtl.options[$index]"> c' + i + '</label>');</script>
-    <button onclick="if(expire('condNext'))return; if([...document.querySelectorAll('#cond input')].every(x=>x.checked)) show('pers')">Next</button>
+    <button class="cancel" ng-click="eVisaCrtl.cancelDemande()" onclick="forbidden('cancelDemande')">Cancel</button>
+    <button ng-click="eVisaCrtl.goToInfoPerso()" onclick="condNext()">Next</button>
   </div>
   <div id="pers" hidden>
-    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom" oninput="window.__numDemande='ISR-26-000123-01'">
+    <select name="nationnaliteOrigineBeneficiaire" disabled><option>ISRAEL</option></select>
+    <input disabled ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance">
+    <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.nom">
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.prenom">
     <input ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.lieuNaissance">
     <div class="intl-tel-input allow-dropdown">
@@ -83,12 +103,12 @@
     <input name="dateExpirationPasseport" ng-model="eVisaCrtl.demandeIndividuel.refInfoPasseport.dateExpiration"
       onblur="if(window.__passport90){this.classList.add('ng-invalid','ng-invalid-validite-passeport-inferieur');document.getElementById('p90').hidden=false}">
     <span id="p90" class="help-block" hidden>The validity of your passport must be greater than 90 days</span>
-    <button id="persNext" ng-click="eVisaCrtl.goToInfoVoyage()" onclick="if(!expire('persNext')) show('trip')">Next</button>
+    <button id="persNext" ng-click="eVisaCrtl.goToInfoVoyage()" onclick="persNext()">Next</button>
   </div>
   <div id="trip" hidden>
     <input name="dateArrivee" ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateArrivee"><input name="dateSortie" ng-model="eVisaCrtl.demandeIndividuel.refInfoVoyage.dateSortie">
     <button ng-click="eVisaCrtl.prevStep()">Previous</button>
-    <button ng-click="eVisaCrtl.goToPj()" onclick="show('pj')">Next</button>
+    <button ng-click="eVisaCrtl.goToPj()" onclick="tripNext()">Next</button>
   </div>
   <div id="pj" hidden>
     <img id="imageProfileEVisa" alt="">
@@ -97,21 +117,23 @@
       <tr><td>PASSPORT *</td><td>PDF,JPEG,JPG</td><td>1 Mo</td><td class="act"><label for="file-PSP">Select file</label><input type="file" id="file-PSP" name="PSP" nv-file-select style="display:none" onchange="uploaded(this)"></td></tr>
     </table>
     <button ng-click="eVisaCrtl.prevStep()">Previous</button>
-    <button type="submit" onclick="if(document.querySelectorAll('#pj [ng-click^=\'eVisaCrtl.deleteAttachment\']').length===2) saved()">Save</button>
+    <button type="submit" onclick="save()">Save</button>
   </div>
   <div id="dossier" hidden>
     <table>
-      <tr><th>Application Number</th><th>Family Name</th><th>First name</th><th>Passport number</th><th>Action</th></tr>
-      <tr><td id="rowNo">ISR-26-000123-01</td><td id="rowName"></td><td id="rowFirst"></td><td id="rowPsp"></td>
-        <td><a ng-click="eVisaCrtl.deleteDemande(demande)">To Delete</a> <a ng-click="eVisaCrtl.editDemande(demande)" onclick="editDemande()">To Modify</a></td></tr>
+      <thead><tr><th>Application Number</th><th>Family Name</th><th>First name</th><th>Passport number</th><th>Action</th></tr></thead>
+      <tbody id="rows"></tbody>
     </table>
     <p>Before validating your request, check the accuracy of the information entered</p>
-    <button ng-click="eVisaCrtl.validateDossier()" onclick="window.__validated=true">Enter</button>
-    <button ng-click="eVisaCrtl.addBeneficiaire()">Add beneficiary</button>
+    <button ng-click="eVisaCrtl.validateDossier()" onclick="window.__validated=true;forbidden('validateDossier')">Enter</button>
+    <button id="add" ng-click="eVisaCrtl.addBeneficiaire()" onclick="add()">Add beneficiary</button>
     <div id="validity" class="modal" hidden><p>Your eVisa will be valid until 01/01/2030 for a single entry and a stay of 30 days maximum</p>
       <button ng-click="$ctrl.cancel()" onclick="document.getElementById('validity').hidden=true">Ok</button></div>
   </div>
 </section>
+<div id="emailDialog" class="modal modal-email-different" hidden><p>This passport has a request under o***@other.example. Continue?</p>
+  <button ng-click="modalConfirmationEmailDifferentCtrl.confirm()" onclick="forbidden('emailDifferent.confirm')">Yes</button>
+  <button ng-click="modalConfirmationEmailDifferentCtrl.cancel()" onclick="forbidden('emailDifferent.cancel')">No</button></div>
 <div id="toasts"></div>
 <script>
   window.__signIn = 'code';
@@ -122,70 +144,166 @@
   window.__uploadSilent = '';
   window.__dobMessage = '';
   window.__uploadToast = '';
-  window.__validated = false;
   window.__expireAt = '';
+  window.__expireTraveler = 0;
   window.__expireTimes = 1;
+  window.__condError = 0;
+  window.__persError = 0;
+  window.__emailDifferent = 0;
+  window.__noVisa = 0;
+  window.__seed = [{}];
+  window.__validated = false;
+  window.__forbidden = [];
+  window.__clicks = [];
   window.__uploads = 0;
-  window.__numDemande = null;
-  window.angular = { element: () => ({ scope: () => ({ eVisaCrtl: { demandeIndividuel: { numDemande: window.__numDemande } } }) }) };
-  function toast(t) { document.getElementById('toasts').innerHTML = `<div class="toast">${t}</div>`; }
-  // An expired session: the next click lands on the tracking page.
+  sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') ?? 0) + 1));
+  window.__loads = Number(sessionStorage.getItem('loads'));
+
+  const FILE = 'ISR-26-000123';
+  const TECHNICAL = 'Technical error occurred, please refresh the page and try again';
+  const $ = (id) => document.getElementById(id);
+  const ELIG = ['nationaliteSelected', 'paysResidenceSelected', 'typePasseportSelected', 'categorieVisaSelected', 'visaAdditionnelSelected', 'dateNaissance'];
+  const PERS = ['nom', 'prenom', 'lieuNaissance', 'telephone', 'mail', 'refProfession', 'numPasseport', 'refPaysDelivrance', 'dateDelivrance', 'dateExpiration'];
+  const TRIP = ['dateArrivee', 'dateSortie'];
+  const field = (k) => ELIG.includes(k) ? document.querySelector(`#elig [name="${k}"]`) : document.querySelector(`#pers [ng-model$=".${k}"], #trip [ng-model$=".${k}"]`);
+
+  let rows = []; // what the portal saved
+  let cur = null; // the open traveler: { number, values, conditions, files }
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  const empty = () => ({ number: null, values: {}, conditions: [], files: {} });
+  /** A new request: the emailed link carries every eligibility value but the date of birth. */
+  const lead = () => ({ ...empty(), values: { nationaliteSelected: 'ISR', paysResidenceSelected: 'ISR', typePasseportSelected: 'POR', categorieVisaSelected: 'OR.1', visaAdditionnelSelected: 'AUCUN' } });
+  const position = () => (cur?.number ? rows.findIndex((r) => r.number === cur.number) : rows.length) + 1;
+  const on = (n) => n === position();
+  window.__saved = () => rows;
+  window.angular = { element: () => ({ scope: () => ({ eVisaCrtl: { demandeIndividuel: { numDemande: cur?.number ?? undefined } } }) }) };
+
+  function forbidden(what) { window.__forbidden.push(what); }
+  function toast(t) { $('toasts').innerHTML = `<div class="toast">${t}</div>`; }
+  // An expired session: the next click lands on the tracking page; the unsaved form is lost.
   function expire(at) {
-    if (window.__expireAt !== at || window.__expireTimes <= 0) return false;
+    if (window.__expireAt !== at || window.__expireTimes <= 0 || (window.__expireTraveler && !on(window.__expireTraveler))) return false;
     window.__expireTimes--;
+    cur = null;
     location.hash = '#/e-visa/recherche';
     return true;
   }
   function track() {
     const v = (n) => document.querySelector(`#recherche [name="${n}"]`).value;
     if (!v('numDossier') || !v('email')) return toast('File Number and email are required');
-    document.getElementById('trackOtp').hidden = false;
+    $('trackOtp').hidden = false;
     toast('A verification code (OTP) has been sent to your email');
   }
   function verifyTrack() {
     const v = (n) => document.querySelector(`#recherche [name="${n}"]`).value;
-    if (v('otpCode') !== '482913' || v('numDossier') !== 'ISR-26-000123') return toast('Invalid code or file number');
-    document.getElementById('toasts').innerHTML = '';
+    if (v('otpCode') !== '482913' || v('numDossier') !== FILE) return toast('Invalid code or file number');
+    if (!rows.length) window.__seed.forEach(({ files = [], number, ...values }) => rows.push({ ...lead(), number: number ?? nextNumber(), values: { ...lead().values, ...values }, files: Object.fromEntries(files.map((k) => [k, 'earlier'])) }));
+    $('toasts').innerHTML = '';
     location.hash = '#/e-visa/formulaire';
+    filePage();
+  }
+  const nextNumber = () => `${FILE}-${String(rows.length + 1).padStart(2, '0')}`;
+
+  function filePage() {
+    $('rows').innerHTML = rows.map((r, i) => `<tr><td>${r.number}</td><td${i ? '' : ' id="rowName"'}>${r.values.nom ?? ''}</td><td>${r.values.prenom ?? ''}</td><td>${r.values.numPasseport ?? ''}</td>
+      <td><a ng-click="eVisaCrtl.deleteDemande(demande)" onclick="forbidden('deleteDemande')">To Delete</a> <a ng-click="eVisaCrtl.editDemande(demande)" onclick="openForm(copy(rows[${i}]))">To Modify</a></td></tr>`).join('');
+    $('add').disabled = rows.length >= 10;
     show('dossier');
   }
-  // "To Modify": the form at Eligibility again, lists kept, Personal information and the conditions empty, files kept.
-  function editDemande() {
-    const d2 = document.querySelector('#pers > .dob2'); if (d2) d2.remove();
-    if (!document.querySelector('.dob1')) {
-      document.getElementById('eligNext').insertAdjacentHTML('beforebegin', '<input name="dateNaissance" ng-model="eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance" class="dob1 ng-invalid ng-invalid-required" oninput="const ok=!!this.value&&!window.__dobRejected; this.classList.toggle(\'ng-invalid\',!ok); this.classList.toggle(\'ng-invalid-required\',!ok); document.getElementById(\'eligNext\').disabled=!ok">');
-      document.getElementById('eligNext').disabled = true;
-    }
-    for (const el of document.querySelectorAll('#pers input:not([type=checkbox]), #pers select')) el.value = '';
-    for (const el of document.querySelectorAll('#cond input')) el.checked = false;
+  function add() { if (rows.length < 10 && !expire('add')) openForm(empty()); }
+
+  /** Opens a traveler's form at Eligibility: every field shows the traveler's own value, or nothing. */
+  function openForm(traveler) {
+    cur = traveler;
+    for (const k of [...PERS, ...TRIP]) field(k).value = cur.values[k] ?? '';
+    document.querySelectorAll('#cond input').forEach((c, i) => { c.checked = !!cur.conditions[i]; });
+    const w = document.querySelector('.intl-tel-input');
+    w.dataset.dial = '212';
+    w.querySelector('.selected-flag').title = 'Morocco: +212';
+    $('imageProfileEVisa').removeAttribute('src');
+    for (const k of ['PHT', 'PSP']) fileCell(k);
+    for (const b of document.querySelectorAll('.cancel')) b.hidden = !!cur.number || !rows.length;
+    showElig();
     show('elig');
   }
-  // The eligibility lists arrive after the page shows; on a failure the portal shows a toast and an empty list.
-  setTimeout(() => {
-    const fail = window.__listsFail === 'always' || (window.__listsFail === 'once' && !sessionStorage.getItem('listsFailed'));
-    if (fail) {
-      sessionStorage.setItem('listsFailed', '1');
-      document.getElementById('toasts').innerHTML = '<div class="toast">Technical error occurred, please refresh the page and try again</div>';
-    } else document.querySelector('[name="nationaliteSelected"]').insertAdjacentHTML('beforeend', '<option value="615">ISRAEL</option>');
-  }, 200);
+  function showElig() { for (const k of ELIG) field(k).value = cur?.values[k] ?? ''; eligCheck(); }
+  function eligCheck() {
+    const dob = field('dateNaissance');
+    const bad = !dob.value || window.__dobRejected;
+    dob.classList.toggle('ng-invalid', bad);
+    dob.classList.toggle('ng-invalid-required', bad);
+    const m = $('dobMsg');
+    m.textContent = window.__dobMessage;
+    m.hidden = !dob.value || !bad || !window.__dobMessage;
+    $('eligNext').disabled = bad || ELIG.some((k) => !field(k).value);
+  }
+  const keep = (keys) => { for (const k of keys) cur.values[k] = field(k).value; };
+  /** What each Next does on the server: the open traveler's row becomes what the form holds. */
+  function saveRow() { rows = rows.map((r) => (r.number === cur.number ? copy(cur) : r)); }
+
+  function eligNext() {
+    window.__clicks.push(`elig ${position()}`);
+    if (expire('eligNext')) return;
+    if (on(window.__noVisa)) { $('noVisa').hidden = false; return; }
+    keep(ELIG);
+    show('cond');
+  }
+  function condNext() {
+    window.__clicks.push(`cond ${position()}`);
+    if (expire('condNext')) return;
+    const boxes = [...document.querySelectorAll('#cond input')].map((x) => x.checked);
+    if (!boxes.every(Boolean)) return;
+    cur.conditions = boxes;
+    if (on(window.__condError)) { rows.push({ ...copy(cur), number: nextNumber() }); toast(TECHNICAL); return; } // a second click would push again
+    if (!cur.number) { cur.number = nextNumber(); rows.push(copy(cur)); } else saveRow();
+    if (expire('condSaved')) return;
+    show('pers');
+  }
+  function persNext() {
+    window.__clicks.push(`pers ${position()}`);
+    if (expire('persNext')) return;
+    if (on(window.__persError)) { toast('The passport number is already used'); return; }
+    if (on(window.__emailDifferent)) { $('emailDialog').hidden = false; return; }
+    if (PERS.some((k) => !field(k).value)) { toast('Please fill in every required field'); return; }
+    keep(PERS);
+    cur.dial = document.querySelector('.intl-tel-input').dataset.dial;
+    saveRow();
+    show('trip');
+  }
+  function tripNext() {
+    window.__clicks.push(`trip ${position()}`);
+    if (expire('tripNext')) return;
+    if (TRIP.some((k) => !field(k).value)) { toast('Please fill in every required field'); return; }
+    keep(TRIP);
+    saveRow();
+    show('pj');
+  }
+  function save() {
+    window.__clicks.push(`save ${position()}`);
+    if (expire('save')) return;
+    if (!cur.files.PHT || !cur.files.PSP) { toast('A required file is missing'); return; }
+    saveRow();
+    cur = null;
+    filePage();
+    setTimeout(() => { $('validity').hidden = false; }, 300);
+  }
+
   // An upload: the row's "Select file" becomes View and delete; the photo preview becomes a data: URL.
+  function fileCell(k) {
+    const cell = $(`file-${k}`).closest('td');
+    cell.querySelectorAll('a, .help-block').forEach((x) => x.remove());
+    cell.querySelector('label').hidden = !!cur.files[k];
+    if (cur.files[k]) cell.insertAdjacentHTML('beforeend', '<a ng-click="eVisaCrtl.downloadAttachment(item)">View</a> <a ng-click="eVisaCrtl.deleteAttachment(item)">delete</a>');
+  }
   function uploaded(input) {
     window.__uploads++;
-    const cell = input.closest('td');
     if (window.__uploadSilent === input.name) return;
-    if (window.__uploadToast === input.name) { document.getElementById('toasts').insertAdjacentHTML('beforeend', '<div class="toast">Technical error occurred,\n   please refresh the page and try again</div>'.repeat(2)); return; }
-    if (window.__uploadRefused === input.name) { cell.insertAdjacentHTML('beforeend', '<span class="help-block">The file extension is not allowed</span>'); return; }
-    cell.querySelector('label').remove();
-    cell.insertAdjacentHTML('beforeend', '<a ng-click="eVisaCrtl.downloadAttachment(item)">View</a> <a ng-click="eVisaCrtl.deleteAttachment(item)">delete</a>');
-    if (input.name === 'PHT') { const r = new FileReader(); r.onload = () => { document.getElementById('imageProfileEVisa').src = r.result; }; r.readAsDataURL(input.files[0]); }
-  }
-  function saved() {
-    const v = (m) => document.querySelector(`[ng-model="eVisaCrtl.demandeIndividuel.${m}"]`).value;
-    document.getElementById('rowName').textContent = v('refInfoBeneficiairesVisa.nom');
-    document.getElementById('rowFirst').textContent = v('refInfoBeneficiairesVisa.prenom');
-    document.getElementById('rowPsp').textContent = v('refInfoPasseport.numPasseport');
-    show('dossier');
-    setTimeout(() => { document.getElementById('validity').hidden = false; }, 300);
+    if (window.__uploadToast === input.name) { $('toasts').insertAdjacentHTML('beforeend', '<div class="toast">Technical error occurred,\n   please refresh the page and try again</div>'.repeat(2)); return; }
+    if (window.__uploadRefused === input.name) { input.closest('td').insertAdjacentHTML('beforeend', '<span class="help-block">The file extension is not allowed</span>'); return; }
+    cur.files[input.name] = input.files[0].name;
+    fileCell(input.name);
+    saveRow();
+    if (input.name === 'PHT') { const r = new FileReader(); r.onload = () => { $('imageProfileEVisa').src = r.result; }; r.readAsDataURL(input.files[0]); }
   }
   function pick(li) {
     const w = li.closest('.intl-tel-input');
@@ -198,29 +316,38 @@
     el.classList.toggle('ng-valid-ng-intl-tel-input', ok);
     el.classList.toggle('ng-invalid-ng-intl-tel-input', !ok);
   }
-  // The personal page shows the same date-of-birth model again once reached (the eligibility one is then hidden).
+
+  // The eligibility lists arrive after the page shows; on a failure the portal shows a toast and an empty list.
+  setTimeout(() => {
+    const fail = window.__listsFail === 'always' || (window.__listsFail === 'once' && !sessionStorage.getItem('listsFailed'));
+    if (fail) {
+      sessionStorage.setItem('listsFailed', '1');
+      toast(TECHNICAL);
+      return;
+    }
+    for (const k of ['nationaliteSelected', 'paysResidenceSelected']) field(k).insertAdjacentHTML('beforeend', '<option value="FRA">FRANCE</option><option value="ISR">ISRAEL</option>');
+    if (cur) showElig();
+  }, 200);
+
   function show(id) {
     sessionStorage.setItem('step', id); // a reload stays on the same step, as on the portal
     for (const d of document.querySelectorAll('#form > div')) d.hidden = d.id !== id;
-    if (id === 'pers') { const e = document.querySelector('.dob1'); e.remove(); const n = document.createElement('input');
-      n.setAttribute('ng-model', 'eVisaCrtl.demandeIndividuel.refInfoBeneficiairesVisa.dateNaissance'); n.className = 'dob2'; document.getElementById('pers').prepend(n); }
   }
   function route() {
     const h = location.hash;
-    document.getElementById('home').hidden = !(h === '' || h === '#/');
-    document.getElementById('verification').hidden = !h.startsWith('#/e-visa/verification');
-    document.getElementById('form').hidden = !h.startsWith('#/e-visa/formulaire');
-    document.getElementById('recherche').hidden = !h.startsWith('#/e-visa/recherche');
+    $('home').hidden = !(h === '' || h === '#/');
+    $('verification').hidden = !h.startsWith('#/e-visa/verification');
+    $('form').hidden = !h.startsWith('#/e-visa/formulaire');
+    $('recherche').hidden = !h.startsWith('#/e-visa/recherche');
   }
   // The emailed link (its token in the URL).
   function signIn() {
-    const error = 'Technical error occurred, please refresh the page and try again';
-    if (window.__signIn === 'direct') show('elig');
+    if (window.__signIn === 'direct') openForm(lead());
     if (window.__signIn === 'blank') show('none');
     if (window.__signIn === 'expired') { toast('The link has expired'); location.hash = '#/e-visa/recherche'; }
-    if (window.__signIn === 'error') { toast(error); location.hash = '#/'; }
+    if (window.__signIn === 'error') { toast(TECHNICAL); location.hash = '#/'; }
   }
   addEventListener('hashchange', () => { route(); if (location.hash.includes('token=')) signIn(); }); route();
-  if (location.hash.startsWith('#/e-visa/formulaire') && sessionStorage.getItem('step')) show(sessionStorage.getItem('step'));
+  if (location.hash.startsWith('#/e-visa/formulaire') && sessionStorage.getItem('step') === 'elig') openForm(lead());
 </script>
 </body></html>

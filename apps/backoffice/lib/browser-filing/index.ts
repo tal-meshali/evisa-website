@@ -322,7 +322,7 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
   if ((result.status === 'stopped' || result.status === 'handedOver') && !entry.abort.signal.aborted)
     await filerAttention({
       kind: 'run_stopped', orderId: f.order.orderId, filingId: f.filingId, countryCode: f.order.countryCode, basis: `run:${f.filingId}`,
-      detail: `${result.status === 'handedOver' ? 'Handed over' : 'Stopped'} at "${result.step ?? entry.step ?? 'start'}"${result.status === 'stopped' && result.reason ? `: ${stopReasonText(result.reason, result.detail ?? null)}` : result.detail ? `: ${result.detail}` : ''}`.slice(0, 300),
+      detail: `${result.status === 'handedOver' ? 'Handed over' : 'Stopped'} at "${result.step ?? entry.step ?? 'start'}"${result.status === 'stopped' && result.reason ? `: ${stopReasonText(result.reason, result.detail ?? null)}` : result.detail ? `: ${result.detail}` : ''}`.slice(0, 500), // a family's detail says who is saved and who is left
     }).catch(() => undefined);
 }
 
