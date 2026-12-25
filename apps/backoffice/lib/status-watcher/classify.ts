@@ -60,10 +60,10 @@ const PATTERNS: Array<{ kind: Exclude<StatusEmailKind, 'unrecognised'>; re: RegE
  * What we know of a portal's real emails, from a real one a person showed us. A country listed here is still
  * read with the general patterns too; these only add its own sender hosts and its exact wording.
  *
- * MA (approval email of 2025-03-25, shown by Tal 2026-12-12): sent by noreply@maec.gov.ma (the ministry, not the
- * portal's host). Subject "Issuance of eVisa - ISR-25-002168". Body in Arabic, English and French: "Your eVisa
- * application N° ISR-25-002168-05 is accepted, please download electronic visa in attachment." The number is the
- * request's reference plus a two-digit number of the traveler. One PDF, "EVISA_ISR-25-002168-05.pdf": the visa.
+ * MA (a real approval email, shown by Tal 2026-12-12; made-up numbers here): sent by noreply@maec.gov.ma (the ministry, not the
+ * portal's host). Subject "Issuance of eVisa - ISR-26-000111". Body in Arabic, English and French: "Your eVisa
+ * application N° ISR-26-000111-05 is accepted, please download electronic visa in attachment." The number is the
+ * request's reference plus a two-digit number of the traveler. One PDF, "EVISA_ISR-26-000111-05.pdf": the visa.
  */
 export const PORTAL_EMAIL_FORMATS: Record<string, { senderHosts: string[]; approved: RegExp[] }> = {
   MA: {

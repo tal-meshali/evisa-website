@@ -2,7 +2,7 @@
  * Morocco eVisa: driver for the REAL portal, https://www.acces-maroc.ma (AngularJS).
  *
  * What is confirmed, and from where: the selectors below come from the live pages seen during Tal's own
- * application on 2026-11-27 (ISR-26-017644), recorded in morocco-evisa-family/targets/live.js. Each one is
+ * application on 2026-11-27, recorded in morocco-evisa-family/targets/live.js. Each one is
  * checked on the page before use (form-change detection): anything missing, renamed or with a different option
  * list stops the run on that page with `formChanged`, and a person carries on with the assist sheet.
  * When the portal itself says what is wrong, the stop quotes it instead: `portalRefused` (it refuses our data:
@@ -756,7 +756,7 @@ async function fillPhone(p: Portal, phone: { iso2: string; dial: string; nationa
   if (!ok) p.stop('formChanged', `Telephone: the portal did not accept the number with country +${phone.dial} (flag title or validity not as seen live)`);
 }
 
-/** The request code from the form's own AngularJS state (ISR-26-017644-01 → ISR-26-017644). Read only. */
+/** The request code from the form's own AngularJS state (ISR-26-000123-01 → ISR-26-000123). Read only. */
 async function liveRequestCode(p: Portal): Promise<string | null> {
   const code = await p.page
     .evaluate(() => {
