@@ -1,4 +1,4 @@
-import { POLICY } from '@evisa/core';
+import { MAX_ORDER_TRAVELERS, POLICY } from '@evisa/core';
 import { Avatar, Card, Heading, Icon, Label, Main, Select, Split, SplitAside, SplitMain, Stack, Text, Tiles } from '@evisa/ui';
 import { DatePartsFields } from '@/components/DatePartsFields';
 import { Fees } from '@/components/Fees';
@@ -114,7 +114,7 @@ export default async function HomePage() {
             <div className="dv-field">
               <Label htmlFor="check-travelers">{t('home.check.travelers')}</Label>
               <Select id="check-travelers" name="n" defaultValue="1">
-                {Array.from({ length: 10 }, (_, i) => (
+                {Array.from({ length: MAX_ORDER_TRAVELERS }, (_, i) => (
                   <option key={i} value={i + 1}>
                     {i + 1}
                   </option>

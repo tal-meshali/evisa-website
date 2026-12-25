@@ -61,7 +61,8 @@ the schema later is private until someone lists it. A test compares the schema's
 
 Private: the whole `portal` (steps, pages, filing unit, mailbox flag, terms date), every `official`
 mapping, verification notes, request-info templates. Derived and public: `officialUrl` and
-`maxTravelers` (from `portal.maxGroup`; absent when no limit is known).
+`maxPerFiling` (from `portal.maxGroup`: the most travelers in one request to the portal, not in one of our
+orders, which core's `MAX_ORDER_TRAVELERS` limits; absent when no limit is known).
 
 What the site must do with two public flags:
 - `timing.illustrative` lists the timing values that are not confirmed. Show them as "typical,

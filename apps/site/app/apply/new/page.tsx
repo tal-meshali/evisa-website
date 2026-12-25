@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { POLICY, isIsoDate } from '@evisa/core';
+import { POLICY, isIsoDate, orderTravelerCount } from '@evisa/core';
 import { selectableProducts } from '@evisa/countries';
 import { Heading, Notice, Stack, Text } from '@evisa/ui';
 import { ApplyShell, SummaryCard } from '@/components/ApplyShell';
@@ -29,7 +29,7 @@ export default async function NewApplicationPage({ searchParams }: { searchParam
   const choices = selectableProducts(config.products);
   const product = choices.find((p) => p.code === query.product) ?? choices[0]!;
   const n = Number(query.n);
-  const travelers = Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1;
+  const travelers = orderTravelerCount(n);
   const arrive = query.arrive && isIsoDate(query.arrive) ? query.arrive : null;
   const { sections, allFields, dateKeys } = tripSections(config, { includeEmail: !session });
   const country = config.content.name.en;

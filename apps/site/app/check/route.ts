@@ -1,3 +1,4 @@
+import { orderTravelerCount } from '@evisa/core';
 import { getCountryBySlug } from '@/lib/data';
 import { seeOther } from '@/lib/env';
 import { readDate } from '@/lib/formData';
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
   const { iso } = readDate(form, 'arrive');
   if (iso) params.set('arrive', iso);
   const n = Number(url.searchParams.get('n'));
-  params.set('n', String(Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1));
+  params.set('n', String(orderTravelerCount(n)));
   params.set('passport', url.searchParams.get('passport') === 'ISR' ? 'ISR' : 'OTHER');
   return seeOther(`/visa/${country.content.slug}?${params}#check-result`);
 }

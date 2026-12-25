@@ -4,7 +4,7 @@
  * traveler would be charged for the same order (service lines from the rule, government lines untouched).
  */
 import {
-  addDays, quoteOrder, QuoteError, type FxRate, type PriceAdjust, type PriceModifier, type RuleIssue, type ServiceComponent, type ServiceRule, type ServiceRuleInput,
+  addDays, MAX_ORDER_TRAVELERS, quoteOrder, QuoteError, type FxRate, type PriceAdjust, type PriceModifier, type RuleIssue, type ServiceComponent, type ServiceRule, type ServiceRuleInput,
 } from '@evisa/core';
 import { selectableProducts, type OfferedCountry } from '@evisa/countries';
 import { t, type MessageKey } from '@/messages/en';
@@ -132,7 +132,7 @@ export function parsePreview(sp: Record<string, string | undefined>, config: Off
   const n = Number(sp.n ?? '1');
   const agesText = (sp.ages ?? '').trim();
   const parts = agesText ? agesText.split(/[,\s]+/).filter(Boolean) : [];
-  if (!Number.isInteger(n) || n < 1 || n > 10 || parts.length > 10) return null;
+  if (!Number.isInteger(n) || n < 1 || n > MAX_ORDER_TRAVELERS || parts.length > MAX_ORDER_TRAVELERS) return null;
   if (parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 120)) return null;
   const arrival = sp.arrive && /^\d{4}-\d{2}-\d{2}$/.test(sp.arrive) ? sp.arrive : addDays(today, 30);
   const choices = selectableProducts(config.products);

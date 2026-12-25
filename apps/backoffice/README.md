@@ -48,7 +48,9 @@ first request), so they run with nobody signed in; only the CAPTCHA (and the gov
 
 - the automatic Morocco filer (`lib/browser-filing`, `ensureAutoFiler`): a paid and ready filing starts filing
   on its own. `BO_BROWSER_FILING=off|mock|live` (default off), `BO_BROWSER_FILING_AUTO=0` turns the automatic
-  start off. Each filing is started automatically once, ever (recorded in the database).
+  start off. Each filing is started automatically once, ever (recorded in the database). Live
+  runs go one at a time, because they share the agency mailbox and the portal's emails do not say which request
+  they are for; the next ready filing starts when the run has ended.
 - the mailbox status watcher (`lib/status-watcher`, `ensureStatusWatcher`): `BO_STATUS_WATCHER=off` turns it off;
   it also needs `BO_AGENCY_MAILBOX` and a readable mailbox.
 

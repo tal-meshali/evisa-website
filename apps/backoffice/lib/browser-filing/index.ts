@@ -11,13 +11,17 @@
  *   BO_BROWSER_FILING=live  the real portal. Refused unless NODE_ENV=production or BO_BROWSER_FILING_LIVE_OK=1.
  *   BO_BROWSER_FILING_SUBMIT=0  stop on the review page instead of submitting (a dry run)
  *   BO_BROWSER_FILING_AUTO=0    no automatic start: a staff member starts each run from the submission panel
- *   BO_BROWSER_FILING_MAX       runs open at once (default 2), so a worker is not handed a wall of windows
+ *   BO_BROWSER_FILING_MAX       mock runs open at once (default 2); live runs go one at a time (below)
  *   BO_BROWSER_FILING_WAIT_MIN  minutes a run waits for the CAPTCHA or the payment (default 120)
  *
  * An automatic start is recorded once per filing in the database (`startAutoFiling`), so a restart of the back
  * office never files the same travelers on the portal twice; a stopped run is started again by a person. The
  * automatic filer reads the filing and its files and completes the mailbox steps as the system; the CAPTCHA
  * tick and the portal reference are recorded as the worker who claimed the CAPTCHA.
+ *
+ * Live runs go one at a time, whoever starts them: all filings share the agency mailbox, and the portal's emails
+ * do not say which request they are for (`startRefusal`). The next ready filing starts by itself when the run
+ * has ended. Messages that were in the mailbox before a run started are never used by it.
  *
  * The run state is kept in memory (one run per filing) and shown in the queue and on the submission panel.
  * Prepared files are written to a private temporary folder and deleted when the run ends. Nothing here logs a
@@ -28,7 +32,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { maLiveDriver, maMockDriver, preflight, runFiling, RunRefused, type Driver, type MailboxFind, type RunEvent, type RunResult, type StopReason } from '@evisa/portal-runner';
-import { allowedHostsFor, pickMessages, type MailboxMessage } from '../agency-mailbox/extract';
+import { allowedHostsFor, MAILBOX_CLOCK_SKEW_MS, pickMessages, type MailboxMessage } from '../agency-mailbox/extract';
 import { mailboxSource } from '../agency-mailbox/source';
 import { orderConfig } from '../countries';
 import { ENV } from '../env';
@@ -36,6 +40,7 @@ import {
   documentLink, filerAttention, filerCodeNotAsked, filerDocumentLink, filerFilingsToFile, filerFilingView, filerFromMailbox, filerStart, filingView, readSignedFile, saveReference, tickStep,
   type FilingView, type StaffActor,
 } from '../services';
+import { startRefusal } from './decide';
 import { FilingInputError, portalDocument, toRunInput } from './input';
 import { stopReasonText } from './reason';
 
@@ -95,8 +100,14 @@ interface RunEntry extends BrowserRunView {
 }
 
 /** One registry per server process (kept across hot reloads in development). */
-const g = globalThis as unknown as { __evisaBrowserRuns?: Map<string, RunEntry>; __evisaAutoFiler?: ReturnType<typeof setInterval>; __evisaDebugPort?: number };
+const g = globalThis as unknown as { __evisaBrowserRuns?: Map<string, RunEntry>; __evisaBrowserStarting?: Set<string>; __evisaAutoFiler?: ReturnType<typeof setInterval>; __evisaDebugPort?: number };
 const runs = (g.__evisaBrowserRuns ??= new Map<string, RunEntry>());
+/** Filings whose run is being prepared: they count as open, so two starts at the same moment cannot both pass. */
+const starting = (g.__evisaBrowserStarting ??= new Set<string>());
+const openFilings = () => [...new Set([...starting, ...[...runs.values()].filter((r) => r.status === 'running').map((r) => r.filingId)])];
+
+/** Another filing's live run is using the agency mailbox: this filing neither starts nor reads its emails now. */
+export const mailboxInUse = (filingId: string): boolean => browserFilingMode() === 'live' && openFilings().some((id) => id !== filingId);
 
 function view(r: RunEntry): BrowserRunView {
   const { abort: _a, page: _p, claimer: _c, captchaDone: _d, captchaTicked: _t, pending: _q, settle: _s, ...v } = r;
@@ -113,7 +124,7 @@ export function runsWaiting(): BrowserRunView[] {
   return [...runs.values()].filter((r) => (r.status === 'running' && r.waitingFor) || r.captchaUnclaimed || r.status === 'awaitingPayment').map(view);
 }
 
-export type StartRefusal = 'off' | 'notMorocco' | 'running' | 'submitted' | 'notReady' | 'noMailbox' | 'refused' | 'error' | 'busy';
+export type StartRefusal = 'off' | 'notMorocco' | 'running' | 'submitted' | 'notReady' | 'noMailbox' | 'refused' | 'error' | 'busy' | 'mailboxBusy';
 
 function driverFor(mode: BrowserFilingMode): Driver {
   return mode === 'live' ? maLiveDriver() : maMockDriver(ENV.portalUrlOverride);
@@ -123,15 +134,23 @@ function driverFor(mode: BrowserFilingMode): Driver {
  * Starts a run for a filing and returns at once (the run goes on in the background). `starter` is the staff
  * member who pressed Start, or 'auto' for the back office's own start. Refusals: the mode is off, not a Morocco
  * filing, already running, already submitted, not every traveler is ready, no agency mailbox, too many runs
- * open (auto only), or the runner's own guards (`problems`: wording without values).
+ * open (`startRefusal`), or the runner's own guards (`problems`: wording without values).
  */
 export async function startBrowserFiling(starter: StaffActor | 'auto', filingId: string): Promise<{ ok: true } | { ok: false; code: StartRefusal; problems?: string[] }> {
   const mode = browserFilingMode();
   if (mode === 'off') return { ok: false, code: 'off' };
-  const existing = runs.get(filingId);
-  if (existing && existing.status === 'running') return { ok: false, code: 'running' };
+  const no = startRefusal({ filingId, open: openFilings(), live: mode === 'live', auto: starter === 'auto', maxOpen: maxOpen() });
+  if (no) return { ok: false, code: no };
+  starting.add(filingId);
+  try {
+    return await prepareAndStart(starter, filingId, mode);
+  } finally {
+    starting.delete(filingId);
+  }
+}
+
+async function prepareAndStart(starter: StaffActor | 'auto', filingId: string, mode: BrowserFilingMode): Promise<{ ok: true } | { ok: false; code: StartRefusal; problems?: string[] }> {
   const auto = starter === 'auto';
-  if (auto && [...runs.values()].filter((r) => r.status === 'running').length >= maxOpen()) return { ok: false, code: 'busy' };
   const fv = auto ? await filerFilingView(filingId) : await filingView(starter, filingId);
   if (!fv.ok) return { ok: false, code: 'error' };
   const f = fv.value;
@@ -296,7 +315,7 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
     }
     await entry.settle();
   };
-  const mailbox = mode === 'mock' ? mockOutbox(ENV.portalUrlOverride, input.mailbox) : agencyMailbox(input.mailbox, allowedHostsFor(portalUrls));
+  const mailbox = mode === 'mock' ? mockOutbox(ENV.portalUrlOverride, input.mailbox) : await agencyMailbox(input.mailbox, allowedHostsFor(portalUrls));
   let result: RunResult;
   try {
     result = await runFiling(input, { event, mailbox }, {
@@ -329,11 +348,16 @@ async function runInBackground(f: FilingView, entry: RunEntry, input: Parameters
 const POLL_MS = 4000;
 const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 
-/** The real agency mailbox (IMAP, or the development folder): the oldest new message for the step. */
-function agencyMailbox(address: string, allowedHosts: string[]) {
+/**
+ * The real agency mailbox (IMAP, or the development folder): the oldest new message for the step. What is there
+ * when the run starts belongs to an earlier run and is never used (the search looks a little back in time).
+ */
+async function agencyMailbox(address: string, allowedHosts: string[]) {
+  const earlier = await mailboxSource()?.read(new Date(Date.now() - 2 * MAILBOX_CLOCK_SKEW_MS)).catch(() => []);
+  const old = (earlier ?? []).map((m) => m.id);
   return async (kind: 'emailLink' | 'otp', { since, signal, exclude }: { since: Date; signal: AbortSignal; exclude?: readonly string[] }): Promise<MailboxFind | null> => {
     const source = mailboxSource();
-    const used = new Set(exclude ?? []); // a resumed run's second code: never the first one again
+    const used = new Set([...old, ...(exclude ?? [])]); // a resumed run's second code: never the first one again
     if (!source) return null;
     while (!signal.aborted) {
       let messages: MailboxMessage[] = [];

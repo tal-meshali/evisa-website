@@ -32,7 +32,7 @@ function filingTimeline({ order, config }: Loaded, filing: MyOrderDetail['filing
   const items: TimelineItem[] = [{ key: 'paid', state: 'done', title: t('tl.paid.title'), meta: order.paidAt ? formatInstant(order.paidAt, true) : undefined }];
   const filed = !!filing.filedAt;
   if (apps.some((a) => a.status === 'needs_fixes')) {
-    items.push({ key: 'check', state: 'action', title: t('tl.state.action'), meta: t(separateFilings ? 'tl.action.meta.separate' : 'tl.action.meta.together') });
+    items.push({ key: 'check', state: 'action', title: t('tl.state.action'), meta: t(!separateFilings ? 'tl.action.meta.together' : apps.length > 1 ? 'tl.action.meta.part' : 'tl.action.meta.separate') });
   } else if (!filed && apps.some((a) => a.status === 'draft' || a.status === 'paid')) {
     items.push({ key: 'check', state: 'current', title: t('tl.checking.title'), meta: t('tl.checking.meta') });
   } else if (!filed) {
@@ -155,9 +155,17 @@ function OrderCard({ loaded, download }: { loaded: Loaded; download?: string }) 
           </li>
         ))}
       </ul>
-      {order.filings.map((filing) => (
-        <Timeline key={filing.filingId} items={filingTimeline(loaded, filing, order.filings.length > 1)} />
-      ))}
+      {order.filings.map((filing, i) => {
+        const together = order.applications.filter((a) => filing.applicationIds.includes(a.applicationId));
+        return (
+          <div key={filing.filingId} className="dv-stack dv-gap-2">
+            {order.filings.length > 1 && order.filings.length < order.applications.length ? (
+              <p>{t('trips.filing.part', { k: i + 1, n: order.filings.length, names: together.map((a) => travelerName(a.answers, a.position)).join(', ') })}</p>
+            ) : null}
+            <Timeline items={filingTimeline(loaded, filing, order.filings.length > 1)} />
+          </div>
+        );
+      })}
       {order.decisions.map((decision) => {
         const app = order.applications.find((a) => a.applicationId === decision.applicationId);
         const name = travelerName(app?.answers, app?.position ?? 0);

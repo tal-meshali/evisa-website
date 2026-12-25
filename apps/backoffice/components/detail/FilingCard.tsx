@@ -130,7 +130,11 @@ export function FilingCard({ c }: { c: DetailCtx }) {
       <h2 className="bo-h2" id="filing-card-title">{t('filing.title')}</h2>
       <KeyValueList plain items={items} />
       {state}
-      {d.order.travelers.length > 1 ? <p className="bo-small bo-muted bo-p">{t(unit === 'person' ? 'filing.separately' : 'filing.together', { orderNo: c.orderNo })}</p> : null}
+      {d.order.travelers.length > 1 ? <p className="bo-small bo-muted bo-p">
+          {unit === 'person' ? t('filing.separately', { orderNo: c.orderNo })
+            : d.order.filings.length > 1 && d.filing ? t('filing.inParts', { orderNo: c.orderNo, n: d.order.filings.length, k: d.filing.position + 1 })
+            : t('filing.together', { orderNo: c.orderNo })}
+        </p> : null}
       {c.isAdmin && d.order.paidAt ? <p className="bo-p"><Link href={`/orders/${c.orderNo}/refunds/new`}>{t('filing.recordRefund')}</Link></p> : null}
     </section>
   );

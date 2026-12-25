@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Notice } from '@evisa/ui';
 import { cancelBrowserFilingAction, claimCaptchaAction, startBrowserFilingAction } from '@/app/(app)/orders/actions';
-import { autoStartOn, browserFilingMode, browserRun } from '@/lib/browser-filing';
+import { autoStartOn, browserFilingMode, browserRun, mailboxInUse } from '@/lib/browser-filing';
 import { stopReasonText } from '@/lib/browser-filing/reason';
 import { t, type MessageKey } from '@/messages/en';
 import { ActionForm, SubmitButton } from '../forms';
@@ -60,6 +60,7 @@ export function BrowserFilingCard(p: {
       <p className="bo-p bo-small">{t('browser.intro')} {t(mode === 'live' ? 'browser.mode.live' : 'browser.mode.mock')}</p>
       {process.env.BO_BROWSER_FILING_SUBMIT === '0' ? <p className="bo-p bo-small">{t('browser.dryRun')}</p> : null}
       {status}
+      {!running && mailboxInUse(p.filingId) ? <p className="bo-p bo-small" data-testid="browser-wait-turn">{t(run || !autoStartOn() ? 'browser.waitTurn' : 'browser.waitTurn.auto')}</p> : null}
       <div className="bo-row">
         {claimable ? (
           <ActionForm action={claimCaptchaAction}>
@@ -68,7 +69,7 @@ export function BrowserFilingCard(p: {
           </ActionForm>
         ) : null}
         {/* Automatic start: no button until a run ended; a person can start it again (or start it when automatic start is off). */}
-        {!running && p.ready && (run || !autoStartOn()) ? (
+        {!running && p.ready && !mailboxInUse(p.filingId) && (run || !autoStartOn()) ? (
           <ActionForm action={startBrowserFilingAction}>
             <Hidden values={p.hidden} />
             <SubmitButton size="sm" variant={run ? 'secondary' : 'primary'} data-testid="browser-start">{t(run ? 'browser.restart' : 'browser.start')}</SubmitButton>

@@ -103,7 +103,7 @@ export async function buildQueueView(actor: StaffActor, f: QueueFilters, term: s
       deadline: deadlineView({
         statuses: all.map((r) => r.status), fileByAt: first.fileByAt, lastSafeFilingDate: first.lastSafeFilingDate,
         filedAt: filedAts[0] ?? null, decidedOn: decided[0] ?? null,
-        filings: unit === 'person' ? { done: filedIds.size, total: filingIds.length } : undefined,
+        filings: { done: filedIds.size, total: filingIds.length },
       }, now),
       agentName: first.assignedToName,
       urgentTrack: first.urgentTrack,

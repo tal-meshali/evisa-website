@@ -57,7 +57,7 @@ export function buildDetailCtx(s: StaffSession, d: ApplicationDetail, config: Of
       lastSafeFilingDate: d.order.lastSafeFilingAt ? israelDate(d.order.lastSafeFilingAt) : null,
       filedAt: filedAts[0] ?? null,
       decidedOn: d.decision?.decisionDate ?? null,
-      filings: d.order.filingUnit === 'person' ? { done: d.order.filings.filter((f) => f.submittedAt).length, total: d.order.filings.length } : undefined,
+      filings: { done: d.order.filings.filter((f) => f.submittedAt).length, total: d.order.filings.length },
     }, now),
   };
 }

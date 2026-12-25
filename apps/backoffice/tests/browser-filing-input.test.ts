@@ -34,6 +34,12 @@ describe('toRunInput', () => {
     expect(r.travelers[1]!.files).toEqual({ photo: '/tmp/x/3-photo.jpg' }); // the deleted page is not used
     expect(r.consent).toEqual({ submitToGovernment: true, agencyMailbox: true });
   });
+  it('the second filing of a large family has its own applicant: its first traveler, whatever their place in the order', () => {
+    const f = filing([]);
+    const part = { ...f, filingId: 'f-2', travelers: [{ ...f.travelers[1]!, applicationId: 'a-11' }, { ...f.travelers[0]!, applicationId: 'a-12' }] };
+    const r = toRunInput(part, { product: 'evisa-standard', mailbox: 'x@y.test', files });
+    expect(r.travelers.map((t) => [t.ref, t.role])).toEqual([['a-11', 'applicant'], ['a-12', 'beneficiary']]);
+  });
   it('consent edition 1 covers neither the portal acts nor the mailbox', () => {
     const r = toRunInput(filing([{ key: 'submitToGovernment', version: 1 }, { key: 'agencyMailbox', version: 1 }]), { product: 'evisa-standard', mailbox: 'x@y.test', files });
     expect(r.consent).toEqual({ submitToGovernment: false, agencyMailbox: false });

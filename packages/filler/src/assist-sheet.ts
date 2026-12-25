@@ -525,7 +525,8 @@ export function buildAssistSheet(
   const applicant = travelers.find((t) => t.role === 'applicant') ?? null;
   if (count > 1 && unit !== 'person')
     warnings.push(
-      `This order was split: this is ${unit} filing ${position + 1} of ${count}, because the portal takes at most ${config.portal.maxGroup ?? '?'} travelers in one ${unit} filing.`,
+      `This order was split: this is ${unit} filing ${position + 1} of ${count}, because the portal takes at most ${config.portal.maxGroup ?? '?'} travelers in one ${unit} filing.`
+        + (applicant ? ` ${applicant.displayName || 'The first traveler of this filing'} is its applicant, and it gets its own reference.` : ''),
     );
   if (unit === 'group' && travelers.length === 1 && count > 1)
     warnings.push('After the split this group filing has one traveler. Check on the portal whether it must be filed as an individual application instead.');

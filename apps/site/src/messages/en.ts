@@ -616,6 +616,8 @@ export const en = {
   "tl.checking.meta": "Our checks are running. Filing starts as soon as they pass.",
   "tl.ready.title": "Checked. We are filing it now.",
   "tl.action.meta.together": "We file everyone on this order together, once this is fixed.",
+  "tl.action.meta.part": "We file these travelers together, once this is fixed.",
+  "trips.filing.part": "Application {k} of {n}: {names}",
   "tl.action.meta.separate": "The other travelers on this order are not held up.",
   "tl.filed.title": "Application filed",
   "tl.filed.meta": "{dateTime} · Reference {reference}",

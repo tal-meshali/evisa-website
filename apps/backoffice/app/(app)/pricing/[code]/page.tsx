@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Badge, Input, Notice, Select, Table } from '@evisa/ui';
+import { MAX_ORDER_TRAVELERS } from '@evisa/core';
 import { selectableProducts } from '@evisa/countries';
 import { PricingForm } from '@/components/PricingForm';
 import { resolveCountry } from '@/lib/countries';
@@ -93,7 +94,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
             ) : <input type="hidden" name="product" value={choices[0]!.code} />}
             <div className="dv-field">
               <label className="dv-label" htmlFor="pv-n">{t('pricing.preview.travelers')}</label>
-              <Input size="sm" id="pv-n" name="n" type="number" min={1} max={10} defaultValue={input?.travelers ?? 1} />
+              <Input size="sm" id="pv-n" name="n" type="number" min={1} max={MAX_ORDER_TRAVELERS} defaultValue={input?.travelers ?? 1} />
             </div>
             <div className="dv-field bo-fieldrow__grow">
               <label className="dv-label" htmlFor="pv-ages">{t('pricing.preview.ages')}</label>
@@ -113,7 +114,7 @@ export default async function PricingCountryPage({ params, searchParams }: { par
             <button type="submit" className="dv-btn dv-btn--secondary dv-btn--sm" data-testid="preview-submit">{t('pricing.preview.submit')}</button>
           </div>
         </form>
-        {asked && !input ? <Notice tone="warning" role="alert">{t('pricing.preview.invalid')}</Notice> : null}
+        {asked && !input ? <Notice tone="warning" role="alert">{t('pricing.preview.invalid', { max: MAX_ORDER_TRAVELERS })}</Notice> : null}
         {preview && input ? (
           <div className="bo-stack" aria-live="polite">
             {input.urgent && !preview.urgentOffered ? <Notice tone="info">{t('pricing.preview.urgentNotOffered')}</Notice> : null}

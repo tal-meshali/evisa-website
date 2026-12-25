@@ -4,13 +4,12 @@
  * The SPLIT is `@evisa/core`'s `planFilings` (core is the source of truth; a test compares both). This
  * file only adds the roles and the per-filing data:
  *
- *   family (Morocco)   one file: the first traveler is the applicant, the others beneficiaries
+ *   family (Morocco)   consecutive files of up to `maxGroup` (Morocco: 10): in each the first traveler is the
+ *                      applicant, the others beneficiaries
  *   group  (Sri Lanka) consecutive groups of up to `maxGroup` members
  *   person (Vietnam)   one application, and so one sheet, per traveler
  *
- * A family larger than `maxGroup` (Morocco: 10, as many as an order takes) throws `AssistSheetError`
- * (`tooManyTravelers`): who would be the applicant of a second family file is an open business question,
- * and core does not split families either. Every filing carries `split` (its position and the number of
+ * Every filing carries `split` (its position and the number of
  * filings), which `buildAssistSheet` turns into the sheet's `filing` block and a warning.
  *
  * Pure function. The database's `filings` rows stay the record of which traveler is in which filing; use
@@ -18,7 +17,7 @@
  */
 import type { OfferedCountry } from '@evisa/countries';
 import { planFilings } from '@evisa/core';
-import { AssistSheetError, type Answers, type FilingData, type FilingDocument, type FilingUnit, type TravelerRole } from './assist-sheet';
+import type { Answers, FilingData, FilingDocument, FilingUnit, TravelerRole } from './assist-sheet';
 
 export interface OrderTraveler {
   ref: string;
@@ -40,7 +39,7 @@ export interface PlannedFilingSheet {
   count: number;
   unit: FilingUnit;
   travelerRefs: string[];
-  /** A group order had more travelers than one filing takes and was split. Never set for person filings. */
+  /** A family or group order had more travelers than one filing takes and was split. Never set for person filings. */
   overflow: boolean;
   /** Pass to `buildAssistSheet(config, filingData)`. */
   filingData: FilingData;
@@ -57,14 +56,8 @@ export function planFilingSheets(config: Pick<OfferedCountry, 'portal'>, order: 
   const byRef = new Map(all.map((t) => [t.ref, t]));
 
   const planned = planFilings(config, all.map((t) => t.ref));
-  const max = config.portal.maxGroup;
-  if (unit === 'family' && max !== undefined && all.length > max)
-    throw new AssistSheetError(
-      'tooManyTravelers',
-      `A family filing takes at most ${max} travelers (got ${all.length}). Splitting a family is an open decision: nothing is planned.`,
-    );
   const count = planned.length;
-  const overflow = unit === 'group' && count > 1;
+  const overflow = unit !== 'person' && count > 1;
 
   return planned.map((p) => {
     const refs = [...p.travelerRefs];

@@ -620,10 +620,10 @@ describe('public projection', () => {
     expect(pub.documents).toEqual(c.documents);
     expect(pub.declarations).toEqual(c.declarations);
     expect(pub.content.faqs).toEqual(c.content.faqs);
-    expect(pub.maxTravelers).toBe(10);
+    expect(pub.maxPerFiling).toBe(10);
     expect(pub.verification).toEqual({ fieldsVerified: false, eligibilityCheckedAt: '2026-11-27' });
-    expect(publicProjection(getOffered('VN')).maxTravelers).toBeUndefined();
-    expect(publicProjection(getOffered('MA')).maxTravelers).toBe(10);
+    expect(publicProjection(getOffered('VN')).maxPerFiling).toBeUndefined();
+    expect(publicProjection(getOffered('MA')).maxPerFiling).toBe(10);
   });
 
   it('does not change or share memory with the frozen config', () => {

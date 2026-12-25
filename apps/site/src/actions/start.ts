@@ -9,7 +9,7 @@
  */
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import type { Answers } from '@evisa/core';
+import { orderTravelerCount, type Answers } from '@evisa/core';
 import { selectableProducts } from '@evisa/countries';
 import { authSecret } from '@/lib/auth';
 import { countryStates, offeredCountry } from '@/lib/data';
@@ -47,7 +47,7 @@ export async function startApplication(prev: StartState, form: FormData): Promis
   const choices = selectableProducts(config.products);
   const product = choices.find((p) => p.code === form.get('product')) ?? choices[0]!;
   const n = Number(form.get('n'));
-  const travelerCount = Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1;
+  const travelerCount = orderTravelerCount(n);
   const today = todayInIsrael();
   const arrival = typeof answers[dateKeys.arrival] === 'string' ? (answers[dateKeys.arrival] as string) : null;
   const exit = typeof answers[dateKeys.exit] === 'string' ? (answers[dateKeys.exit] as string) : null;

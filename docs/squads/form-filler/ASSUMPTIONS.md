@@ -20,11 +20,10 @@ from a website; the only network traffic was to the local mocks on 127.0.0.1 dur
    - Vietnam: nothing repeats; one sheet per traveler.
 3. **Lead traveler** = first traveler of the filing. Family: first is `applicant`, others `beneficiary`.
    Group: all `member`. Person: `applicant`.
-4. **Overflow.** The split is core's `planFilings` (groups split by `maxGroup`; families never split). A
-   family larger than `maxGroup` makes `planFilingSheets` throw: who the applicant of a second family file
-   would be is an **open decision (needs Tal)**. Morocco has `maxGroup: 10` since config v7
-   (the portal's own limit, from its script) and an order takes at most 10 travelers, so nothing throws; the
-   Morocco mock takes at most 6 people per file.
+4. **Overflow.** The split is core's `planFilings` (families and groups split by `maxGroup`, in order). The
+   first traveler of each family filing is its applicant (decided 2026-12-25). Morocco has `maxGroup: 10`
+   since config v7 (the portal's own limit, from its script) and an order takes up to 50 travelers; an order
+   paid under v6 (no `maxGroup`) stays one filing. The Morocco mock takes at most 6 people per file.
    A one-member group left by a split gets a warning to check whether the portal wants an individual
    application; whether Sri Lanka's group form accepts one member is unverified.
 5. **e164** needs a country code in our value (`+…` or `00…`). A national number is not guessed into an
@@ -143,7 +142,7 @@ listed by `mappingFindings()` (printed by the contract tests).
   New since the review: show `sheet.mailbox` (with `problem: 'sameAsTravelerEmail'` as a blocking
   "mailbox missing") rather than the raw environment value; show `sheet.filing` ("filing k of n",
   applicant) and `sheet.warnings`; pass `split` through when building `FilingData` from a split order;
-  handle `AssistSheetError` codes `travelerEmailMapped` and (from `planFilingSheets`) `tooManyTravelers`.
+  handle `AssistSheetError` codes `travelerEmailMapped` and `tooManyTravelers`.
   The mock targets moved to `@evisa/filler/targets`.
 - **Backend (countries / traveler form)**: store phones as `+<country code><national number without the
   trunk 0>` and number answers as numbers (review S1, S2), so transforms rarely see refused shapes.
