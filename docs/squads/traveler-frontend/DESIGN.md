@@ -434,8 +434,7 @@ then `main.dv-wrap` containing the stepper and the two-column area.
   4. Arrival date and departure date: the two config fields named by `tripDateKeys(config)`, with the config's
      labels. The apply-window message sits under the arrival date (`FieldMessage` ok or error). Saved with
      `updateTrip` (order columns) and `saveTripAnswers` in one Server Action.
-  5. Every other config field with `level: 'trip'`, shared scope first, then country scope under the
-     sub-heading `form.onlyFor`.
+  5. Every other config field with `level: 'trip'`, in the config's order, under no heading of their own.
 - **Continue**: new mode, 2.6. Existing mode (`POST trip/continue`): the server validates dates (exit on or
   after arrival; stay not longer than `stayDays`; arrival not `too_late`) and required trip fields. Failure:
   303 back with `?errors=1`; the page renders the error summary and messages from validating the saved
@@ -514,7 +513,7 @@ then `main.dv-wrap` containing the stepper and the two-column area.
   - Became too late since the order started: `Notice` action `review.late.*`; no pay button.
   - Returned from the gateway without paying: `Notice` info `review.pay.back` at the top, focus on it. The
     site is not told why (declined or cancelled), so one message covers both.
-  - Declarations missing on submit: error summary plus `review.decl.required` under each unticked box.
+  - Terms not accepted on submit: `review.terms.required` under the box.
   - Total changed (rate moved between page load and submit): back on review with `review.total.changed` and
     the new summary.
   - Gateway unavailable: `review.pay.unavailable`.
@@ -525,8 +524,8 @@ then `main.dv-wrap` containing the stepper and the two-column area.
 Handler steps, in order; any failure answers 303 to review with the matching state from 2.11:
 
 1. Origin and session; `resumeOrder`; order unpaid; every step complete; window state is `open`.
-2. Every declaration key of the pinned config is present in the form. `recordConsents` with key, version and
-   locale; `missing` must come back empty.
+2. The one box is ticked (`acceptTerms`). `confirmDetails` for the revision shown, then `recordConsents` for every
+   declaration of the pinned config with the versions shown and the locale; `missing` must come back empty.
 3. `freezePriceSnapshot` with the current rates. If its `totalMinor` differs from the form's
    `shownTotalMinor`, stop and return to review with `review.total.changed` (nothing is charged).
 4. `gateway.createCharge`: `orderPublicNo`, `currency: 'ILS'`, `payerEmail` = order email, one
@@ -689,9 +688,10 @@ by section (4.1) and config order. Where they land:
 The resulting Passport details order is the shared-field order: Given names, Surname, Date of birth, Sex,
 Nationality, Passport type, Passport number, Passport issue date, Passport expiry date, Issuing authority.
 Contact and home address: Mobile number, the `home.*` lines, then "Address in English letters"
-(`homeAddress`, full width). Place of birth and Occupation are country-scope fields
-(`placeOfBirth()`, `occupation()` helpers), so they appear under "Only for {country}" for the countries
-that ask for them, which is a change from the designed form where they sit among the passport fields.
+(`homeAddress`, full width). A country leaves out the shared fields its application does not require (`omit` in
+`sharedFields()`), and the country-scope passport questions stand next to the field they belong with (`FOLLOWS` in
+`src/lib/sections.ts`): title after surname, place and country of birth after date of birth, issuing country after
+passport number. Occupation is not asked: it is filled in from the age and changeable on Review.
 
 The passport's machine-readable lines do not carry issue date, issuing authority or place of birth, so
 those are always typed (4.9 says so on screen).
@@ -755,25 +755,22 @@ No card-brand logos unless the gateway requires them.
 
 ### 3.5 Declarations per country
 
-- **Source**: `declarations` of the order's pinned config. The site adds none of its own. Nothing is
-  pre-ticked (the design shows two ticked boxes; that is sample state, not a default).
-- **Grouping** inside the pay form, H2 `review.decl.title`:
-  - `source: 'service'` first, under H3 `review.decl.service.title`;
-  - `source: 'government'` second, under H3 `review.decl.gov.title` with the intro `review.decl.gov.intro`,
-    which explains that our agent ticks the same statements on the government form on the traveler's behalf.
-    The group is omitted when the country has no government statements.
-- **Control**: one `dv-check` checkbox per declaration, `required`, `name="decl.<key>"`, the label is
-  `text.en` exactly as written in config. Declaration text is plain text; the site does not parse links in
-  it. Under the last box: `review.decl.links` with links to Terms, Privacy and your data, and the Refund
-  policy.
-- **No "select all"**: each statement is confirmed on its own.
-- **Recording**: on submit the handler calls `recordConsents` with the accepted keys and versions; the
+- **One box** (Tal, 2026-12-26; replaces one box per statement): `name="acceptTerms"`, `required`, never pre-ticked,
+  label `review.terms.label` "I accept the terms of the visa application." with the hint that it also confirms the
+  details. The link in the label opens a dialog (`TermsLink`) that lists every statement; "Accept all" there ticks the
+  box. Opening or closing the dialog accepts nothing. Without JavaScript the list stands under the box.
+- **Source of the list**: the details confirmation (`review.details.confirm`), then the `declarations` of the order's
+  pinned config: `source: 'service'` under `review.terms.yours`, `source: 'government'` under `review.terms.gov` with
+  an intro that says we confirm them on the form on the traveler's behalf. Text exactly as in config. Under the list:
+  `review.decl.links`.
+- The religion / health consent is separate and unchanged.
+- **Recording**: on submit the handler calls `recordConsents` with every key and the versions shown; the
   server stores key, version, text hash and time. If it returns anything in `missing` (the config's
   declarations changed between render and submit), the handler returns to review, which now shows the
   current text, with `review.decl.changed`. Declarations already recorded for the current versions
   (`OrderView.missingConsents` does not list them) are still shown and must be ticked again on each attempt:
   the page never renders a pre-ticked box.
-- The five service statements exist in config for every country (`detailsTrue`, `authorisedByTravelers`,
+- The service statements exist in config for every country (`detailsTrue`, `authorisedByTravelers`,
   `submitToGovernment`, `privateService`, `dataHandling`); the government group is the country's own.
 - **Validation**: client-side `required` plus the server check. Error under each unticked box
   `review.decl.required`; the summary lists them.
@@ -873,15 +870,14 @@ scope and key; order inside a section is the order of the config's `fields` arra
 
 | Order | Section heading | Which fields |
 |---|---|---|
-| 1 | `form.section.passport` "Passport details" | `scope: 'shared'` and key is one of `givenNames`, `surname`, `dateOfBirth`, `sex`, `nationality`, or starts with `passport.` (the reserved `passport.mrz` is never rendered) |
-| 2 | `form.section.contact` "Contact and home address" | `scope: 'shared'` and key is `mobile`, `homeAddress`, or starts with `home.` |
-| 3 | `form.section.about` "More about this traveler" | every other `scope: 'shared'` traveler field (none today; the section exists so a new shared field has a home) |
-| 4 | `form.onlyFor` "Only for {country}" | every `scope: 'country'` field, whatever its key |
+| 1 | `form.section.passport` "Passport details" | `givenNames`, `surname`, `title`, `dateOfBirth`, `placeOfBirth`, `countryOfBirth`, `sex`, `nationality`, or a key that starts with `passport.` (the reserved `passport.mrz` is never rendered) |
+| 2 | `form.section.contact` "Contact and home address"; `form.section.contact.noAddress` "Contact details" when no home address is asked (Morocco) | `mobile`, `homeAddress`, or a key that starts with `home.` |
+| 3 | `form.section.about` "More about this traveler" | every other traveler field |
 
 Rules:
 
-- Shared sections always come before "Only for {country}". An empty section is not rendered.
-- "Only for {country}" has a one-line intro `form.onlyFor.intro`.
+- An empty section is not rendered. No section is named after a country (Tal, 2026-12-26).
+- A field with `derived` in the config is never rendered: it is not in the public projection.
 - Each section is a `<section>` with an H2 (H3 inside the Trip form, where the page's H2 level is taken),
   containing one `dv-fields` grid. The traveler form as a whole is one `<fieldset>` with the legend
   `travelers.legend` ("{name} · details").
@@ -1340,6 +1336,7 @@ Conventions for the module and for translators:
 | `country.need.passportPage.gov` | A photo or scan of the passport's photo page |
 | `country.need.passportPage.checkOnly` | A photo or scan of the passport's photo page. The government does not ask for it; we use it to check your details. |
 | `country.need.answers` | A few details about each traveler and the trip, such as home address and where you will stay |
+| `country.need.answers.noAddress` | A few details about each traveler and the trip, such as phone number and where you will stay |
 | `country.faq.title` | Questions |
 | `faq.official.q` | Is this the official government site? |
 | `faq.official.a` | No. {brand} is a private company. We check your details, and a person on our team files the application for you on the official site. Only the {adjective} government decides and issues the {product}. You can apply yourself on the <official>official {adjective} government site</official>. |
@@ -1474,9 +1471,8 @@ Conventions for the module and for translators:
 | `form.date.yearDigits` | Enter the year with four digits, for example 1986. |
 | `form.section.passport` | Passport details |
 | `form.section.contact` | Contact and home address |
+| `form.section.contact.noAddress` | Contact details |
 | `form.section.about` | More about this traveler |
-| `form.onlyFor` | Only for {country} |
-| `form.onlyFor.intro` | The {adjective} government asks for these as well. |
 | `form.errors.title.one` | There is 1 thing to fix |
 | `form.errors.title.other` | There are {count} things to fix |
 | `form.errors.item` | {label}: {message} |
@@ -1656,13 +1652,15 @@ Conventions for the module and for translators:
 | `review.documents` | Documents |
 | `review.email` | Email for your receipt and updates |
 | `review.fees.title` | What you pay |
-| `review.decl.title` | Declarations |
-| `review.decl.service.title` | Your declarations |
-| `review.decl.gov.title` | Statements the {adjective} government asks for |
-| `review.decl.gov.intro` | The {adjective} government's form asks every applicant to confirm these. When we file, a person on our team ticks them on your behalf, exactly as you confirm them here. |
+| `review.terms.label` | I accept the <open>terms of the visa application</open>. |
+| `review.terms.hint` | This also confirms that every detail above is correct. |
+| `review.terms.title` | Terms of the visa application |
+| `review.terms.yours` / `.gov` | Your declarations / Statements on the application form |
+| `review.terms.accept` / `.close` | Accept all / Close |
+| `review.terms.required` | Tick this box to accept the terms. We cannot file without it. |
+| `review.occupation` / `.change` / `.save` | Occupation / Change / Save |
 | `review.decl.links` | Read the <terms>terms</terms>, <privacy>privacy and your data</privacy> and the <refunds>refund policy</refunds>. |
-| `review.decl.required` | Tick this box to confirm the statement. We cannot file without it. |
-| `review.decl.changed` | The declarations were updated while this page was open. Read them again and confirm. |
+| `review.decl.changed` | The terms of the visa application were updated while this page was open. Read them again and accept. |
 | `review.pay.title` | Payment |
 | `review.pay.notice.title` | You pay on our payment provider's page |
 | `review.pay.notice.body` | When you continue, we send you to {provider}, the company that processes card payments for us. You enter your card details there, not here. We never see or store your card number. After you pay, you come back to this site and we email your receipt. |
@@ -1919,7 +1917,7 @@ Focus order per screen (it equals DOM order everywhere):
 | Trip | Stepper links (done steps only), email, change-destination link, visa, arrival (3 stops), departure (3 stops), config trip fields, Back is absent on this step, Continue, then aside: resume button, Sign out |
 | Travelers | Stepper, traveler links, each Remove, Add a traveler, privacy link in the notice, scan buttons, form fields in section order, Back, Continue, resume button, Sign out |
 | Documents | Stepper, privacy link, per traveler per tile: its buttons, Back, Continue, aside controls |
-| Review | Stepper, each Edit link in page order, each declaration checkbox, the three policy links, Back, pay button, refund link |
+| Review | Stepper, each Edit link in page order, the terms link and its checkbox, Back, pay button, refund link |
 | Pay return | Check now / Check again link, support address |
 | Confirmation | Track this order |
 | Sign in | Email, Send me a code. Code page: Use another email, code, Sign in, Send a new code |
@@ -2092,7 +2090,7 @@ none of impact serious or critical on that screen in that state.
 - [ ] Destination is not editable; the link to start another application is present.
 - [ ] Arrival message shows inside / too early / too late correctly for three test dates; too late blocks Continue.
 - [ ] Departure before arrival, and a stay longer than the visa allows, produce their messages.
-- [ ] Trip-level config fields appear after the dates, shared before "Only for {country}".
+- [ ] Trip-level config fields appear after the dates, with no heading named after the country.
 - [ ] On an existing order, leaving a field saves it; the status line goes Saving… then "Saved at HH:MM".
 - [ ] Order summary shows two fee rows from the server quote; no fee is calculated in the browser (check the network panel: amounts arrive formatted from the server render).
 - [ ] With JavaScript off, typing values and pressing Continue saves and validates on the server.
@@ -2102,8 +2100,8 @@ none of impact serious or critical on that screen in that state.
 ### 8.6 Travelers
 
 - [ ] The data collection notice is directly under the heading, above the scan offer and the form, on every traveler view, with the privacy link.
-- [ ] Sections appear in the order Passport details, Contact and home address, More about this traveler, Only for {country}; empty sections are absent.
-- [ ] Sex, Passport issue date and Issuing authority are in Passport details at the positions in 3.2; Mobile number is first in Contact; Place of birth and Occupation are under "Only for {country}".
+- [ ] Sections appear in the order Passport details, Contact and home address, More about this traveler; empty sections are absent.
+- [ ] Place of birth follows Date of birth and Mobile number is first in Contact; occupation is not asked and shows on Review with a Change control where the country needs it.
 - [ ] Dates are three-part controls; an incomplete or impossible date shows its message and is not saved.
 - [ ] No error appears while typing a first value; an error appears on leaving the field; it clears as soon as the value is fixed.
 - [ ] Continue with errors shows the summary, moves focus to it, and each entry jumps to its field.
@@ -2134,7 +2132,7 @@ none of impact serious or critical on that screen in that state.
 
 - [ ] No card number, expiry or security-code field exists on the page.
 - [ ] Every answered field of the trip and of each traveler is shown, with an Edit link to the right place.
-- [ ] Declarations come from the order's config, service statements first, then the government's with the intro; all unticked on load; no "select all".
+- [ ] One unticked box accepts everything; its link opens the full list from the order's config, our statements first, then the government's with the intro.
 - [ ] Morocco shows its government statements; a country without any shows no government group.
 - [ ] The pay button reads "Continue to payment · ₪…" with the quoted total, and the redirect notice with the exact copy in 3.4 sits above it.
 - [ ] The fee summary with both rows is above the pay button at 390 and in the aside at 1440; never both visible.
@@ -2206,7 +2204,7 @@ current.
 | 1 | Backend (`@evisa/db`) | The "Requested" calls in 1.5: country state read, document register and list, passport scan read, notice-shown record, mark paid from event, order detail for My trips (filings, decisions, paid lines), resolve info request, decision link | The fallback in the last column of that table |
 | 2 | Backend (`@evisa/db`) | Confirm that `updateTrip` and the trip answers at `tripDateKeys(config)` stay in step, or tell us which one to write | The site writes both in one Server Action |
 | 3 | Commander (schema, additive) | (a) `exemptions?: [{ nationality, note: LocalizedText }]` on an offered country so "you do not need this visa" can be stated from data; (b) an optional `group` on `Field` to replace the key-based section map in 4.1 | (a) `not_needed` is built and tested with a fixture but no launch config produces it; (b) the map in `sections.ts` |
-| 4 | Config coder | FAQ answers worded as `faq.refusal.a` and `faq.data.a` (no promise of an emailed document, no "delete at any time" button); `placeOfBirth` and `occupation` are country-scope, so they render under "Only for {country}": confirm that is intended | Config text is shown as written |
+| 4 | Config coder | FAQ answers worded as `faq.refusal.a` and `faq.data.a` (no promise of an emailed document, no "delete at any time" button); (2026-12-26: no "Only for {country}" section any more; `placeOfBirth` is in Passport details and `occupation` is not asked) | Config text is shown as written |
 | 5 | Backend or payments | A source of exchange rates (`FxRate[]`) with a named source and date | `lib/fx.ts` reads `FX_RATES_JSON`; fake rates in development; a launch blocker |
 | 6 | Emails / outbox owner | Build `signInUrl`, `orderUrl`, `fixUrl` as in 3.7 | Links to `/sign-in` without `next` still work; the traveler lands on My trips |
 | 7 | UI squad (`@evisa/ui`) | The six classes at the end of 7.1; a field wrapper that supports the group structure for date parts and radio groups; `UploadTile` states checking, uploading with progress, processing and failed (only empty, done and error are built); a footnote slot under `FeeSummary`; traveler-facing label overrides on `StatusBadge` (6.14) | Site-local CSS in `site.css`; the site wraps `UploadTile` and renders the in-between states itself with `dv-progress` and `dv-spinner`, setting `--value` through the CSSOM; `StatusBadge` label props |
@@ -2226,7 +2224,7 @@ config change unless noted.
 | 1 | Travelers confirm their email with a 6-digit code at the end of step one, before entering passport details. Keep that, or let them go on unconfirmed? | Confirmed with a code. A mistyped address cannot then receive someone's passport details, and the receipt and decision emails are known to arrive | Skipping the code removes one step at the top of the flow but needs a second, device-only way into an order and accepts that risk; about two days of extra build and a lawyer's view |
 | 2 | Someone wants to apply before the government's window opens. Take the order and file later, or make them wait? | They can fill in and save everything, but pay only from the opening date; no reminder is sent | Taking payment early needs a "we file on {date}" promise and a deadline rule in the back office |
 | 3 | Past the last safe day, do we refuse the order or offer it at the traveler's risk? | Refused, with the official link | An "at your risk" order needs a declaration and a refund rule |
-| 4 | Is a separate tick for each declaration acceptable, including each of Morocco's government statements? | Yes, every statement has its own box, nothing pre-ticked, no "select all" | One combined box is quicker but weaker evidence in a dispute; lawyer's call |
+| 4 | Is a separate tick for each declaration acceptable, including each of Morocco's government statements? | Answered by Tal 2026-12-26: one box for all, never pre-ticked, with the full list behind its link | One combined box is quicker but weaker evidence in a dispute; lawyer's call |
 | 5 | Should the decision email say "approved" or "refused"? | No. It says a decision is ready and links to sign-in | Stating the outcome is friendlier for approvals; the file still stays behind sign-in |
 | 6 | Do we show the government's reference number to the traveler? | Yes, in My trips after filing; not in emails | Hide it if you would rather travelers not contact the government directly |
 | 7 | What do travelers see on a refusal about money? | The sentence generated from the placeholder refund rule (service fee kept, one free refiling if fixable) | Follows decision 4 automatically once the policy value changes |

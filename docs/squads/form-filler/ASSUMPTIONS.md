@@ -110,8 +110,8 @@ listed by `mappingFindings()` (printed by the contract tests).
   applicant form. The mock has no CAPTCHA and no COVID-19 step.
 
 **Morocco**
-- The mock requires `passportIssuingAuthority` (free text). The config collects `passport.issuingAuthority`
-  but no longer maps it; it maps `passport.issuingCountry`, which the mock does not have.
+- The mock requires `passportIssuingAuthority` (free text). The config does not ask for it
+  (since v8); the mock's box gets `passport.issuingCountry`, which the live form has as a country list.
 - `home.country` (country of residence) and the Eligibility step's repeated values have no place in the mock.
 - The mock has 6 travel conditions; the config has 7 government declarations.
 - The mock takes at most 5 companions (6 people); the config and the live portal take 10, so a family

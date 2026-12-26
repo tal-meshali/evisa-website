@@ -80,10 +80,10 @@ describe('registered targets', () => {
   });
 
   it('checkTargetAgainstConfig: a checkbox only for a boolean config field (review B1)', () => {
-    // the reviewer's (C) row: a declaration checkbox through the "occupation" field
+    // the reviewer's (C) row: a declaration checkbox through the "countryOfBirth" field
     const t = structuredClone(lkMock) as { steps: Array<Record<string, unknown>> };
-    (t.steps.find((s) => s['key'] === 'applicants')!['fields'] as unknown[]).push({ key: 'occupation', control: 'checkbox', selector: '#chkAgreed' });
-    expect(checkTargetAgainstConfig(parseTarget(t), getOffered('LK')).join('\n')).toMatch(/"occupation" is a \w+, so it may not be ticked/);
+    (t.steps.find((s) => s['key'] === 'applicants')!['fields'] as unknown[]).push({ key: 'countryOfBirth', control: 'checkbox', selector: '#chkAgreed' });
+    expect(checkTargetAgainstConfig(parseTarget(t), getOffered('LK')).join('\n')).toMatch(/"countryOfBirth" is a \w+, so it may not be ticked/);
     const ok = structuredClone(lkMock) as { steps: Array<Record<string, unknown>> };
     (ok.steps.find((s) => s['key'] === 'applicants')!['fields'] as unknown[]).push({ key: 'covidVaccinated', control: 'checkbox', selector: '#covidVaccinated' });
     expect(checkTargetAgainstConfig(parseTarget(ok), getOffered('LK'))).toEqual([]);

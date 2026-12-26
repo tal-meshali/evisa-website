@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { getOffered, listCountries, type OfferedCountry } from '@evisa/countries';
+import { getCountryVersion, getOffered, listCountries, type OfferedCountry } from '@evisa/countries';
 import { syntheticOrder } from '../test/synthetic-order';
 import { AssistSheetError, buildAssistSheet, listEntries, type AssistSheet, type FilingData } from './assist-sheet';
 import { PAGE_TRAITS, resolvePageLayout } from './page-layout';
 import { planFilingSheets } from './plan';
 import { applyTransform } from './transforms';
 
-const filing = (code: string, travelers: number, skipOptional = false): { config: OfferedCountry; data: FilingData } => {
-  const config = getOffered(code);
+const filing = (code: string, travelers: number, skipOptional = false, version?: number): { config: OfferedCountry; data: FilingData } => {
+  const config = version ? (getCountryVersion(code, version) as OfferedCountry) : getOffered(code);
   const data = planFilingSheets(config, syntheticOrder(config, { travelers, skipOptional }))[0]!.filingData;
   return { config, data };
 };
@@ -66,7 +66,8 @@ describe('buildAssistSheet: pages and order', () => {
           continue;
         }
         expect(mains.length).toBeGreaterThan(0);
-        const raw = f.level === 'trip' ? data.trip[f.key] : data.travelers[0]!.answers[f.key];
+        const given = f.level === 'trip' ? data.trip[f.key] : data.travelers[0]!.answers[f.key];
+        const raw = !f.derived ? given : f.derived.kind === 'constant' ? f.derived.value : 'Employee';
         for (const { entry: e, page } of mains) {
           expect(page.name).toBe(f.official.page);
           expect(e.officialName).toBe(f.official.name);
@@ -191,7 +192,8 @@ describe('buildAssistSheet: travelers and filing units', () => {
 
 describe('buildAssistSheet: empty values and problems', () => {
   it('an empty optional value is empty and not required; an empty required value is empty and required', () => {
-    const { config, data } = filing('LK', 1, true);
+    // LK v6 (still served to orders paid under it) has optional fields that its successor no longer asks.
+    const { config, data } = filing('LK', 1, true, 6);
     const lead = data.travelers[0]!;
     const without = { ...data, travelers: [{ ...lead, answers: { ...lead.answers, 'passport.number': '  ', occupation: null } }] };
     const sheet = buildAssistSheet(config, without);
@@ -219,15 +221,39 @@ describe('buildAssistSheet: empty values and problems', () => {
   });
 
   it('a "when" condition that does not hold makes the entry not required', () => {
-    const config = mutable(getOffered('LK'));
+    const config = mutable(filing('LK', 1, true, 6).config);
     const f = config.fields.find((x) => x.key === 'trip.flightNumber')!;
     f.required = true;
     f.when = { field: 'trip.purpose', equals: 'visiting_friends_relatives' };
-    const { data } = filing('LK', 1, true);
+    const { data } = filing('LK', 1, true, 6);
     const form = 'Application form (one page per applicant)';
     expect(entry(buildAssistSheet(config, data), form, 0, 'trip.flightNumber').required).toBe(false);
     const visiting = { ...data, trip: { ...data.trip, 'trip.purpose': 'visiting_friends_relatives' } };
     expect(entry(buildAssistSheet(config, visiting), form, 0, 'trip.flightNumber')).toMatchObject({ required: true, empty: true });
+  });
+});
+
+describe('buildAssistSheet: values we fill in instead of asking', () => {
+  it('Morocco: tourism, and the occupation from the age unless the traveler changed it', () => {
+    const { config, data } = filing('MA', 3);
+    const arrival = String(data.trip['trip.arrivalDate']);
+    const dob = [undefined, `${Number(arrival.slice(0, 4)) - 10}-01-01`, undefined];
+    const travelers = data.travelers.map((t, i) => {
+      const { occupation: _o, ...rest } = t.answers;
+      return { ...t, answers: { ...rest, ...(dob[i] ? { dateOfBirth: dob[i] } : {}), ...(i === 2 ? { occupation: 'Unemployed' } : {}) } };
+    });
+    const { 'trip.purpose': _p, ...trip } = data.trip;
+    const sheet = buildAssistSheet(config, { ...data, trip, travelers });
+    const at = (i: number) => sheet.pages.find((p) => p.name === 'Personal information')!.sections[i]!.entries.find((e) => e.key === 'occupation')!;
+    expect([at(0).value, at(1).value, at(2).value]).toEqual(['Employee', 'Unemployed', 'Unemployed']);
+    expect(entry(sheet, 'Home page: "Do I need a visa?" check', 0, 'trip.purpose')).toMatchObject({ value: 'TOURIST', empty: false });
+  });
+
+  it('an order paid under Morocco v7 still shows the answers it was asked for', () => {
+    const { config, data } = filing('MA', 1, false, 7);
+    const sheet = buildAssistSheet(config, data);
+    expect(entry(sheet, 'Personal information', 0, 'occupation').value).toBe('Tester');
+    expect(listEntries(sheet).find((x) => x.entry.key === 'trip.addressInMorocco')!.entry.empty).toBe(false);
   });
 });
 
@@ -388,7 +414,7 @@ describe('page traits', () => {
 
 describe('overrides (test targets only)', () => {
   it('replace the format, mark the entry, and can add a field the config does not map', () => {
-    const { config, data } = filing('LK', 1);
+    const { config, data } = filing('LK', 1, false, 6);
     const form = 'Application form (one page per applicant)';
     const sheet = buildAssistSheet(config, data, {
       overrides: { dateOfBirth: { transform: 'dateYMD' }, sex: { transform: 'none' }, homeAddress: { page: form, name: 'Home address (mock)', order: 26 } },
@@ -401,7 +427,7 @@ describe('overrides (test targets only)', () => {
   });
 
   it('refuses an override for an unknown field or an unmapped field without page and name', () => {
-    const { config, data } = filing('LK', 1);
+    const { config, data } = filing('LK', 1, false, 6);
     expect(() => buildAssistSheet(config, data, { overrides: { nope: { transform: 'upper' } } })).toThrow(/no such field/);
     expect(() => buildAssistSheet(config, data, { overrides: { homeAddress: { transform: 'upper' } } })).toThrow(/page and name/);
     expect(() => buildAssistSheet(config, data, { overrides: { surname: { transform: 'map' } } })).toThrow(/needs a map/);

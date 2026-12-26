@@ -317,10 +317,19 @@ describe.each(CODES)('%s against its sources', (code) => {
 });
 
 describe('fields', () => {
-  it('shared fields are identical in every country apart from the official mapping', () => {
-    const expected = OfferedCountry.shape.fields.parse(clone(SHARED_FIELDS));
+  it('shared fields are identical in every country apart from the official mapping and the ones left out', () => {
+    const all = OfferedCountry.shape.fields.parse(clone(SHARED_FIELDS));
+    // Tal, 2026-12-26: only what each visa application requires.
+    const leftOut: Record<string, string[]> = {
+      LK: ['passport.type', 'passport.issuingAuthority', 'home.line2', 'home.zip', 'homeAddress'],
+      MA: ['sex', 'passport.issuingAuthority', 'home.line1', 'home.line2', 'home.city', 'home.state', 'home.zip', 'homeAddress'],
+      VN: ['home.line1', 'home.line2', 'home.city', 'home.state', 'home.zip', 'home.country'],
+    };
+    const reworded = new Set(['LK home.line1', 'VN homeAddress']);
+    const bare = (c: OfferedCountry, f: { key: string; label: unknown; hint?: unknown }) => (reworded.has(`${c.code} ${f.key}`) ? { ...f, label: null, hint: null } : f);
     for (const c of offered) {
-      const shared = c.fields.filter((f) => f.scope === 'shared').map(({ official: _o, ...rest }) => rest);
+      const expected = all.filter((f) => !leftOut[c.code]?.includes(f.key)).map((f) => bare(c, f));
+      const shared = c.fields.filter((f) => f.scope === 'shared').map(({ official: _o, ...rest }) => bare(c, rest));
       expect(shared, c.code).toEqual(expected);
       expect(c.fields.slice(0, shared.length).every((f) => f.scope === 'shared'), `${c.code} shared first`).toBe(true);
     }
@@ -343,6 +352,32 @@ describe('fields', () => {
         'homeAddress',
       ]),
     );
+  });
+
+  it('Morocco still asks for the country of residence, the issuing country and the place of birth', () => {
+    const required = getOffered('MA').fields.filter((f) => f.required).map((f) => f.key);
+    expect(required).toEqual(expect.arrayContaining(['home.country', 'passport.issuingCountry', 'placeOfBirth']));
+  });
+
+  it('never asks the occupation or a question with one possible answer: we fill those in', () => {
+    const derived = (code: string) => getOffered(code).fields.filter((f) => f.derived).map((f) => [f.key, f.derived]);
+    const age = ['occupation', { kind: 'occupationByAge' }];
+    const tourism = ['trip.purpose', { kind: 'constant', value: 'tourism' }];
+    expect(derived('LK')).toEqual([]);
+    expect(derived('MA')).toEqual([age, tourism]);
+    expect(derived('VN')).toEqual([age, tourism]);
+    for (const c of offered) {
+      const asked = publicProjection(c).fields.map((f) => f.key);
+      expect(asked, c.code).not.toContain('occupation');
+      for (const f of c.fields.filter((x) => x.derived)) expect(asked, `${c.code} ${f.key}`).not.toContain(f.key);
+    }
+    const bad = clone(getOffered('MA')) as { fields: Array<{ key: string; required: boolean }> };
+    bad.fields.find((f) => f.key === 'occupation')!.required = true;
+    expect(() => parseCountry(bad)).toThrow(/cannot be required/);
+  });
+
+  it('Morocco trip details are the email and the two dates', () => {
+    expect(publicProjection(getOffered('MA')).fields.filter((f) => f.level === 'trip').map((f) => f.key)).toEqual(['email', 'trip.arrivalDate', 'trip.departureDate']);
   });
 
   it('no country field reuses a shared key', () => {
@@ -422,7 +457,7 @@ describe('fields', () => {
     const sensitive = (code: string, key: string) => getOffered(code).fields.find((f) => f.key === key)?.sensitive;
     for (const key of ['covidVaccinated', 'visaQuestions.hasResidenceVisa', 'visaQuestions.inSriLankaNow', 'visaQuestions.hasMultipleEntryVisa'])
       expect(sensitive('LK', key), key).toBe(true);
-    for (const key of ['religion', 'emergencyContact.fullName', 'emergencyContact.address', 'emergencyContact.phone', 'emergencyContact.relationship', 'company.name'])
+    for (const key of ['religion', 'emergencyContact.fullName', 'emergencyContact.address', 'emergencyContact.phone', 'emergencyContact.relationship'])
       expect(sensitive('VN', key), key).toBe(true);
   });
 
@@ -554,7 +589,7 @@ describe('public projection', () => {
     dirty.declarations[0].text.internal = 'LEAK-5';
     dirty.products[0].portalCode = 'LEAK-6';
     dirty.fields[0].officialAlt = 'LEAK-7';
-    dirty.fields[3].options[0].official = 'LEAK-8';
+    dirty.fields.find((f: { key: string }) => f.key === 'passport.type').options[0].official = 'LEAK-8';
     dirty.fields[0].rules[0].internal = 'LEAK-9';
     dirty.content.agentScript = 'LEAK-10';
     dirty.content.faqs[0].internal = 'LEAK-11';

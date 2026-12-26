@@ -10,11 +10,14 @@
  *    Countries" (Israel no. 16, from 25.05.2026) and the "Visa Fees" page (children of any nationality under 12:
  *    Free). No official page we reached states a processing time, so no `governmentProcessing`.
  *
+ *  - The portal's own application pages saved in September 2026 with their validation script (formS_1.js), read
+ *    2026-12-26: which fields are required, the wording of the three questions and of the confirmation.
+ *
  * NOT verified: the visible labels and their order, the group form, and every page after "Next".
  */
 import { commonInfoRequestTemplates, independentFaqs } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
-import { occupation, sharedFields } from '../shared-fields';
+import { sharedFields } from '../shared-fields';
 import type { DeclarationInput, OfferedCountryInput } from '../types';
 
 const en = (text: string) => ({ en: text });
@@ -23,20 +26,9 @@ const FORM = 'Application form (one page per applicant)';
 const COVID = 'COVID-19 vaccination question (pop-up after Next)';
 const yesNo = { true: 'Yes', false: 'No' };
 
-/**
- * The form ends with an "I confirm ..." tick box. Its exact wording was never recorded, so the text below
- * says so plainly and states the substance. It must be replaced with the portal's own words after a
- * watched filing (a condition for `fieldsVerified`).
- */
+/** The tick box under the form, word for word from the saved page. */
 const governmentDeclarations: DeclarationInput[] = [
-  {
-    key: 'lkConfirm',
-    version: 1,
-    source: 'government',
-    text: en(
-      'The Sri Lankan form ends with a statement that begins "I confirm", which we tick for each traveler. We have not yet recorded its exact words. By accepting, I confirm that the details in this application are true and correct.',
-    ),
-  },
+  { key: 'lkConfirm', version: 2, source: 'government', text: en('I would like to confirm the above information is correct.') },
 ];
 
 export const lk: OfferedCountryInput = {
@@ -45,7 +37,10 @@ export const lk: OfferedCountryInput = {
   // v3 (2026-12-01): government child band from the local mock (illustrative); in history/lk.v3.ts.
   // v4 (2026-12-01): child band and adult fee confirmed on official pages (sources on the fee below).
   // v5 (2026-12-03): traveler-facing copy reworded as an independent service. v4 is in history/lk.v4.ts.
-  version: 6,
+  // v7 (2026-12-26): asks only what the live form requires (Tal). No longer asked: occupation, passport type, issuing
+  // authority, the second address line, postal code, one-line address, port of departure, airline, flight number, and
+  // a second phone. The "I confirm" statement has the portal's exact words. v6 is in history/lk.v6.ts.
+  version: 7,
   availability: 'offered',
   content: {
     name: en('Sri Lanka'),
@@ -131,15 +126,16 @@ export const lk: OfferedCountryInput = {
       'passport.issueDate': { page: FORM, name: 'Passport issued date [pidate] (mm-dd-yyyy)', order: 10, transform: 'dateMDY' },
       'passport.expiryDate': { page: FORM, name: 'Passport expiry date [pedate] (mm-dd-yyyy)', order: 11, transform: 'dateMDY' },
       'home.line1': { page: FORM, name: 'Address line 1 [addone]', order: 19, transform: 'none' },
-      'home.line2': { page: FORM, name: 'Address line 2 [addtwo]', order: 20, transform: 'none' },
       'home.city': { page: FORM, name: 'City [city]', order: 21, transform: 'none' },
       'home.state': { page: FORM, name: 'State [state]', order: 22, transform: 'none' },
-      'home.zip': { page: FORM, name: 'Zip code [zipcode]', order: 23, transform: 'none' },
       'home.country': { page: FORM, name: 'Country [adcountry]', order: 24, transform: 'none' },
-      mobile: { page: FORM, name: 'Mobile number [mobileno]', order: 28, transform: 'e164' },
+      mobile: { page: FORM, name: 'Telephone number [telephon] (required; the mobile box [mobileno] is optional)', order: 27, transform: 'e164' },
       // email: deliberately unmapped. The address typed on the government form is the order's agency
       // mailbox (plan decision 3), named in the portal step below, not the traveler's own address.
-      // passport.type, passport.issuingAuthority, homeAddress: not on the live form.
+    }, {
+      // Not on the live form (passport type, issuing authority, one-line address) or optional there.
+      omit: ['passport.type', 'passport.issuingAuthority', 'home.line2', 'home.zip', 'homeAddress'],
+      reword: { 'home.line1': { label: en('Home address: street and house number'), hint: en('In English letters. Add the apartment here if you have one.') } },
     }),
     {
       key: 'title',
@@ -174,7 +170,6 @@ export const lk: OfferedCountryInput = {
       sensitive: true,
       official: { page: FORM, name: 'Country of birth [conbirth]', order: 7, transform: 'none' },
     },
-    occupation({ page: FORM, name: 'Occupation [occupation]', order: 8, transform: 'none' }),
     {
       key: 'trip.last14DaysCountry',
       label: en('Country you will be in during the 14 days before you arrive'),
@@ -231,33 +226,6 @@ export const lk: OfferedCountryInput = {
       },
     },
     {
-      key: 'trip.departureCity',
-      label: en('City you fly from (optional)'),
-      scope: 'country',
-      level: 'trip',
-      type: 'latinText',
-      required: false,
-      official: { page: FORM, name: 'Departure city [depcity]', order: 16, transform: 'none' },
-    },
-    {
-      key: 'trip.airline',
-      label: en('Airline (optional)'),
-      scope: 'country',
-      level: 'trip',
-      type: 'latinText',
-      required: false,
-      official: { page: FORM, name: 'Airline [airline]', order: 17, transform: 'none' },
-    },
-    {
-      key: 'trip.flightNumber',
-      label: en('Flight number (optional)'),
-      scope: 'country',
-      level: 'trip',
-      type: 'text',
-      required: false,
-      official: { page: FORM, name: 'Flight number [flightno]', order: 18, transform: 'upper' },
-    },
-    {
       key: 'trip.addressInSriLanka',
       label: en('Where you will stay in Sri Lanka'),
       hint: en('Hotel name, street and city.'),
@@ -267,16 +235,6 @@ export const lk: OfferedCountryInput = {
       required: true,
       rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 200 } }],
       official: { page: FORM, name: 'Address in Sri Lanka [addinsl]', order: 25, transform: 'none' },
-    },
-    {
-      key: 'phone',
-      label: en('Contact telephone for the order'),
-      hint: en('With the country code. Can be the same as the lead traveler’s mobile.'),
-      scope: 'country',
-      level: 'trip',
-      type: 'phone',
-      required: true,
-      official: { page: FORM, name: 'Telephone number [telephon] (required)', order: 27, transform: 'e164' },
     },
     {
       key: 'visaQuestions.hasResidenceVisa',
@@ -402,9 +360,9 @@ export const lk: OfferedCountryInput = {
     eligibilityCheckedAt: '2026-11-27',
     notes: [
       'Drafted from the family filler’s live map (application page read on 2026-11-27, nothing typed) and the local mock. No real filing has been watched.',
-      'Unverified: the visible labels and field order (ids in [brackets] are from the page source); option texts for title, gender, purpose and the country lists (ISO-3 codes are the option values; the visible text is not recorded); exact wording of questions 1 to 3 and of the "I confirm" statement; the COVID-19 question; the whole group form; every page after Next (CAPTCHA position, review, submit, acknowledgement).',
-      'Whether departure city, airline and flight number are all optional is unverified (only the flight number is recorded as optional).',
-      'Conditions for fieldsVerified: replace the "lkConfirm" declaration with the portal\u2019s exact "I confirm" wording; record the wording of questions 1 to 3 and of the COVID-19 question; record any declaration box on the review page.',
+      'Unverified: the visible labels and field order (ids in [brackets] are from the page source); option texts for title, gender, purpose and the country lists (ISO-3 codes are the option values; the visible text is not recorded); the whole group form (its saved page also asks for the relationship to the applicant and marks the address in Sri Lanka without a star); every page after Next (CAPTCHA position, review, submit, acknowledgement).',
+      'Asked is only what the saved form and its validation script require. Optional there, so left blank: occupation, address line 2, zip code, port of departure, airline, flight number, mobile and fax. Departure date is ours: the portal asks for the number of days, and we use the date to check the 30-day stay.',
+      'Conditions for fieldsVerified: record any declaration box on the review page, and how the group form asks for the relationship.',
       'Names and passport numbers are sent in capitals: our choice, as passports print them; the filler sends them as typed.',
       'Timing is illustrative except the passport rule (6 months from arrival) and the 3-month use window: latest apply day, typical decision time and the filing promise are placeholders.',
       'Portal terms of use have not been read and recorded (termsCheckedAt is null).',

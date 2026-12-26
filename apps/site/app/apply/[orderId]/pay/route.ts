@@ -25,9 +25,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
   if (completeness.trip.applyWindow !== 'open') return seeOther(review);
 
   const form = await request.formData();
-  if (!config.declarations.every((d) => form.get(`decl.${d.key}`) === 'on')) return seeOther(`${review}?e=decl-missing`);
-  // Tal's decision 1: every detail confirmed, for the details revision the page showed (re-confirmed after a change).
-  if (form.get('detailsAccurate') !== 'on') return seeOther(`${review}?e=details-missing`);
+  // One box accepts every declaration and confirms every detail (Tal, 2026-12-26), for the details revision and the
+  // declaration versions the page showed. Each is still recorded on its own below.
+  if (form.get('acceptTerms') !== 'on') return seeOther(`${review}?e=terms-missing`);
   const revision = Number(form.get('detailsRevision'));
   const confirmed = await attempt(() => confirmDetails(db(), actor, { orderId, revision: Number.isSafeInteger(revision) ? revision : -1, text: t('review.details.confirm'), locale: 'en' }));
   if (!confirmed.ok) {

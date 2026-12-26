@@ -80,7 +80,8 @@ export interface SyntheticOptions {
 
 export function syntheticOrder(config: OfferedCountry, opts: SyntheticOptions): OrderData {
   const today = isoDate(opts.today ?? FIXED_TODAY);
-  const wanted = (f: Field) => f.required || !opts.skipOptional;
+  // A value we fill in ourselves is no answer of the traveler's.
+  const wanted = (f: Field) => !f.derived && (f.required || !opts.skipOptional);
   const trip: Record<string, AnswerValue> = {};
   for (const f of config.fields) if (f.level === 'trip' && wanted(f)) trip[f.key] = valueFor(f, 0, today, trip);
   const travelers = Array.from({ length: opts.travelers }, (_, i) => {

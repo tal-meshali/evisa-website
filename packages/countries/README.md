@@ -98,7 +98,7 @@ What the site must do with two public flags:
 | `fees.service` | Our fee, in ILS minor units. `placeholder: true` until Tal sets prices (plan decision 4) |
 | `fees.government` | The government's fee in its own currency, per product and nationality. Can be zero. Never merged with the service fee. `sourceUrl` and `checkedAt` are set only when the project notes record where and when the fee was read. `ageBands` (optional): government child prices by age on arrival, youngest fitting band wins (`governmentAgeBands`, `governmentAgeBandFor`); the old single `child` is still read. `childPricing` (optional): what an official source says about child prices, with its own `sourceUrl`/`checkedAt`: `bands` (the `ageBands` come from it), `none` (no child discount), `notStated` (no official source states one; needs confirming). The schema refuses a `finding` that disagrees with the bands |
 | `timing` | Apply window, passport validity rule, typical decision time, our filing promise. `illustrative` names the values that are not confirmed |
-| `fields` | What we ask. `scope: 'shared'` fields come first and are the same in every country; `scope: 'country'` fields are "only for this country". `level` says once per traveler or once per order. `sensitive: true` keeps an answer out of logs, emails and activity diffs: passport-grade data, health, immigration status, religion, and details of people who are not customers |
+| `fields` | What we ask. `scope: 'shared'` fields come first and are the same in every country, except those a country leaves out (`omit`); `scope: 'country'` fields are "only for this country". `level` says once per traveler or once per order. `sensitive: true` keeps an answer out of logs, emails and activity diffs: passport-grade data, health, immigration status, religion, and details of people who are not customers |
 | `fields[].official` | Where the value goes on the government form. Absent = we collect it but the portal does not ask. Never sent to a browser |
 | `documents` | Files we collect. `sentToGovernment` says whether the portal takes the upload; `convertTo`, `maxOutputBytes` and `photo` say what the portal accepts |
 | `declarations` | `source: 'service'` = our six statements. `source: 'government'` = statements the agent ticks on the portal; they are shown to the traveler so an agent never ticks one the traveler did not make. Where the portal's wording was never recorded (Sri Lanka "I confirm", Vietnam's residence commitment) the text says so and states the substance |
@@ -181,7 +181,7 @@ script cannot check it). A missing or unreadable `published.json` is an error; `
 2. Create `src/configs/<code>.ts` exporting an `OfferedCountryInput` (or a `ComingSoonCountryInput` for a
    page with only the official link; set `officialUrlPlaceholder: true` if the link is not known yet).
 3. Fields: start with `...sharedFields({ ... })`, passing only this portal's `official` mapping per shared
-   key. Never redefine a shared field. Add country-only fields after it, reusing the fillers' key names
+   key. Leave a shared field out with `omit` only when the portal has no use for it. Never redefine a shared field. Add country-only fields after it, reusing the fillers' key names
    (`trip.arrivalDate`, `placeOfBirth`, `emergencyContact.phone`). Give an `official` mapping to every
    value the agent types on the portal, and list the portal's pages in order in `portal.pages`. Mark
    health, immigration, religion and third-party answers `sensitive`.

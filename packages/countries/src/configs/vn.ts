@@ -12,12 +12,15 @@
  *    (regardless of validity)" USD 25. Ministry of Public Security public-services portal: e-visa "within 03
  *    working days from the date of receiving application for electronic visa and visa fee", USD 25 / USD 50.
  *
+ *  - The portal's public script for the form page (step-1), read 2026-12-26: which fields are required for
+ *    everyone, and which only for nationalities the portal marks as restricted.
+ *
  * NOT verified: every label, the field order, the option lists (ports, provinces, wards) and the live
  * questions listed in the assumptions file that this config does not ask yet.
  */
 import { commonInfoRequestTemplates, independentFaqs, photoRetakeTemplateIndependent } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
-import { occupation, placeOfBirth, sharedFields } from '../shared-fields';
+import { occupationByAge, placeOfBirth, sharedFields } from '../shared-fields';
 import type { DeclarationInput, FieldInput, OfferedCountryInput } from '../types';
 
 const en = (text: string) => ({ en: text });
@@ -108,7 +111,10 @@ export const vn: OfferedCountryInput = {
   // v3 (2026-12-01): government stated processing time, fees re-checked on official pages, under-14 band on the
   // multiple-entry e-visa (Circular 28/2026/TT-BTC). v2 is in history/vn.v2.ts.
   // v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/vn.v3.ts.
-  version: 5,
+  // v6 (2026-12-26): asks only what the form requires (Tal). No longer asked: the address in parts (the form has one
+  // address box) and the optional employer details. Purpose (tourism) and occupation (from the age) are filled in by us.
+  // v5 is in history/vn.v5.ts.
+  version: 6,
   availability: 'offered',
   content: {
     name: en('Vietnam'),
@@ -222,7 +228,10 @@ export const vn: OfferedCountryInput = {
       mobile: { page: CONTACT, name: 'Phone', order: 3, transform: 'e164' },
       // email: deliberately unmapped. The address typed on the portal (twice) is the order's agency
       // mailbox (plan decision 3), named in the portal step below.
-      // home.line1 ... home.country: the form has one address box; homeAddress carries it.
+    }, {
+      // The form has one address box; homeAddress carries it.
+      omit: ['home.line1', 'home.line2', 'home.city', 'home.state', 'home.zip', 'home.country'],
+      reword: { homeAddress: { label: en('Home address'), hint: en('Your full home address on one line, in English letters.') } },
     }),
     placeOfBirth({ page: PERSONAL, name: 'Place of birth', order: 8, transform: 'none' }),
     text('religion', 'Religion', true, { page: PERSONAL, name: 'Religion', order: 9, transform: 'none' }, {
@@ -251,23 +260,7 @@ export const vn: OfferedCountryInput = {
       hint: en('For example: parent, sibling, friend.'),
       sensitive: true,
     }),
-    occupation({ page: OCCUPATION, name: 'Occupation', order: 1, transform: 'none' }),
-    text('company.name', 'Employer or school: name (optional)', false, { page: OCCUPATION, name: 'Name of company / agency / school', order: 2, transform: 'none' }, {
-      hint: en('Leave empty if you do not work or study.'),
-      sensitive: true,
-    }),
-    text('company.position', 'Employer: your position (optional)', false, { page: OCCUPATION, name: 'Position', order: 3, transform: 'none' }, { sensitive: true }),
-    text('company.address', 'Employer or school: address (optional)', false, { page: OCCUPATION, name: 'Address', order: 4, transform: 'none' }, { sensitive: true }),
-    {
-      key: 'company.phone',
-      sensitive: true,
-      label: en('Employer or school: phone (optional)'),
-      scope: 'country',
-      level: 'traveler',
-      type: 'phone',
-      required: false,
-      official: { page: OCCUPATION, name: 'Phone', order: 5, transform: 'e164' },
-    },
+    occupationByAge({ page: OCCUPATION, name: 'Occupation', order: 1, transform: 'none' }),
     {
       key: 'trip.validFrom',
       label: en('Date you will enter Vietnam'),
@@ -302,12 +295,13 @@ export const vn: OfferedCountryInput = {
     {
       key: 'trip.purpose',
       label: en('Purpose of the trip'),
-      hint: en('We file tourist e-visas only.'),
       scope: 'country',
       level: 'trip',
       type: 'select',
-      required: true,
+      required: false,
       options: [{ value: 'tourism', label: en('Tourism') }],
+      // We file tourist e-visas only, so there is nothing to ask.
+      derived: { kind: 'constant', value: 'tourism' },
       official: { page: TRIP, name: 'Purpose of entry', order: 1, transform: 'map', map: { tourism: 'Tourist' } },
     },
     {
@@ -444,7 +438,8 @@ export const vn: OfferedCountryInput = {
     eligibilityCheckedAt: '2026-11-27',
     notes: [
       'Drafted from the family filler’s live map (public pages and label keys read on 2026-11-27, nothing typed) and the local mock. No real form page has been seen filled and no filing has been watched.',
-      'Unverified: every label and the field order; the page a field sits on; option texts for sex, nationality, passport type and purpose; the border-gate and province lists (the six gates and seven provinces are the mock’s illustrative subset) and the ward list; whether employer fields are optional; the unit and format of intended expenses.',
+      'Unverified: every label and the field order; the page a field sits on; option texts for sex, nationality, passport type and purpose; the border-gate and province lists (the six gates and seven provinces are the mock’s illustrative subset) and the ward list; the unit and format of intended expenses.',
+      'Read in the form\u2019s public script on 2026-12-26: place of issue, occupation, employer details and intended expenses are required only for nationalities the portal marks as restricted. Whether Israel is one could not be read, so place of issue and expenses are still asked, occupation is filled in from the age, and the employer details (optional until now) are dropped: company name, position, address and phone. If Israel is not restricted, drop place of issue and expenses too.',
       'Known live questions this config does not ask yet: ID card number, other passports used to enter Vietnam, multiple nationalities, violations of Vietnamese law, other valid passports, contact in Vietnam, intended length of stay (asked apart from the validity dates), ward, Vietnamese phone, visits in the last year, relatives in Vietnam, children under 14 on the same passport, insurance, who covers the expenses, payment method. They must be added before a watched filing can pass.',
       'The six declaration statements are copied word for word from the filler, not from the live page. The seventh ("vnDeclareResidence") stands for the trip section\u2019s commitment to declare temporary residence, whose wording is not recorded. Conditions for fieldsVerified: replace it with the portal\u2019s exact words, compare the other six with the live page, and record any declaration box on the review page (the mock has one).',
       'The stay is limited to 89 days after the entry date (90 counting both days, as the filler counts; the mock allows one more). The entry date may be today in the field rule, while the filler wants a future date; the 7-day apply window covers it. Names and passport numbers are sent in capitals: our choice.',

@@ -73,7 +73,7 @@ test('a passport photo fills the traveler form after the traveler confirms', asy
   await expect(page.locator(id('passport.number'))).toHaveValue(PASSPORT_NUMBER);
   await expect(page.locator(id('nationality'))).toHaveValue('ISR');
   await expect(page.locator(id('sex'))).toHaveValue('F');
-  await expect(page.locator(id('passport.type'))).toHaveValue('ordinary');
+  await expect(page.locator(id('passport.type'))).toHaveCount(0); // Sri Lanka does not ask for it, so a scan does not add it
   await expect(page.locator(`${id('dateOfBirth')}-day`)).toHaveValue('15');
   await expect(page.locator(id('surname'))).toHaveAccessibleDescription(/Read from the passport scan/);
   await expectAccessible(page, 'scan applied');

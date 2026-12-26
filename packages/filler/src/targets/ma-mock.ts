@@ -7,13 +7,10 @@ import type { TargetInput } from '../target-schema';
 
 const ISO = { transform: 'dateYMD' } as const;
 const RAW = { transform: 'none' } as const;
-// The config collects the issuing authority but maps "country of issue" to the live form instead.
-const AUTHORITY = {
-  page: 'Personal information: passport',
-  name: 'Passport issuing authority, free text (the mock only)',
-  order: 6,
-  transform: 'none',
-} as const;
+// The mock's free-text "issuing authority" takes the country that issued the passport (ISR): the live form has
+// a country list there, and we do not ask the traveler for the authority.
+// The mock also wants a sex and an address in Morocco. The live form asks for neither, so we do not have them.
+const SEX = { name: 'sex', control: 'select', api: 'sex', value: 'F', reason: 'Stand-in: only the mock asks for it' } as const;
 
 export const maMock: TargetInput = {
   id: 'ma-mock',
@@ -91,17 +88,17 @@ export const maMock: TargetInput = {
         { key: 'givenNames', control: 'text', selector: '#givenNames', api: 'givenNames' },
         { key: 'dateOfBirth', control: 'date', selector: '#dateOfBirth', api: 'dateOfBirth', override: ISO },
         { key: 'placeOfBirth', control: 'text', selector: '#placeOfBirth', api: 'placeOfBirth' },
-        { key: 'sex', control: 'select', selector: '#sex', api: 'sex', override: RAW },
         { key: 'occupation', control: 'text', selector: '#occupation', api: 'occupation' },
         { key: 'mobile', control: 'text', selector: '#mobile', api: 'mobile' },
         { key: 'passport.number', control: 'text', selector: '#passportNumber', api: 'passportNumber' },
-        { key: 'passport.issuingAuthority', control: 'text', selector: '#passportIssuingAuthority', api: 'passportIssuingAuthority', override: AUTHORITY },
+        { key: 'passport.issuingCountry', control: 'text', selector: '#passportIssuingAuthority', api: 'passportIssuingAuthority', override: RAW },
         { key: 'passport.issueDate', control: 'date', selector: '#passportIssueDate', api: 'passportIssueDate', override: ISO },
         { key: 'passport.expiryDate', control: 'date', selector: '#passportExpiryDate', api: 'passportExpiryDate', override: ISO },
         // Not asked again on the mock's page; its API wants them in the same body.
         { key: 'nationality', control: 'select', api: 'nationality', override: RAW },
         { key: 'passport.type', control: 'select', api: 'passportType', override: RAW },
       ],
+      constants: [{ ...SEX, selector: '#sex' }],
       advance: '#btn-app',
       next: '#s-trip.on',
       error: '#msg-app:not(.ok)',
@@ -116,9 +113,16 @@ export const maMock: TargetInput = {
         { key: 'trip.purpose', control: 'select', selector: '#purpose', api: 'purpose', override: RAW },
         { key: 'trip.arrivalDate', control: 'date', selector: '#arrivalDate', api: 'arrivalDate', override: ISO },
         { key: 'trip.departureDate', control: 'date', selector: '#departureDate', api: 'departureDate', override: ISO },
-        { key: 'trip.addressInMorocco', control: 'text', selector: '#addressInMorocco', api: 'addressInMorocco' },
       ],
       constants: [
+        {
+          name: 'addressInMorocco',
+          control: 'text',
+          selector: '#addressInMorocco',
+          api: 'addressInMorocco',
+          value: 'Fake Riad, Fes',
+          reason: 'Stand-in: only the mock asks for it',
+        },
         {
           name: 'processing',
           control: 'select',
@@ -143,15 +147,15 @@ export const maMock: TargetInput = {
         { key: 'passport.number', control: 'text', selector: '#bPassport', api: 'passportNumber' },
         // The mock's page has only the four inputs above; its API takes the full person.
         { key: 'placeOfBirth', control: 'text', api: 'placeOfBirth' },
-        { key: 'sex', control: 'select', api: 'sex', override: RAW },
         { key: 'occupation', control: 'text', api: 'occupation' },
         { key: 'mobile', control: 'text', api: 'mobile' },
         { key: 'nationality', control: 'select', api: 'nationality', override: RAW },
         { key: 'passport.type', control: 'select', api: 'passportType', override: RAW },
-        { key: 'passport.issuingAuthority', control: 'text', api: 'passportIssuingAuthority', override: AUTHORITY },
+        { key: 'passport.issuingCountry', control: 'text', api: 'passportIssuingAuthority', override: RAW },
         { key: 'passport.issueDate', control: 'date', api: 'passportIssueDate', override: ISO },
         { key: 'passport.expiryDate', control: 'date', api: 'passportExpiryDate', override: ISO },
       ],
+      constants: [SEX],
       advance: '#btn-ben',
       next: '#benList.ok',
       error: '#benList:not(.ok)',

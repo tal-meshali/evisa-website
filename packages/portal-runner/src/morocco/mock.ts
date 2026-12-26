@@ -11,6 +11,8 @@ import type { RunInput } from '../types';
 
 /** The mock's travel conditions (purpose, return ticket, hotel or invitation, funds, passport on exit, accuracy). */
 const MOCK_CONDITIONS = 6;
+/** The mock insists on a sex and an address in Morocco. The live form asks for neither, so new orders have none. */
+const STAND_IN = { sex: 'F', address: 'Not asked on the live form' } as const;
 const LOOPBACK = ['127.0.0.1', 'localhost'];
 
 export function maMockDriver(startUrl = 'http://127.0.0.1:8212/'): Driver {
@@ -26,7 +28,6 @@ export function maMockDriver(startUrl = 'http://127.0.0.1:8212/'): Driver {
       const out = moroccoInputProblems(input);
       for (const [i, t] of input.travelers.entries()) {
         if (!/^ZZ\d{7}$/.test(t.passport.number)) out.push(`traveler ${i + 1}: the mock takes only fake passports (ZZ + 7 digits)`);
-        if (!t.sex) out.push(`traveler ${i + 1}: sex is missing`);
       }
       if (!input.mailbox.endsWith('.test')) out.push('the mock takes only .test email addresses');
       if (input.resume) out.push('the mock cannot resume a request');
@@ -101,14 +102,14 @@ async function runMock(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
   const APP = ['#surname', '#givenNames', '#dateOfBirth', '#placeOfBirth', '#occupation', '#mobile', '#passportNumber', '#passportIssuingAuthority', '#passportIssueDate', '#passportExpiryDate'];
   await p.expectPage('Applicant page', [
     ...APP.map((selector) => ({ selector, what: selector.slice(1) })),
-    { selector: '#sex', what: 'Sex list', options: [lead.sex ?? ''], by: 'value' as const },
+    { selector: '#sex', what: 'Sex list', options: [lead.sex ?? STAND_IN.sex], by: 'value' as const },
     { selector: '#btn-app', what: 'Continue button' },
   ]);
   await p.fill('#surname', lead.surname, 'Surname');
   await p.fill('#givenNames', lead.givenNames, 'Given names');
   await p.fill('#dateOfBirth', lead.dateOfBirth, 'Date of birth');
   await p.fill('#placeOfBirth', lead.placeOfBirth, 'Place of birth');
-  await p.select('#sex', { value: lead.sex ?? '' }, 'Sex');
+  await p.select('#sex', { value: lead.sex ?? STAND_IN.sex }, 'Sex');
   await p.fill('#occupation', lead.occupation, 'Occupation');
   await p.fill('#mobile', e164(lead.mobile)!, 'Mobile');
   await p.fill('#passportNumber', lead.passport.number, 'Passport number');
@@ -137,7 +138,7 @@ async function runMock(p: Portal, input: RunInput, opts: DriverRunOptions): Prom
     { selector: '#btn-trip', what: 'Continue button' },
   ]);
   await p.select('#purpose', { value: input.trip.purpose }, 'Purpose');
-  await p.fill('#addressInMorocco', input.trip.addressInMorocco, 'Address in Morocco');
+  await p.fill('#addressInMorocco', input.trip.addressInMorocco || STAND_IN.address, 'Address in Morocco');
   await p.fill('#arrivalDate', input.trip.arrivalDate, 'Arrival date');
   await p.fill('#departureDate', input.trip.departureDate, 'Departure date');
   await p.select('#processing', { value: processing }, 'Processing');

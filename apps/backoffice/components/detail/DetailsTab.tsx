@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { KeyValueList, Notice, type KeyValueItem } from '@evisa/ui';
+import { effectiveAnswers } from '@evisa/core';
 import type { OfferedCountry } from '@evisa/countries';
 import { runChecksAction } from '@/app/(app)/orders/actions';
 import { checkText, formatAnswer, summarize, worstFirst } from '@/lib/detail-view';
@@ -90,11 +91,15 @@ export function DetailsTab({ c }: { c: DetailCtx }) {
       };
     });
 
+  // What we file, including the values nobody was asked for (purpose, occupation from the age).
+  const derivedCtx = { arrivalDate: d.order.arrivalDate };
+  const answers = effectiveAnswers(config.fields, 'traveler', d.answers, derivedCtx);
+  const tripAnswers = effectiveAnswers(config.fields, 'trip', d.tripAnswers, derivedCtx);
   const traveler = config.fields.filter((f) => f.level === 'traveler');
   const cards: Array<{ id: string; title: string; note?: string; items: KeyValueItem[] }> = [
-    { id: 'identity', title: t('details.card.identity'), items: rows(traveler.filter((f) => f.scope === 'shared'), d.answers) },
-    { id: 'country', title: t('details.card.country', { country: config.content.name.en }), items: rows(traveler.filter((f) => f.scope === 'country'), d.answers) },
-    { id: 'trip', title: t('details.card.trip'), note: t('details.trip.note'), items: rows(config.fields.filter((f) => f.level === 'trip'), d.tripAnswers) },
+    { id: 'identity', title: t('details.card.identity'), items: rows(traveler.filter((f) => f.scope === 'shared'), answers) },
+    { id: 'country', title: t('details.card.more'), items: rows(traveler.filter((f) => f.scope === 'country'), answers) },
+    { id: 'trip', title: t('details.card.trip'), note: t('details.trip.note'), items: rows(config.fields.filter((f) => f.level === 'trip'), tripAnswers) },
   ].filter((x) => x.items.length > 0);
 
   const sum = summarize(results);

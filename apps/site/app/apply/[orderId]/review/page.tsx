@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
-import { POLICY, isFieldActive } from '@evisa/core';
+import { POLICY, effectiveAnswers, isFieldActive } from '@evisa/core';
 import { publicProjection } from '@evisa/countries';
 import { attempt, getDetailsConfirmation, getOrderPricingChoices } from '@evisa/db';
 import type { PublicField } from '@evisa/countries/public';
 import { Actions, Card, Data, DefinitionList, Heading, LinkButton, Notice, RowBetween, Stack, Text, type DefinitionItem } from '@evisa/ui';
 import { AccountBlock, ApplyShell, FinishFirstNotice, NoAccess, SummaryCard } from '@/components/ApplyShell';
-import { Declarations } from '@/components/Declarations';
-import { DetailsConfirm } from '@/components/DetailsConfirm';
+import { AcceptTerms } from '@/components/AcceptTerms';
 import { Fees } from '@/components/Fees';
+import { OccupationRow } from '@/components/OccupationRow';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
 import { SubmitButton } from '@/components/SubmitButton';
 import { UrgentChoice } from '@/components/UrgentChoice';
@@ -71,6 +71,12 @@ export default async function ReviewPage({ params, searchParams }: Props) {
     { key: 'email', label: t('review.email'), value: order.email },
   ];
   const travelerFields = groupFields(pub.fields.filter((f) => f.level === 'traveler')).flatMap((s) => s.fields);
+  /** Occupation is filled in from the age, not asked; shown here so that it can be corrected. */
+  const occupationRow = (a: (typeof order.applications)[number], name: string): DefinitionItem[] => {
+    if (!config.fields.some((f) => f.derived?.kind === 'occupationByAge')) return [];
+    const value = effectiveAnswers(config.fields, 'traveler', a.answers, { arrivalDate: order.arrivalDate })['occupation'];
+    return typeof value === 'string' && value ? [{ key: 'occupation', label: t('review.occupation'), value: <OccupationRow orderId={order.orderId} applicationId={a.applicationId} traveler={name} value={value} /> }] : [];
+  };
   const summary = { country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees };
 
   return (
@@ -100,6 +106,11 @@ export default async function ReviewPage({ params, searchParams }: Props) {
           {query.e === 'details-changed' ? (
             <Notice tone="warning" role="alert">
               {t('review.details.changed')}
+            </Notice>
+          ) : null}
+          {query.occupation === 'failed' ? (
+            <Notice tone="danger" role="alert">
+              {t('review.occupation.failed')}
             </Notice>
           ) : null}
           {query.e === 'gateway' ? (
@@ -148,7 +159,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
                 {t('review.edit')}
               </a>
             </RowBetween>
-            <DefinitionList items={[...rows(travelerFields, a.answers, order.tripAnswers), ...(docs.length > 0 ? [{ key: 'documents', label: t('review.documents'), value: formatList(docs) }] : [])]} />
+            <DefinitionList items={[...rows(travelerFields, a.answers, order.tripAnswers), ...occupationRow(a, name), ...(docs.length > 0 ? [{ key: 'documents', label: t('review.documents'), value: formatList(docs) }] : [])]} />
           </Card>
         );
       })}
@@ -184,8 +195,6 @@ export default async function ReviewPage({ params, searchParams }: Props) {
 
       {canPay && fees ? (
         <form method="post" action={`${base}/pay`} className="dv-stack dv-gap-6">
-          <DetailsConfirm revision={details.revision} problem={query.e === 'details-missing' ? 'missing' : query.e === 'details-changed' ? 'changed' : null} />
-          <Declarations declarations={config.declarations} adjective={adjective} missing={query.e === 'decl-missing'} />
           {/* dv-only-narrow sets `display: revert`, so the stack lives on an inner element. */}
           <div className="dv-only-narrow">
             <section className="dv-stack" aria-labelledby="review-fees">
@@ -206,6 +215,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
             <Text size="sm">
               <Rich k="review.refund" tags={LEGAL_LINKS} />
             </Text>
+            <AcceptTerms declarations={config.declarations} revision={details.revision} problem={query.e === 'terms-missing' ? 'missing' : query.e === 'details-changed' ? 'changed' : null} />
             <input type="hidden" name="shownTotalMinor" value={fees.total.amountMinor} />
             <Actions stack>
               <LinkButton href={`${base}/documents`} variant="secondary">

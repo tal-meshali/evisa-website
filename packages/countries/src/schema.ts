@@ -83,12 +83,25 @@ export const OfficialMapping = z.object({
 });
 export type OfficialMapping = z.infer<typeof OfficialMapping>;
 
+/**
+ * A value the portal wants that we fill in ourselves instead of asking (Tal, 2026-12-26). `effectiveAnswers` in
+ * @evisa/core works it out; a saved answer always wins.
+ *  - constant: the same for every order (tourism, the only purpose we file).
+ *  - occupationByAge: "Employee" from 18 on the arrival date, "Unemployed" under 18. Shown on the review page,
+ *    where the traveler can change it.
+ */
+export const DerivedValue = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('constant'), value: z.string().min(1) }),
+  z.object({ kind: z.literal('occupationByAge') }),
+]);
+export type DerivedValue = z.infer<typeof DerivedValue>;
+
 export const Field = z.object({
   /** Dot-path key. Reuses the existing fillers' names: surname, givenNames, passport.number, home.city ... */
   key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)*$/),
   label: LocalizedText,
   hint: LocalizedText.optional(),
-  /** shared = asked for every country (rendered first); country = "Only for this country". */
+  /** shared = worded once for every country (listed first); country = this country asks it. */
   scope: z.enum(['shared', 'country']),
   /** traveler = once per traveler; trip = once per order. */
   level: z.enum(['traveler', 'trip']),
@@ -119,6 +132,8 @@ export const Field = z.object({
     .optional(),
   /** Where this value goes on the official form. Absent = we collect it but the portal does not ask. */
   official: OfficialMapping.optional(),
+  /** Filled in by us, never a question on the form: left out of the public projection. Optional, additive. */
+  derived: DerivedValue.optional(),
 });
 export type Field = z.infer<typeof Field>;
 
@@ -373,6 +388,10 @@ export const OfferedCountry = Base.extend({
     // Consent is recorded per traveler, so a special-category answer is a traveler-level field.
     if (f.specialCategory && f.level !== 'traveler')
       ctx.addIssue({ code: 'custom', path: ['fields', i, 'level'], message: `Special-category field ${f.key} must be traveler-level` });
+    if (f.derived && f.required)
+      ctx.addIssue({ code: 'custom', path: ['fields', i, 'required'], message: `Field ${f.key} is filled in by us, so it cannot be required from the traveler` });
+    if (f.derived?.kind === 'constant' && f.options && !f.options.some((o) => o.value === (f.derived as { value: string }).value))
+      ctx.addIssue({ code: 'custom', path: ['fields', i, 'derived'], message: `Derived value of ${f.key} is not one of its options` });
     if (f.when && !c.fields.some((o) => o.key === f.when!.field))
       ctx.addIssue({ code: 'custom', path: ['fields', i, 'when'], message: `when.field ${f.when.field} is not a field` });
   }

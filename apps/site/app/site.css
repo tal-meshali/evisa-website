@@ -80,6 +80,35 @@
     flex-direction: column;
     gap: var(--space-2);
   }
+  /* A button that reads as a link inside a sentence (opens a dialog). */
+  .site-link-button {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--brand);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-align: start;
+    cursor: pointer;
+  }
+  .site-statement {
+    display: flex;
+    gap: var(--space-3);
+  }
+  .site-statement > svg {
+    flex: none;
+    margin-block-start: 2px;
+    color: var(--success);
+  }
+  .site-occupation > summary {
+    display: inline-block;
+    color: var(--brand);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
   .site-inline-form {
     display: inline;
   }

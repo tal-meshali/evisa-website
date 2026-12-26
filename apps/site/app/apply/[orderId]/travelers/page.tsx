@@ -16,12 +16,11 @@ import { fieldId, fieldsLeft, hasAnyAnswer, validateFields } from '@/lib/issues'
 import { collectionNotice, specialCategoryNotice } from '@/lib/legal';
 import { applyContext } from '@/lib/order';
 import { reuseGroups } from '@/lib/reuse';
-import { groupFields } from '@/lib/sections';
-import { formatDate, plural, t, todayInIsrael, travelerName, type MessageKey } from '@/messages';
+import { groupFields, sectionTitle } from '@/lib/sections';
+import { formatDate, plural, t, todayInIsrael, travelerName } from '@/messages';
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.travelers'), country: '', brand: POLICY.brand.name }) };
 type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
-const SECTION_TITLE: Record<string, MessageKey> = { passport: 'form.section.passport', contact: 'form.section.contact', about: 'form.section.about' };
 
 export default async function TravelersPage({ params, searchParams }: Props) {
   const { orderId } = await params;
@@ -50,9 +49,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
   const notice = await collectionNotice().catch(() => null);
   if (notice) await attempt(() => recordCollectionNoticeShown(db(), ctx.actor, { orderId: order.orderId, contentHash: notice.contentHash })).catch(() => undefined);
 
-  const sections: RendererSection[] = groupFields(travelerFields).map((s) =>
-    s.id === 'country' ? { id: s.id, title: t('form.onlyFor', { country }), intro: t('form.onlyFor.intro', { adjective }), fields: s.fields } : { id: s.id, title: t(SECTION_TITLE[s.id]!), fields: s.fields },
-  );
+  const sections: RendererSection[] = groupFields(travelerFields).map((s) => ({ id: s.id, title: t(sectionTitle(s)), fields: s.fields }));
   const showErrors = query.errors === '1';
   const errors = showErrors ? validateFields(pub.fields, travelerFields, ruleCtx(selected.app.answers), { supportEmail: POLICY.brand.supportEmail }) : [];
   const scope = selected.app.applicationId;

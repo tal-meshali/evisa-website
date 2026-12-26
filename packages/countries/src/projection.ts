@@ -6,7 +6,8 @@
  * in neither `PUBLIC_KEYS` nor `PRIVATE_KEYS`, which forces that decision to be made on purpose.
  *
  * Private: the whole `portal` (steps, pages, filing unit, mailbox flag, terms date), every field's
- * `official` mapping, verification notes, request-info templates.
+ * `official` mapping, verification notes, request-info templates. Fields we fill in ourselves (`derived`) are left
+ * out altogether, so no form asks them.
  * Derived: `officialUrl` (from `portal.officialUrl`) and `maxPerFiling` (from `portal.maxGroup`).
  *
  * This module has no runtime imports.
@@ -55,12 +56,12 @@ export const PRIVATE_KEYS = {
   offered: ['portal'],
   comingSoon: [],
   content: ['infoRequestTemplates'],
-  field: ['official'],
+  field: ['official', 'derived'],
   verification: ['notes'],
   portal: ['filingUnit', 'steps', 'pages', 'termsCheckedAt', 'needsMailbox'],
 } as const;
 
-export type PublicField = Omit<Field, 'official'>;
+export type PublicField = Omit<Field, 'official' | 'derived'>;
 export type PublicContent = Omit<CountryConfig['content'], 'infoRequestTemplates'>;
 
 export type PublicOfferedCountry = Omit<OfferedCountry, 'portal' | 'fields' | 'verification' | 'content'> & {
@@ -135,7 +136,7 @@ export function publicProjection(config: CountryConfig): PublicCountry {
     products: each(product),
     fees,
     timing,
-    fields: each(field),
+    fields: (list) => (list as Field[]).filter((f) => !f.derived).map(field),
     documents: each(document),
     declarations: each(declaration),
     verification,

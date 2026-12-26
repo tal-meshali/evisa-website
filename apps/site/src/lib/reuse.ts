@@ -5,11 +5,13 @@
  * REUSABLE is the one list. It names keys, not countries: a config that asks the email or the stay address per
  * traveler gets the box without a change here (today every country asks those two once, on the Trip step).
  * An entry of several fields is copied whole, empty optional parts included, so two addresses never mix.
+ * A country that asks only for the country of residence gets no address box: one list to pick from is enough.
  * Religion and health answers are never offered, whatever this list says.
  */
 import { isFieldActive, type Answers, type AnswerValue, type RuleContext } from '@evisa/core';
 import type { PublicField } from '@evisa/countries/public';
 import { validateFields } from './issues';
+import { asksHomeAddress } from './sections';
 
 export type ReuseId = 'mobile' | 'email' | 'home' | 'stay';
 
@@ -42,6 +44,7 @@ export function reuseGroups(allFields: readonly PublicField[], others: readonly 
   const fields = allFields.filter((f) => f.level === 'traveler' && !f.specialCategory);
   return REUSABLE.flatMap(({ id, match }) => {
     const group = fields.filter((f) => match(f.key));
+    if (id === 'home' && !asksHomeAddress(group)) return [];
     const keys = group.map((f) => f.key);
     const options: ReuseOption[] = [];
     for (const other of others) {
