@@ -49,9 +49,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
   const notice = await collectionNotice().catch(() => null);
   if (notice) await attempt(() => recordCollectionNoticeShown(db(), ctx.actor, { orderId: order.orderId, contentHash: notice.contentHash })).catch(() => undefined);
 
-  const sections: RendererSection[] = groupFields(travelerFields).map((s) =>
-    s.id === 'country' ? { id: s.id, title: t('form.onlyFor', { country }), intro: t('form.onlyFor.intro', { adjective }), fields: s.fields } : { id: s.id, title: t(sectionTitle(s)), fields: s.fields },
-  );
+  const sections: RendererSection[] = groupFields(travelerFields).map((s) => ({ id: s.id, title: t(sectionTitle(s)), fields: s.fields }));
   const showErrors = query.errors === '1';
   const errors = showErrors ? validateFields(pub.fields, travelerFields, ruleCtx(selected.app.answers), { supportEmail: POLICY.brand.supportEmail }) : [];
   const scope = selected.app.applicationId;

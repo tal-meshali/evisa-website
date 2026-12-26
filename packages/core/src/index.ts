@@ -12,6 +12,7 @@ export * from './filing';
 export * from './fees';
 export * from './pricing';
 export * from './rules';
+export * from './derived';
 export * from './checks';
 export * from './mrz';
 export * from './redaction';

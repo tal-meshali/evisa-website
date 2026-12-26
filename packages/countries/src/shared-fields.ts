@@ -220,15 +220,15 @@ export const SHARED_FIELD_KEYS: readonly SharedFieldKey[] = SHARED.map((f) => f.
 /**
  * The shared fields, in order, with this country's official-form mapping attached where given.
  * A key without a mapping means: we collect it, but this country's portal does not ask for it.
- * A key in `omit` is not asked at all.
+ * A key in `omit` is not asked at all. `reword` replaces a label or hint that does not fit what this country asks.
  */
 export function sharedFields(
   official: Partial<Record<SharedFieldKey, OfficialMappingInput>>,
-  { omit = [] }: { omit?: readonly SharedFieldKey[] } = {},
+  { omit = [], reword = {} }: { omit?: readonly SharedFieldKey[]; reword?: Partial<Record<SharedFieldKey, Pick<FieldInput, 'label' | 'hint'>>> } = {},
 ): FieldInput[] {
   return SHARED.filter((f) => !omit.includes(f.key)).map((f): FieldInput => {
     const o = official[f.key];
-    return o ? { ...structuredClone(f), official: o } : structuredClone(f);
+    return { ...structuredClone(f), ...reword[f.key], ...(o ? { official: o } : {}) };
   });
 }
 
@@ -263,4 +263,10 @@ export function occupation(official?: OfficialMappingInput): FieldInput {
     rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 60 } }],
     ...(official ? { official } : {}),
   };
+}
+
+/** Occupation as the form wants it, but never asked: worked out from the traveler's age (Tal, 2026-12-26). */
+export function occupationByAge(official: OfficialMappingInput): FieldInput {
+  const { hint: _hint, ...field } = occupation(official);
+  return { ...field, required: false, derived: { kind: 'occupationByAge' } };
 }

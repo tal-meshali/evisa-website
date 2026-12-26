@@ -347,7 +347,7 @@ passport page for this traveler (the service returns `viewerOpened.passportPage`
 
 ### 5.3 Details and checks tab
 Cards in this order, each a `dv-kv` list built from the country config's `fields` (never hard-coded):
-"Passport and identity" (shared traveler fields), "Only for {country}" (country-scoped traveler fields),
+"Passport and identity" (shared traveler fields), "More about this traveler" (country-scoped traveler fields),
 "Trip" (trip-level fields, the same on every traveler of the order). Field labels come from `field.label.en`.
 
 Each row is `dv-kv__row`: label, value, check result. Values: dates as "22 Sep 1986"; passport number and
@@ -1163,7 +1163,7 @@ this table wins.
 | `reassign.submit` | Reassign |
 | `release.confirm` | Release order {orderNo}? It goes back to Unassigned. |
 | `details.card.identity` | Passport and identity |
-| `details.card.country` | Only for {country} |
+| `details.card.more` | More about this traveler |
 | `details.card.trip` | Trip |
 | `details.notGiven` | Not given |
 | `details.checksRun` | Checks last run {instant} · {passed} passed, {failed} failed, {unverified} typed by traveler |

@@ -61,7 +61,7 @@ describe.skipIf(!available.ok)(`LK contract against the local mock${available.ok
     for (const traveler of sheet.travelers) {
       const built = bodyFromSheet(sheet, stepOf(target, 'applicants'), traveler.index, { product });
       expect(built.missing, `traveler ${traveler.index + 1}`).toEqual([]);
-      for (const name of MOCK_REQUIRES.applicant) expect(built.sources[name], `mock requires ${name}`).toMatch(/^sheet: /);
+      for (const name of MOCK_REQUIRES.applicant) expect(built.sources[name], `mock requires ${name}`).toMatch(/^(sheet: |target constant)/);
       const r = await mockRequest(`${mock.baseUrl}/api/v1/applications/${draft.id}/applicants/${traveler.index}`, { method: 'PUT', headers: auth, json: built.body });
       expect({ status: r.status, error: r.json?.error, fields: r.json?.fields }).toEqual({ status: 200, error: undefined, fields: undefined });
       sent.push(built.body);
@@ -91,19 +91,19 @@ describe.skipIf(!available.ok)(`LK contract against the local mock${available.ok
   it('the mock really checks: a value in the live form format is refused', async () => {
     const liveSheet = buildAssistSheet(config, planFilingSheets(config, syntheticOrder(config, { travelers: 1, today: TODAY }))[0]!.filingData);
     const built = bodyFromSheet(liveSheet, stepOf(target, 'applicants'), 0, { product });
-    expect(built.missing).toEqual(['homeAddress']); // the config gives it no official mapping
+    expect(built.missing).toEqual([]);
     const draft = await lkMockAcceptTermsAndOpenDraft(mock.baseUrl, { applicationType: 'individual', etaType: 'tourist' });
     const r = await mockRequest(`${mock.baseUrl}/api/v1/applications/${draft.id}/applicants/0`, {
       method: 'PUT',
       headers: { 'X-Draft-Token': draft.draftToken },
-      json: { ...built.body, homeAddress: 'x' },
+      json: built.body,
     });
     expect(r.status).toBe(422); // "Female", "Sightseeing or Holidaying", MM-DD-YYYY are the live form's, not the mock's
   });
 
   it('reports where config and mock differ', () => {
     const findings = mappingFindings(target, config);
-    expect(findings.filter((f) => f.kind === 'notMappedInConfig').map((f) => f.key)).toEqual(['homeAddress']);
+    expect(findings.filter((f) => f.kind === 'notMappedInConfig').map((f) => f.key)).toEqual([]);
     reportFindings(`LK config vs srilanka-eta-mock (synthetic order dated ${isoDate(TODAY)})`, findings.map((f) => `${f.kind}: ${f.key} (${f.detail})`));
   });
 });

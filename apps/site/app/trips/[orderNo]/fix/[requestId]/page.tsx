@@ -70,9 +70,7 @@ export default async function FixPage({ params, searchParams }: Props) {
   const requestedFields = pub.fields.filter((f) => f.level === 'traveler' && fieldItems.some((i) => i.key === f.key));
   // Review S3: only the requested answers (and what their rules read) reach the browser; see lib/fixAnswers.ts.
   const visibleAnswers = fixAnswers(app.answers, requestedFields);
-  const sections: RendererSection[] = groupFields(requestedFields).map((s) =>
-    s.id === 'country' ? { id: s.id, title: t('form.onlyFor', { country }), fields: s.fields } : { id: s.id, title: t(sectionTitle(s)), fields: s.fields },
-  );
+  const sections: RendererSection[] = groupFields(requestedFields).map((s) => ({ id: s.id, title: t(sectionTitle(s)), fields: s.fields }));
   const open = request.items.filter((i) => !i.replaced);
   const showOpen = query.errors === '1' && open.length > 0;
   const today = todayInIsrael();

@@ -99,38 +99,54 @@ async function fullOrder(page: Page, code: 'LK' | 'MA', width: number) {
   await expectAccessible(page, `documents uploaded ${code}`);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
 
-  // Review and pay: every declaration has its own unticked box.
+  // Review and pay: one unticked box for every statement, and a link that lists them (Tal, 2026-12-26).
   await page.waitForURL(/\/review/);
   await expectAccessible(page, `review ${code}`);
-  for (const decl of country.declarations) {
-    const box = page.locator(`input[name="decl.${decl.key}"]`);
-    await expect(box).not.toBeChecked();
-    await box.check();
-  }
-  await expect(page.getByText('Government fee').first()).toBeVisible();
-  await expect(page.getByText('Our service fee').first()).toBeVisible();
-  // Tal's decision 1: the traveler confirms every detail before paying, never pre-ticked, refused server-side
-  // without it, and tied to the answers the page showed.
-  const detailsBox = page.locator('input[name="detailsAccurate"]');
-  await expect(detailsBox).not.toBeChecked();
+  await expect(page.getByText('Government fee').filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText('Our service fee').filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator('form[action$="/pay"] input[type="checkbox"]')).toHaveCount(1);
+  const box = page.locator('input[name="acceptTerms"]');
+  await expect(box).not.toBeChecked();
   if (code === 'LK' && width === 390) {
+    // Refused server-side without the tick, and tied to the answers the page showed.
     const revision = Number(await page.locator('input[name="detailsRevision"]').getAttribute('value'));
     const form: Record<string, string> = { shownTotalMinor: (await page.locator('input[name="shownTotalMinor"]').getAttribute('value'))!, detailsRevision: String(revision) };
-    for (const decl of country.declarations) {
-      form[`decl.${decl.key}`] = 'on';
-      form[`declv.${decl.key}`] = (await page.locator(`input[name="declv.${decl.key}"]`).getAttribute('value'))!;
-    }
+    for (const decl of country.declarations) form[`declv.${decl.key}`] = (await page.locator(`input[name="declv.${decl.key}"]`).getAttribute('value'))!;
     const post = (extra: Record<string, string>) => page.request.post(`/apply/${orderId}/pay`, { form: { ...form, ...extra }, headers: { Origin: new URL(page.url()).origin }, maxRedirects: 0 });
     const missing = await post({});
     expect(missing.status()).toBe(303);
-    expect(missing.headers().location).toContain('e=details-missing');
-    const stale = await post({ detailsAccurate: 'on', detailsRevision: String(revision - 1) });
+    expect(missing.headers().location).toContain('e=terms-missing');
+    const stale = await post({ acceptTerms: 'on', detailsRevision: String(revision - 1) });
     expect(stale.headers().location).toContain('e=details-changed');
-    await page.goto(`/apply/${orderId}/review?e=details-missing`);
-    await expect(page.locator('#details-accurate-msg')).toBeVisible();
-    for (const decl of country.declarations) await page.locator(`input[name="decl.${decl.key}"]`).check();
+    await page.goto(`/apply/${orderId}/review?e=terms-missing`);
+    await expect(page.locator('#accept-terms-msg')).toBeVisible();
   }
-  await detailsBox.check();
+  if (code === 'MA') {
+    // Occupation: never asked, filled in from the age, changeable here.
+    await expect(page.getByTestId('occupation')).toHaveText('Employee');
+    await page.getByText('Change', { exact: true }).click();
+    await page.getByRole('combobox', { name: /Occupation of/ }).selectOption('Unemployed');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('occupation')).toHaveText('Unemployed');
+  } else await expect(page.getByTestId('occupation')).toHaveCount(0);
+  const dialog = page.getByTestId('terms-dialog');
+  await expect(async () => {
+    await page.getByRole('button', { name: 'terms of the visa application' }).click();
+    await expect(dialog).toBeVisible({ timeout: 1000 });
+  }).toPass(); // a click before hydration does nothing
+  await expect(box).not.toBeChecked(); // opening the list accepts nothing
+  await expect(dialog.locator('[data-statement]')).toHaveCount(country.declarations.length + 1);
+  for (const decl of country.declarations) await expect(dialog.locator(`[data-statement="${decl.key}"]`)).toHaveCount(1);
+  await expectAccessible(page, `terms ${code}`);
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(box).not.toBeChecked();
+  if (width === 390) await box.check();
+  else {
+    await page.getByRole('button', { name: 'terms of the visa application' }).click();
+    await dialog.getByRole('button', { name: 'Accept all' }).click();
+  }
+  await expect(box).toBeChecked();
   await page.getByRole('button', { name: /Continue to payment/ }).click();
 
   // The stub gateway's page (the payments package's HTML).

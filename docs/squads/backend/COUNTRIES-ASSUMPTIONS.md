@@ -30,6 +30,21 @@ Three labels are used below.
 | Hebrew | Not written | English only at launch (decision 8) |
 | Labels in `official.name` | Our wording plus the form's id in [brackets] | Unverified: visible labels were not recorded for any portal |
 
+## Only what the application requires (Tal, 2026-12-26)
+
+A country asks a question only when its visa application requires the answer. Where we could not tell, the question stays and is listed here.
+
+| Country | Read | No longer asked | Kept although not certain |
+|---|---|---|---|
+| Morocco (v8) | The live form's pages up to the attachments, 2026-12-12 (`packages/portal-runner/src/morocco/live.ts`) | issuing authority, home address (country of residence stays), sex, address in Morocco, port of entry, flight numbers | none |
+| Sri Lanka (v7) | The portal's application pages saved in September 2026 and their validation script `formS_1.js` | occupation, passport type, issuing authority, address line 2, zip, one-line address, port of departure, airline, flight number, second phone | departure date: the portal asks the number of days, we use the date for the 30-day check |
+| Vietnam (v6) | The public script of the form page (`step-1`), 2026-12-26 | the address in parts, employer details | place of issue (passport authority) and intended expenses: required only when the portal marks the nationality as restricted (`qtHanChe`), and that list could not be read without accepting the portal's notice |
+
+- Filled in by us (`Field.derived`), never asked: purpose (tourism) for Morocco and Vietnam; occupation for both, "Employee" from 18 on the arrival date and "Unemployed" under 18. The traveler sees the occupation on Review and can change it.
+- Sri Lanka's group form also asks the relationship to the applicant. We do not ask it yet.
+- Vietnam requires answers we do not ask yet: ward, length of stay, visits in the last year, relatives in Vietnam.
+- The mocks are older than this: their targets send a stand-in for what only the mock asks (sex and address in Morocco, occupation in Sri Lanka).
+
 ## Sri Lanka (LK): ETA, group filing, up to 10
 
 From the mock (`srilanka-eta-mock`, `targets/mock.js`):
@@ -47,9 +62,8 @@ From the live map (`targets/live.js`, application page read on 2026-11-27, nothi
 Unverified:
 - Visible labels and field order (order follows the list in `live.js`).
 - Option texts for title, gender and the country lists (we send ISO-3 codes for countries, which are the option values).
-- The exact wording of the three questions (recorded only as "residence visa / already in Sri Lanka / multiple-entry visa") and of the "I confirm" statement. The traveler is shown a government declaration (`lkConfirm`) that says the wording is not recorded and states the substance (the details are true and correct). The portal's own words must replace it after a watched filing.
-- The COVID-19 question: only its existence is recorded. We ask the traveler so the agent does not answer for them.
-- Whether departure city and airline are optional (only the flight number is recorded as optional).
+- The three questions, the COVID-19 question and the confirmation are recorded word for word from the saved pages (2026-12-26); the traveler accepts the portal's own confirmation text (`lkConfirm` v2).
+- The COVID-19 question: we ask the traveler so the agent does not answer for them.
 - The whole group form, and every page after Next: where the CAPTCHA falls, review, submit, acknowledgement.
 - Typical decision time (2 days) is illustrative.
 - The portal's terms were accepted to read the form but not reviewed: `termsCheckedAt` is null.
@@ -74,9 +88,9 @@ From the live map (`targets/live.js`, Tal's own application on 2026-11-27; notes
 
 Unverified:
 - Visible labels and order. Which page holds the passport block.
-- Sex and the address in Morocco were not seen on the live form (mock only). The plan lists sex as needed.
+- Sex and the address in Morocco are asked by the mock only; since v8 we do not ask for them.
 - Country of issue is a country list on the live form, so Morocco asks for `passport.issuingCountry` (only ISR to ISRAEL is mapped). Since v8 (Tal, 2026-12-26) Morocco does not ask for the free-text issuing authority or the home address (`omit` in `sharedFields`); only the country of residence stays.
-- Profession: we collect free text; only "Employee" is known to exist in the live list.
+- Profession: filled in from the age as "Employee" or "Unemployed" (Tal); only "Employee" was seen in the live list. The run stops for a person when the option is missing.
 - `home.country` is sent as "country of residence" in the home-page check (the filler has a separate `residence` value). Only ISR to ISRAEL is mapped.
 - The passport rule. Official: valid 90 days or more from the application day, and past departure. On 2026-12-12 the live portal refused a passport expiring 10 days after the trip's exit date ("The validity of your passport must be greater than 90 days"); which date it counts from is unknown. Since config v6 we require expiry at least 91 days after exit (`passportValidDays: 91`, `passportValidFrom: 'exit'`, no longer illustrative): exit is the latest date the portal could count from, so this refuses every passport the portal would refuse, and covers the written 90 days from the application day. It may refuse a passport the portal would have taken if the portal counts from an earlier date.
 - The decision time (3 days) is the standard product's. Express is about 1 business day; the schema has one number per country, so the product names carry the speeds.
@@ -85,7 +99,6 @@ Unverified:
 - The seven conditions are copied word for word from the filler's `fill.js`, not from the live page. The mock also has a declaration box on the review page; the live review page is unseen. One says "I am traveling for tourism purposes", so only tourism is offered; business (which needs an invitation upload) is left out.
 - The family members' pages as shown live. From the portal's script (read 2026-12-25): "Add beneficiary" on the file page opens the same form with nothing filled in, and Save returns to the file page. Review, validation and payment. Whether a CAPTCHA appears on the live email step.
 - Earliest apply day (150 days before arrival) is illustrative.
-- `trip.entryPoint` and `trip.flightNumbers` are in the filler template and the design, but neither the mock nor the live map has a field for them: collected as optional, not mapped.
 
 ## Vietnam (VN): e-visa, one application per person
 
@@ -106,7 +119,7 @@ From the live map (`targets/live.js`, public pages and label keys read on 2026-1
 Unverified:
 - Every label and the field order; which section a field sits in; option texts for sex, nationality, passport type and purpose.
 - The real border-gate, province and ward lists. The mock's subset will not cover every traveler.
-- Whether employer fields are optional (we made them optional for children and people who do not work). The unit and format of "intended expenses". We ask one number per order and send it on each person's form.
+- The unit and format of "intended expenses". We ask one number per order and send it on each person's form.
 - Live questions the config does **not** ask yet: ID card number, other passports used to enter Vietnam, multiple nationalities, violations of Vietnamese law, other valid passports, contact in Vietnam, intended length of stay (asked apart from the validity dates), ward, Vietnamese phone, visits in the last year, relatives in Vietnam, children under 14 on the same passport, insurance, who covers the expenses and the payment method. They must be added before a watched filing.
 - The stay limit is 89 days after the entry date (90 counting both days, as the filler counts; the mock allows one more).
 - The mock has a declaration box on the review page; the live review page is unseen.

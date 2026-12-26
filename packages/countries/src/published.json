@@ -35,6 +35,11 @@
     "hash": "935481c2299d4b0dc8d5948b875709fa3dcd85c50ae24cfcad1c344d66d5d00c"
   },
   {
+    "code": "LK",
+    "version": 7,
+    "hash": "00731d102664d74470e07991fa35143a6646d8f005198ba91dcc450b9afadda4"
+  },
+  {
     "code": "MA",
     "version": 1,
     "hash": "da2497e64ccdf130142fc613619e88ca8ca8fcc29c80e462b0f0c60ed0876db6"
@@ -72,7 +77,7 @@
   {
     "code": "MA",
     "version": 8,
-    "hash": "bc0afa3334ee5c97a3fa29bcad8b786dbfd07c3476b67ade00b0f75b51ae8ac4"
+    "hash": "07e8d06f1349fb42c525c2b6cd9430e31577368ede8d735750847372c0fc1658"
   },
   {
     "code": "TZ",
@@ -103,5 +108,10 @@
     "code": "VN",
     "version": 5,
     "hash": "c995ad1e0c1efa3f1c7c28ebeba0fd822b420d964fe469f800b4dafe21a7267b"
+  },
+  {
+    "code": "VN",
+    "version": 6,
+    "hash": "48b5495866635ea57e3a535f34a0cb4b5ba3310cdd96bb6d6c51a761a9600625"
   }
 ]

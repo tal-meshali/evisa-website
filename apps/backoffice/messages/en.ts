@@ -279,7 +279,7 @@ export const en = {
   'reassign.submit': 'Reassign',
   'release.confirm': 'Release order {orderNo}? It goes back to Unassigned.',
   'details.card.identity': 'Passport and identity',
-  'details.card.country': 'Only for {country}',
+  'details.card.more': 'More about this traveler',
   'details.card.trip': 'Trip',
   'details.notGiven': 'Not given',
   'details.checksRun': 'Checks last run {instant} · {passed} passed, {failed} failed, {unverified} typed by traveler',

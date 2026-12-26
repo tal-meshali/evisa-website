@@ -24,6 +24,9 @@ const MOCK_REQUIRES = {
   documents: ['passport_bio', 'photo'],
 };
 
+/** From the sheet, or a target constant for what only the mock asks (sex, address in Morocco). */
+const FROM = /^(sheet: |target constant)/;
+
 const available = mockAvailability('MA');
 if (!available.ok) console.warn(`SKIPPED: Morocco contract test: ${available.reason}`);
 
@@ -75,7 +78,7 @@ describe.skipIf(!available.ok)(`MA contract against the local mock${available.ok
     // 3. applicant
     const applicant = bodyFromSheet(sheet, stepOf(target, 'personalInformation'), 0, { product });
     expect(applicant.missing).toEqual([]);
-    for (const name of MOCK_REQUIRES.person) expect(applicant.sources[name], `mock requires ${name}`).toMatch(/^sheet: /);
+    for (const name of MOCK_REQUIRES.person) expect(applicant.sources[name], `mock requires ${name}`).toMatch(FROM);
     const a = await mockRequest(`${base}/api/v1/applications/${applicationId}/applicant`, { method: 'PUT', headers: auth, json: applicant.body });
     expect({ status: a.status, error: a.json?.error, fields: a.json?.fields ?? a.json?.field }).toEqual({ status: 200, error: undefined, fields: undefined });
 
@@ -93,7 +96,7 @@ describe.skipIf(!available.ok)(`MA contract against the local mock${available.ok
       expect(traveler.role).toBe('beneficiary');
       const built = bodyFromSheet(sheet, stepOf(target, 'familyMembers'), traveler.index, { product });
       expect(built.missing).toEqual([]);
-      for (const name of MOCK_REQUIRES.person) expect(built.sources[name], `mock requires ${name}`).toMatch(/^sheet: /);
+      for (const name of MOCK_REQUIRES.person) expect(built.sources[name], `mock requires ${name}`).toMatch(FROM);
       const r = await mockRequest(`${base}/api/v1/applications/${applicationId}/beneficiaries`, { method: 'POST', headers: auth, json: built.body });
       expect({ status: r.status, error: r.json?.error }).toEqual({ status: 201, error: undefined });
       members.push(built.body);

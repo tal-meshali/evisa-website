@@ -9,7 +9,7 @@ import { groupFields, sectionOf, sectionTitle } from '@/lib/sections';
 import { FormRenderer, type RendererSection } from './FormRenderer';
 
 const config = (code: string) => getCountry(code) as OfferedCountry;
-const titles: Record<string, string> = { passport: 'Passport details', contact: 'Contact and home address', about: 'More about this traveler', country: 'Only for here' };
+const titles: Record<string, string> = { passport: 'Passport details', contact: 'Contact and home address', about: 'More about this traveler' };
 
 function render(code: string, answers: Record<string, string | boolean | null> = {}, gate?: { keys: string[]; node?: React.ReactNode; before?: React.ReactNode }, reuse?: ReuseGroup[]) {
   const pub = publicProjection(config(code));
@@ -34,21 +34,27 @@ function render(code: string, answers: Record<string, string | boolean | null> =
 }
 
 describe('sections', () => {
-  it('puts shared fields first and every country field under "Only for"', () => {
+  it('puts every field in the section it belongs to, with no section for a country', () => {
     for (const code of ['LK', 'MA', 'VN']) {
-      const { sections } = render(code);
-      const ids = sections.map((s) => s.id);
-      expect(ids.indexOf('country')).toBe(ids.length - 1);
+      const { sections, fields } = render(code);
+      expect(sections.map((s) => s.id)).toEqual(code === 'MA' ? ['passport', 'contact'] : ['passport', 'contact', 'about']);
       for (const s of sections) for (const f of s.fields) expect(sectionOf(f)).toBe(s.id);
+      expect(sections.flatMap((s) => s.fields.map((f) => f.key)).sort()).toEqual(fields.map((f) => f.key).sort());
       expect(sections.flatMap((s) => s.fields).some((f) => f.key === 'passport.mrz')).toBe(false);
     }
+  });
+
+  it('a question only some countries ask stands next to the one it belongs with', () => {
+    const passport = (code: string) => render(code).sections[0]!.fields.map((f) => f.key);
+    for (const [code, field, after] of [['MA', 'placeOfBirth', 'dateOfBirth'], ['MA', 'passport.issuingCountry', 'passport.number'], ['LK', 'title', 'surname'], ['LK', 'countryOfBirth', 'dateOfBirth'], ['VN', 'placeOfBirth', 'dateOfBirth']] as const)
+      expect(passport(code).indexOf(field), `${code} ${field}`).toBe(passport(code).indexOf(after) + 1);
   });
 });
 
 describe('the Morocco form (Tal, 2026-12-26)', () => {
-  it('asks neither the issuing authority nor the home address, and keeps place of birth and country of residence', () => {
+  it('asks no sex, occupation, issuing authority or home address, and keeps place of birth and country of residence', () => {
     const { html, sections } = render('MA');
-    expect(html).not.toMatch(/id="f-app1-(passport-issuingAuthority|home-(line1|line2|city|state|zip)|homeAddress)"/);
+    expect(html).not.toMatch(/id="f-app1-(sex|occupation|passport-issuingAuthority|home-(line1|line2|city|state|zip)|homeAddress)"/);
     for (const id of ['placeOfBirth', 'home-country', 'passport-issuingCountry']) expect(html).toContain(`id="f-app1-${id}"`);
     expect(sectionTitle(sections.find((s) => s.id === 'contact') as never)).toBe('form.section.contact.noAddress');
     expect(sectionTitle(render('LK').sections.find((s) => s.id === 'contact') as never)).toBe('form.section.contact');
@@ -64,13 +70,13 @@ describe('FormRenderer', () => {
       else if (f.type === 'boolean') expect(html, f.key).toContain(`id="${id}-true"`);
       else expect(html, f.key).toContain(`id="${id}"`);
     }
-    expect(html).toContain('Only for here');
+    expect(html).not.toContain('Only for');
   });
 
-  it('section headings follow the shared-first order', () => {
+  it('section headings come in the fixed order', () => {
     const { html } = render('LK');
     expect(html.indexOf('Passport details')).toBeLessThan(html.indexOf('Contact and home address'));
-    expect(html.indexOf('Contact and home address')).toBeLessThan(html.indexOf('Only for here'));
+    expect(html.indexOf('Contact and home address')).toBeLessThan(html.indexOf('More about this traveler'));
   });
 
   it('uses radios for yes/no questions, never a single checkbox', () => {
@@ -79,9 +85,12 @@ describe('FormRenderer', () => {
     expect(html).not.toContain('type="checkbox"');
   });
 
-  it('marks optional fields and leaves required ones unmarked', () => {
-    const { html } = render('LK');
-    expect(html).toMatch(/\(optional\)/);
+  it('asks no optional question: only what the visa application requires (Tal, 2026-12-26)', () => {
+    for (const code of ['LK', 'MA', 'VN']) {
+      const { html, pub } = render(code);
+      expect(pub.fields.filter((f) => !f.required).map((f) => f.key), code).toEqual([]);
+      expect(html, code).not.toMatch(/\(optional\)/);
+    }
   });
 
   it('writes no style attribute (strict content security policy)', () => {
@@ -132,7 +141,7 @@ describe('religion / health questions behind the consent notice (Tal, 2026-11-30
 });
 
 describe("another traveler's answers", () => {
-  const HOME = { 'home.line1': '1 Test Street', 'home.line2': 'Apt 4', 'home.city': 'Testville', 'home.state': 'Center', 'home.zip': '12345', 'home.country': 'ISR', homeAddress: '1 Test Street, Testville, Israel' };
+  const HOME = { 'home.line1': '1 Test Street', 'home.city': 'Testville', 'home.state': 'Center', 'home.country': 'ISR' };
   const ctx = (answers: Record<string, string | null>) => ({ today: '2026-12-01', answers, tripAnswers: {} });
   const offer = (code: string, others: { name: string; answers: Record<string, string | null> }[]) => reuseGroups(publicProjection(config(code)).fields, others, ctx as never);
 
@@ -150,8 +159,14 @@ describe("another traveler's answers", () => {
   });
 
   it('keeps optional parts left empty as null, so copying clears them', () => {
-    const { 'home.line2': _a, 'home.zip': _b, ...short } = HOME;
-    expect(offer('LK', [{ name: 'NOA', answers: { ...short } }])[0]!.options[0]!.values).toMatchObject({ 'home.line2': null, 'home.zip': null });
+    // No country asks an optional part today; the rule holds for one that does.
+    const fields = publicProjection(config('LK')).fields.map((f) => (f.key === 'home.state' ? { ...f, required: false } : f));
+    const { 'home.state': _s, ...short } = HOME;
+    expect(reuseGroups(fields, [{ name: 'NOA', answers: short }], ctx as never)[0]!.options[0]!.values).toMatchObject({ 'home.state': null });
+  });
+
+  it('offers the one-line address where the form has a single box (Vietnam)', () => {
+    expect(offer('VN', [{ name: 'NOA', answers: { homeAddress: '1 Test Street, Testville, Israel' } }])).toMatchObject([{ id: 'home', options: [{ values: { homeAddress: '1 Test Street, Testville, Israel' } }] }]);
   });
 
   it('offers no address box where only the country of residence is asked (Morocco)', () => {
@@ -160,9 +175,9 @@ describe("another traveler's answers", () => {
 
   it('covers email and the stay address when a country asks them per traveler, and never a religion or health answer', () => {
     // Today both are asked once for the order, in every country: no box.
-    for (const code of ['MA', 'LK', 'VN']) expect(offer(code, [{ name: 'NOA', answers: { email: 'a@example.test', 'trip.addressInMorocco': 'Hotel' } }])).toEqual([]);
-    const fields = publicProjection(config('MA')).fields.map((f) => (['email', 'trip.addressInMorocco'].includes(f.key) ? { ...f, level: 'traveler' as const } : f));
-    const answers = { email: 'a@example.test', 'trip.addressInMorocco': 'Test Hotel, Beach Road' };
+    for (const code of ['MA', 'LK', 'VN']) expect(offer(code, [{ name: 'NOA', answers: { email: 'a@example.test', 'trip.addressInSriLanka': 'Hotel' } }])).toEqual([]);
+    const fields = publicProjection(config('LK')).fields.map((f) => (['email', 'trip.addressInSriLanka'].includes(f.key) ? { ...f, level: 'traveler' as const } : f));
+    const answers = { email: 'a@example.test', 'trip.addressInSriLanka': 'Test Hotel, Beach Road' };
     expect(reuseGroups(fields, [{ name: 'NOA', answers }], ctx as never).map((g) => g.id)).toEqual(['email', 'stay']);
     const special = fields.map((f) => (f.key === 'email' ? { ...f, specialCategory: { category: 'health', reason: { en: 'x' } } } : f)) as PublicField[];
     expect(reuseGroups(special, [{ name: 'NOA', answers }], ctx as never).map((g) => g.id)).toEqual(['stay']);
@@ -173,7 +188,7 @@ describe("another traveler's answers", () => {
     const { html } = render('LK', {}, undefined, reuse);
     expect(html).toContain('<label class="dv-label" for="reuse-app1-mobile">Use another traveler&#x27;s number</label>');
     expect(html).toContain('NOA: +972501234567');
-    expect(html).toContain('NOA: 1 Test Street, Apt 4, Testville, Center, 12345, Israel');
+    expect(html).toContain('NOA: 1 Test Street, Testville, Center, Israel');
     expect(html.match(/data-reuse=/g)).toHaveLength(2);
     expect(html.indexOf('id="reuse-app1-home"')).toBeLessThan(html.indexOf('id="f-app1-home-line1"'));
   });

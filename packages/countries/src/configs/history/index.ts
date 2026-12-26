@@ -28,6 +28,8 @@
  * MA v6: superseded on 2026-12-25 (the portal takes at most 10 travelers in one request: v7 sets `maxGroup: 10`).
  * MA v7: superseded on 2026-12-26 (Tal: stop asking for the passport issuing authority and the home address, which
  * the Morocco portal does not ask for).
+ * LK v6 and VN v5: superseded on 2026-12-26 (Tal: ask only what each visa application requires, in every country, and
+ * never ask the occupation).
  */
 import type { CountryConfigInput } from '../../types';
 import { lkV1 } from './lk.v1';
@@ -46,5 +48,7 @@ import { vnV4 } from './vn.v4';
 import { maV5 } from './ma.v5';
 import { maV6 } from './ma.v6';
 import { maV7 } from './ma.v7';
+import { lkV6 } from './lk.v6';
+import { vnV5 } from './vn.v5';
 
-export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3, lkV5, maV4, vnV4, maV5, maV6, maV7];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3, lkV5, maV4, vnV4, maV5, maV6, maV7, lkV6, vnV5];

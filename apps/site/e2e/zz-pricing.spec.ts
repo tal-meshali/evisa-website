@@ -66,8 +66,7 @@ async function toReview(page: Page, code: 'LK' | 'MA', dob?: (arrival: string) =
 }
 
 async function pay(page: Page, code: 'LK' | 'MA') {
-  for (const decl of countries()[code]!.declarations) await page.locator(`input[name="decl.${decl.key}"]`).check();
-  await page.locator('input[name="detailsAccurate"]').check();
+  await page.locator('input[name="acceptTerms"]').check();
   await page.getByRole('button', { name: /Continue to payment/ }).click();
   await page.waitForURL(/\/stub-gateway\/checkout/);
   await page.getByRole('button', { name: 'Pay (test)' }).click();

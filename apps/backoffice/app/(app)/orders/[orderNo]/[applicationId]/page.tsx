@@ -187,7 +187,7 @@ function renderDialog(c: DetailCtx, dialog: string | undefined, sp: SP, staff: A
       const labelOf = (key: string) => c.config.fields.find((f) => f.key === key)?.label.en ?? key;
       const failed = (d.checks?.results ?? []).filter((x) => x.result === 'fail' && !x.override && x.fieldKey)
         .map((x) => (x.fieldKey!.startsWith('document.') ? { value: `document:${x.fieldKey!.slice(9)}`, label: kindLabel(x.fieldKey!.slice(9), c.config) } : { value: `field:${x.fieldKey}`, label: labelOf(x.fieldKey!) }))
-        .filter((x, i, all) => all.findIndex((y) => y.value === x.value) === i && (x.value.startsWith('document:') || c.config.fields.some((f) => `field:${f.key}` === x.value && f.level === 'traveler')));
+        .filter((x, i, all) => all.findIndex((y) => y.value === x.value) === i && (x.value.startsWith('document:') || c.config.fields.some((f) => `field:${f.key}` === x.value && f.level === 'traveler' && !f.derived)));
       const firstName = String(d.answers.givenNames ?? '').split(/\s+/)[0] ?? '';
       const templateKey = item ? item.split(':').slice(1).join(':') : null;
       const steps = filingId ? d.order.filings.find((f) => f.filingId === filingId) : null;
@@ -199,7 +199,7 @@ function renderDialog(c: DetailCtx, dialog: string | undefined, sp: SP, staff: A
             templates={c.config.content.infoRequestTemplates.map((x) => ({ key: x.key, label: x.label.en, body: x.body.en }))}
             failed={failed}
             documents={c.config.documents.map((x) => ({ value: `document:${x.kind}`, label: x.label.en })).filter((x) => !failed.some((f) => f.value === x.value))}
-            other={c.config.fields.filter((f) => f.level === 'traveler').map((f) => ({ value: `field:${f.key}`, label: f.label.en })).filter((x) => !failed.some((f) => f.value === x.value))}
+            other={c.config.fields.filter((f) => f.level === 'traveler' && !f.derived).map((f) => ({ value: `field:${f.key}`, label: f.label.en })).filter((x) => !failed.some((f) => f.value === x.value))}
             preselected={item && /^(field|document):[A-Za-z][A-Za-z0-9.]*$/.test(item) ? item : null}
             preselectedTemplate={templateKey && c.config.content.infoRequestTemplates.some((x) => x.key === templateKey) ? templateKey : null}
             firstName={firstName.charAt(0) + firstName.slice(1).toLowerCase()}

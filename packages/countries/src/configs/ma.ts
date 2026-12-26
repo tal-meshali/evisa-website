@@ -6,7 +6,8 @@
  *    sequence, the field groups and the dd/MM/yyyy date format, seen during one real application on
  *    2026-11-27. Names in [brackets] are the form's own model names from that file.
  *  - morocco-evisa-family/fill.js: the seven travel conditions as recorded there.
- *  - morocco-evisa-mock: the local mock (sex and address in Morocco come from it).
+ *  - morocco-evisa-mock: the local mock. It asks for the sex and an address in Morocco; the live form does not.
+ *  - packages/portal-runner/src/morocco/live.ts: the pages as seen live on 2026-12-12.
  *  - Memory note reference-morocco-evisa-portal: fees seen on the portal on 2026-11-27.
  *  - acces-maroc.ma "Conditions utilisation eVisa - An.pdf" (official conditions of use, read 2026-12-01 by
  *    public browsing): the government's stated processing time, 72 hours standard / 24 hours express
@@ -15,12 +16,11 @@
  *  - The portal's own public front-end script (app.js, saved 2026-12-25): the limit of 10 travelers per request
  *    and how family members are added. Read in the script, not seen on the live pages.
  *
- * NOT verified: visible labels, field order, where sex and the address in Morocco sit on the live form,
- * the family members' pages as shown live, validation and payment.
+ * NOT verified: visible labels, field order, the family members' pages as shown live, validation and payment.
  */
 import { commonInfoRequestTemplates, independentFaqs, photoRetakeTemplateIndependent } from '../common-content';
 import { serviceDeclarations } from '../service-declarations';
-import { occupation, placeOfBirth, sharedFields } from '../shared-fields';
+import { occupationByAge, placeOfBirth, sharedFields } from '../shared-fields';
 import type { DeclarationInput, OfferedCountryInput } from '../types';
 
 const en = (text: string) => ({ en: text });
@@ -68,8 +68,9 @@ export const ma: OfferedCountryInput = {
    * v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/ma.v3.ts.
    * v7 (2026-12-25): at most 10 travelers per request (the portal's own limit), and the family steps as the
    * portal does them. v6 is in history/ma.v6.ts.
-   * v8 (2026-12-26): the passport issuing authority and the home address are no longer asked (Tal); the country
-   * of residence stays. v7 is in history/ma.v7.ts.
+   * v8 (2026-12-26): asks only what the live form requires (Tal). No longer asked: the passport issuing authority,
+   * the home address (the country of residence stays), sex, the address in Morocco, the port of entry and flight
+   * numbers. Purpose (tourism) and occupation (from the age) are filled in by us. v7 is in history/ma.v7.ts.
    */
   version: 8,
   availability: 'offered',
@@ -228,7 +229,6 @@ export const ma: OfferedCountryInput = {
         order: 5,
         transform: 'e164',
       },
-      sex: { page: PERSONAL, name: 'Sex (from the mock; not seen on the live form)', order: 9, transform: 'map', map: { F: 'Female', M: 'Male' } },
       'passport.number': { page: PASSPORT, name: 'Passport number [numPasseport]', order: 2, transform: 'upper' },
       'passport.issueDate': { page: PASSPORT, name: 'Date of issue [dateDelivrance] (dd/MM/yyyy)', order: 4, transform: 'dateDMYSlash' },
       'passport.expiryDate': { page: PASSPORT, name: 'Date of expiry [dateExpiration] (dd/MM/yyyy)', order: 5, transform: 'dateDMYSlash' },
@@ -236,11 +236,12 @@ export const ma: OfferedCountryInput = {
       // (plan decision 3): the portal emails the link and the one-time code there.
     }, {
       // The portal asks only for the country of residence (home.country), and for the country that issued the
-      // passport (passport.issuingCountry below), so the traveler is not asked for the rest.
-      omit: ['passport.issuingAuthority', 'home.line1', 'home.line2', 'home.city', 'home.state', 'home.zip', 'homeAddress'],
+      // passport (passport.issuingCountry below), so the traveler is not asked for the rest. Its form has no sex
+      // field either (every page up to the attachments was seen live on 2026-12-12).
+      omit: ['sex', 'passport.issuingAuthority', 'home.line1', 'home.line2', 'home.city', 'home.state', 'home.zip', 'homeAddress'],
     }),
     placeOfBirth({ page: PERSONAL, name: 'Place of birth [lieuNaissance]', order: 4, transform: 'none' }),
-    occupation({
+    occupationByAge({
       page: PERSONAL,
       name: 'Profession [refProfession] (a list of 124 options on the live form: choose the closest; "Employee" exists)',
       order: 8,
@@ -259,12 +260,13 @@ export const ma: OfferedCountryInput = {
     {
       key: 'trip.purpose',
       label: en('Purpose of the trip'),
-      hint: en('We file tourist eVisas only.'),
       scope: 'country',
       level: 'trip',
       type: 'select',
-      required: true,
+      required: false,
       options: [{ value: 'tourism', label: en('Tourism') }],
+      // We file tourist eVisas only, so there is nothing to ask.
+      derived: { kind: 'constant', value: 'tourism' },
       official: { page: CHECK, name: 'Purpose (fifth list)', order: 5, transform: 'map', map: { tourism: 'TOURIST' } },
     },
     {
@@ -289,34 +291,6 @@ export const ma: OfferedCountryInput = {
         { name: 'maxDaysAfter', params: { days: 30, on: 'arrival' } },
       ],
       official: { page: TRIP, name: 'Exit date [dateSortie] (dd/MM/yyyy)', order: 2, transform: 'dateDMYSlash' },
-    },
-    {
-      key: 'trip.addressInMorocco',
-      label: en('Where you will stay in Morocco'),
-      hint: en('Hotel name, street and city.'),
-      scope: 'country',
-      level: 'trip',
-      type: 'textarea',
-      required: true,
-      rules: [{ name: 'latinOnly' }, { name: 'maxLength', params: { max: 200 } }],
-      official: { page: TRIP, name: 'Address in Morocco (from the mock; not seen on the live form)', order: 3, transform: 'none' },
-    },
-    {
-      key: 'trip.entryPoint',
-      label: en('Port of entry (optional)'),
-      hint: en('The airport or port where you will enter Morocco. Helps us if we are asked for it later.'),
-      scope: 'country',
-      level: 'trip',
-      type: 'latinText',
-      required: false,
-    },
-    {
-      key: 'trip.flightNumbers',
-      label: en('Flight numbers (optional)'),
-      scope: 'country',
-      level: 'trip',
-      type: 'text',
-      required: false,
     },
   ],
   documents: [
@@ -396,7 +370,7 @@ export const ma: OfferedCountryInput = {
       },
       {
         key: 'furtherInformation',
-        label: en('Fill Further Information: trip dates and address, and processing speed as paid (standard or express)'),
+        label: en('Fill Further Information: trip dates, and processing speed as paid (standard or express)'),
         kind: 'fill',
         byHand: false,
       },
@@ -430,8 +404,9 @@ export const ma: OfferedCountryInput = {
     eligibilityCheckedAt: '2026-11-27',
     notes: [
       'Drafted from the family filler’s live notes (one real application on 2026-11-27 reached Personal Information) and the local mock. The field list has not been confirmed by a watched filing.',
-      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country, not the issuing authority); the family members’ pages (how they are added is known from the portal’s script, read 2026-12-25, not seen live); validation and payment; whether a CAPTCHA appears on the email step.',
+      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country, not the issuing authority); the family members’ pages (how they are added is known from the portal’s script, read 2026-12-25, not seen live); validation and payment; whether a CAPTCHA appears on the email step.',
       'The seven travel conditions are copied word for word from the filler, not from the live page. Conditions for fieldsVerified: compare them with the live page, and record any declaration box on the review page (the mock has one).',
+      'Asked is only what the live form requires (its pages up to the attachments were seen on 2026-12-12): it has no field for sex, the address in Morocco, the issuing authority or the home address. Purpose is always tourism; the profession comes from the age (Employee from 18, else Unemployed) and the traveler can change it on the review page.',
       'The telephone is sent as +972...; the live widget wants the country picked from a flag list and the national number typed. Names and passport numbers are sent in capitals: our choice.',
       'The portal takes at most 10 travelers in one request (its script, read 2026-12-25). Timing is illustrative except the 30-day stay and the 180-day validity. The official passport rule is 90 days from the application day and valid past departure; the live portal refused (2026-12-12) a passport valid less than 90 days past the trip with "must be greater than 90 days", reference date unknown. The config requires 91 days from exit, which covers both readings. The decision time is the standard one; express is about 1 business day.',
       'Fees were seen on the portal on 2026-11-27. The traveler’s own email is not typed on the portal: the agency mailbox is (plan decision 3, pending).',

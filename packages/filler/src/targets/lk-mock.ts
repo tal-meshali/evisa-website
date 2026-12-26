@@ -6,8 +6,6 @@
  */
 import type { TargetInput } from '../target-schema';
 
-const PAGE = 'Application form (one page per applicant)';
-
 export const lkMock: TargetInput = {
   id: 'lk-mock',
   country: 'LK',
@@ -67,19 +65,23 @@ export const lkMock: TargetInput = {
         { key: 'sex', control: 'select', selector: '#gender', api: 'gender', override: { transform: 'none' } },
         { key: 'nationality', control: 'select', selector: '#nationality', api: 'nationality' },
         { key: 'countryOfBirth', control: 'text', selector: '#countryOfBirth', api: 'countryOfBirth' },
-        { key: 'occupation', control: 'text', selector: '#occupation', api: 'occupation' },
         { key: 'passport.number', control: 'text', selector: '#passportNumber', api: 'passportNumber' },
         { key: 'passport.issueDate', control: 'date', selector: '#passportIssueDate', api: 'passportIssueDate', override: { transform: 'dateYMD' } },
         { key: 'passport.expiryDate', control: 'date', selector: '#passportExpiryDate', api: 'passportExpiryDate', override: { transform: 'dateYMD' } },
         { key: 'trip.purpose', control: 'select', selector: '#purpose', api: 'purpose', override: { transform: 'none' } },
         { key: 'trip.arrivalDate', control: 'date', selector: '#intendedArrivalDate', api: 'intendedArrivalDate', override: { transform: 'dateYMD' } },
         { key: 'trip.addressInSriLanka', control: 'text', selector: '#addressInSriLanka', api: 'addressInSriLanka' },
+        // The mock has one box for the home address; its live form takes the parts.
+        { key: 'home.line1', control: 'text', selector: '#homeAddress', api: 'homeAddress' },
+      ],
+      constants: [
         {
-          key: 'homeAddress',
+          name: 'occupation',
           control: 'text',
-          selector: '#homeAddress',
-          api: 'homeAddress',
-          override: { page: PAGE, name: 'Home address in one line (the mock only)', order: 26, transform: 'none' },
+          selector: '#occupation',
+          api: 'occupation',
+          value: 'Tester',
+          reason: 'Stand-in: only the mock requires it',
         },
       ],
       advance: '#btn-applicant',
@@ -94,7 +96,7 @@ export const lkMock: TargetInput = {
       ready: '#step-contact:not([hidden])',
       fields: [
         { key: '@agencyMailbox', control: 'text', selector: '#email', confirmSelector: '#confirmEmail', api: 'email', confirmApi: 'confirmEmail' },
-        { key: 'phone', control: 'text', selector: '#phone', api: 'phone' },
+        { key: 'mobile', control: 'text', selector: '#phone', api: 'phone' },
       ],
       // No advance: the confirm page that follows is the person's (review, declaration, final submit).
       error: '#msg-contact.err',

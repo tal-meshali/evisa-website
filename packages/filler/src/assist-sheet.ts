@@ -10,7 +10,8 @@
  *     `assist_view`),
  *   - never log, cache, email or store the sheet or any `value` from it (CONTRACTS ground rule 5).
  */
-import type { OfferedCountry, Field, OfficialMapping, StepKind } from '@evisa/countries';
+import { tripDateKeys, type OfferedCountry, type Field, type OfficialMapping, type StepKind } from '@evisa/countries';
+import { effectiveAnswers } from '@evisa/core';
 import { resolvePageLayout, type PageTraits } from './page-layout';
 import { applyTransform, isEmptyAnswer, type AnswerValue, type TransformName, type TransformProblem } from './transforms';
 
@@ -418,7 +419,12 @@ export function buildAssistSheet(
     sensitive: true,
   }));
   const lead = travelers[0] as AssistTraveler;
-  const answersOf = (t: AssistTraveler): Answers => (filingData.travelers[t.index] as FilingTraveler).answers;
+  // What we fill in ourselves (purpose, occupation) stands where the traveler gave no answer.
+  const arrival = config.fields.some((f) => f.derived) ? filingData.trip[tripDateKeys(config).arrival] : null;
+  const derivedCtx = { arrivalDate: typeof arrival === 'string' ? arrival : null };
+  const trip: Answers = effectiveAnswers(config.fields, 'trip', filingData.trip, derivedCtx);
+  const answersOf = (t: AssistTraveler): Answers =>
+    effectiveAnswers(config.fields, 'traveler', (filingData.travelers[t.index] as FilingTraveler).answers, derivedCtx);
 
   // ---- pages ----
   const fields = mappedFields(config, opts.overrides);
@@ -443,7 +449,7 @@ export function buildAssistSheet(
     const needsTraveler = onPage.some((pl) => pl.m.field.level === 'traveler');
     const sectionFor = (t: AssistTraveler | null): AssistSection => ({
       traveler: t,
-      entries: onPage.map((pl) => entryFor(pl, t ? answersOf(t) : {}, filingData.trip)),
+      entries: onPage.map((pl) => entryFor(pl, t ? answersOf(t) : {}, trip)),
     });
     // Filled once: traveler-level values come from the lead traveler, and the section says so.
     const sections =
