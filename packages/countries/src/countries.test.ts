@@ -317,9 +317,14 @@ describe.each(CODES)('%s against its sources', (code) => {
 });
 
 describe('fields', () => {
-  it('shared fields are identical in every country apart from the official mapping', () => {
-    const expected = OfferedCountry.shape.fields.parse(clone(SHARED_FIELDS));
+  it('shared fields are identical in every country apart from the official mapping and the ones left out', () => {
+    const all = OfferedCountry.shape.fields.parse(clone(SHARED_FIELDS));
+    const leftOut: Record<string, string[]> = {
+      // Tal, 2026-12-26: the Morocco portal asks for neither. Country of residence and place of birth stay.
+      MA: ['passport.issuingAuthority', 'home.line1', 'home.line2', 'home.city', 'home.state', 'home.zip', 'homeAddress'],
+    };
     for (const c of offered) {
+      const expected = all.filter((f) => !leftOut[c.code]?.includes(f.key));
       const shared = c.fields.filter((f) => f.scope === 'shared').map(({ official: _o, ...rest }) => rest);
       expect(shared, c.code).toEqual(expected);
       expect(c.fields.slice(0, shared.length).every((f) => f.scope === 'shared'), `${c.code} shared first`).toBe(true);
@@ -343,6 +348,11 @@ describe('fields', () => {
         'homeAddress',
       ]),
     );
+  });
+
+  it('Morocco still asks for the country of residence, the issuing country and the place of birth', () => {
+    const required = getOffered('MA').fields.filter((f) => f.required).map((f) => f.key);
+    expect(required).toEqual(expect.arrayContaining(['home.country', 'passport.issuingCountry', 'placeOfBirth']));
   });
 
   it('no country field reuses a shared key', () => {

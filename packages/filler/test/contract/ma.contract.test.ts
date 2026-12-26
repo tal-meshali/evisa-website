@@ -139,7 +139,7 @@ describe.skipIf(!available.ok)(`MA contract against the local mock${available.ok
 
   it('reports where config and mock differ', async () => {
     const findings = mappingFindings(target, config);
-    expect(findings.filter((f) => f.kind === 'notMappedInConfig').map((f) => f.key)).toEqual(['passport.issuingAuthority']);
+    expect(findings.filter((f) => f.kind === 'notMappedInConfig').map((f) => f.key)).toEqual([]);
     const reference = (await mockRequest(`${mock.baseUrl}/api/v1/reference`)).json;
     const max = reference.rules.maxBeneficiaries + 1;
     if (config.portal.maxGroup !== max) mockOnlyFindings.push(`the mock takes at most ${max} people per file; config portal.maxGroup is ${config.portal.maxGroup ?? 'not set'}`);

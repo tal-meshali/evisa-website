@@ -26,6 +26,8 @@
  * MA v5: superseded on 2026-12-12 (the live portal refused a passport valid less than 90 days past the trip; v6
  * requires more than 90 days after exit).
  * MA v6: superseded on 2026-12-25 (the portal takes at most 10 travelers in one request: v7 sets `maxGroup: 10`).
+ * MA v7: superseded on 2026-12-26 (Tal: stop asking for the passport issuing authority and the home address, which
+ * the Morocco portal does not ask for).
  */
 import type { CountryConfigInput } from '../../types';
 import { lkV1 } from './lk.v1';
@@ -43,5 +45,6 @@ import { maV4 } from './ma.v4';
 import { vnV4 } from './vn.v4';
 import { maV5 } from './ma.v5';
 import { maV6 } from './ma.v6';
+import { maV7 } from './ma.v7';
 
-export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3, lkV5, maV4, vnV4, maV5, maV6];
+export const HISTORY: readonly CountryConfigInput[] = [lkV1, lkV2, lkV3, maV1, maV2, vnV1, vnV2, lkV4, maV3, vnV3, lkV5, maV4, vnV4, maV5, maV6, maV7];

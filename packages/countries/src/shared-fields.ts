@@ -1,10 +1,11 @@
 /**
- * Fields asked for every country. Defined once here so that a traveler who applies for two countries is
+ * Fields asked for every country, unless a country leaves one out. Defined once here so that a traveler who applies for two countries is
  * asked the same question, with the same key, the same checks and the same wording.
  *
  * A country config never copies or edits these. It calls `sharedFields({ key: officialMapping })`, which
- * returns every shared field in a fixed order and attaches the country's `official` mapping where one is
- * given. Nothing but `official` can differ between countries; a test compares them.
+ * returns the shared fields in a fixed order and attaches the country's `official` mapping where one is
+ * given. A country whose portal has no use for a field may leave it out with `omit`. Nothing else can differ
+ * between countries; a test compares them.
  *
  * Keys reuse the names in the existing fillers' `people/TEMPLATE.json` and `groups/TEMPLATE.json`.
  */
@@ -217,11 +218,15 @@ export const SHARED_FIELDS: readonly FieldInput[] = SHARED;
 export const SHARED_FIELD_KEYS: readonly SharedFieldKey[] = SHARED.map((f) => f.key);
 
 /**
- * Every shared field, in order, with this country's official-form mapping attached where given.
- * A key left out means: we collect it, but this country's portal does not ask for it.
+ * The shared fields, in order, with this country's official-form mapping attached where given.
+ * A key without a mapping means: we collect it, but this country's portal does not ask for it.
+ * A key in `omit` is not asked at all.
  */
-export function sharedFields(official: Partial<Record<SharedFieldKey, OfficialMappingInput>>): FieldInput[] {
-  return SHARED.map((f): FieldInput => {
+export function sharedFields(
+  official: Partial<Record<SharedFieldKey, OfficialMappingInput>>,
+  { omit = [] }: { omit?: readonly SharedFieldKey[] } = {},
+): FieldInput[] {
+  return SHARED.filter((f) => !omit.includes(f.key)).map((f): FieldInput => {
     const o = official[f.key];
     return o ? { ...structuredClone(f), official: o } : structuredClone(f);
   });

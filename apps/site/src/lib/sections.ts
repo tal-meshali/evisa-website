@@ -1,5 +1,6 @@
 /** Field key -> form section (DESIGN 4.1). Order inside a section is the config's own order. Client-safe. */
 import type { PublicField } from '@evisa/countries/public';
+import type { MessageKey } from '@/messages';
 
 export type SectionId = 'passport' | 'contact' | 'about' | 'country';
 export const SECTION_ORDER: readonly SectionId[] = ['passport', 'contact', 'about', 'country'];
@@ -23,6 +24,18 @@ export interface Section<F> {
 export function groupFields<F extends Pick<PublicField, 'key' | 'scope'>>(fields: readonly F[]): Section<F>[] {
   const visible = fields.filter((f) => !RESERVED_KEYS.has(f.key));
   return SECTION_ORDER.map((id) => ({ id, fields: visible.filter((f) => sectionOf(f) === id) })).filter((s) => s.fields.length > 0);
+}
+
+/** Whether a home address is asked. The country of residence alone is not an address. */
+export function asksHomeAddress(fields: readonly Pick<PublicField, 'key'>[]): boolean {
+  return fields.some((f) => f.key === 'homeAddress' || (f.key.startsWith('home.') && f.key !== 'home.country'));
+}
+
+/** Heading of a shared section ("Only for {country}" has its own). */
+export function sectionTitle(section: Section<Pick<PublicField, 'key'>>): MessageKey {
+  if (section.id === 'passport') return 'form.section.passport';
+  if (section.id === 'contact') return asksHomeAddress(section.fields) ? 'form.section.contact' : 'form.section.contact.noAddress';
+  return 'form.section.about';
 }
 
 /** Fields that span both grid columns. */

@@ -75,7 +75,7 @@ From the live map (`targets/live.js`, Tal's own application on 2026-11-27; notes
 Unverified:
 - Visible labels and order. Which page holds the passport block.
 - Sex and the address in Morocco were not seen on the live form (mock only). The plan lists sex as needed.
-- Country of issue is a country list on the live form, so Morocco asks for `passport.issuingCountry` (only ISR to ISRAEL is mapped). The shared free-text issuing authority is used by the mock only.
+- Country of issue is a country list on the live form, so Morocco asks for `passport.issuingCountry` (only ISR to ISRAEL is mapped). Since v8 (Tal, 2026-12-26) Morocco does not ask for the free-text issuing authority or the home address (`omit` in `sharedFields`); only the country of residence stays.
 - Profession: we collect free text; only "Employee" is known to exist in the live list.
 - `home.country` is sent as "country of residence" in the home-page check (the filler has a separate `residence` value). Only ISR to ISRAEL is mapped.
 - The passport rule. Official: valid 90 days or more from the application day, and past departure. On 2026-12-12 the live portal refused a passport expiring 10 days after the trip's exit date ("The validity of your passport must be greater than 90 days"); which date it counts from is unknown. Since config v6 we require expiry at least 91 days after exit (`passportValidDays: 91`, `passportValidFrom: 'exit'`, no longer illustrative): exit is the latest date the portal could count from, so this refuses every passport the portal would refuse, and covers the written 90 days from the application day. It may refuse a passport the portal would have taken if the portal counts from an earlier date.

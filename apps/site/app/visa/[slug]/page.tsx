@@ -15,6 +15,7 @@ import { fxRates } from '@/lib/fx';
 import { activeServiceRule, marketingFees } from '@/lib/quotes';
 import { PriceAdjustments } from '@/components/PriceAdjustments';
 import { productTimeStatement } from '@/lib/governmentTime';
+import { asksHomeAddress } from '@/lib/sections';
 import { plain, plural, t, todayInIsrael } from '@/messages';
 
 const brand = POLICY.brand.name;
@@ -154,7 +155,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
   }
   if (photo) needs.push(photo.photo?.background ? t('country.need.photo', { background: photo.photo.background }) : t('country.need.photo.plain'));
   if (passportPage) needs.push(t(passportPage.sentToGovernment ? 'country.need.passportPage.gov' : 'country.need.passportPage.checkOnly'));
-  needs.push(t('country.need.answers'));
+  needs.push(t(asksHomeAddress(config.fields) ? 'country.need.answers' : 'country.need.answers.noAddress'));
 
   return (
     <Main id="main" gap={8}>

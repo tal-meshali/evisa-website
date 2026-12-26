@@ -5,7 +5,7 @@ import type { PublicField } from '@evisa/countries/public';
 import { countryOptions } from '@/lib/countryNames';
 import { fieldsLeft, issueMessage, validateFields } from '@/lib/issues';
 import { reuseGroups, type ReuseGroup } from '@/lib/reuse';
-import { groupFields, sectionOf } from '@/lib/sections';
+import { groupFields, sectionOf, sectionTitle } from '@/lib/sections';
 import { FormRenderer, type RendererSection } from './FormRenderer';
 
 const config = (code: string) => getCountry(code) as OfferedCountry;
@@ -42,6 +42,16 @@ describe('sections', () => {
       for (const s of sections) for (const f of s.fields) expect(sectionOf(f)).toBe(s.id);
       expect(sections.flatMap((s) => s.fields).some((f) => f.key === 'passport.mrz')).toBe(false);
     }
+  });
+});
+
+describe('the Morocco form (Tal, 2026-12-26)', () => {
+  it('asks neither the issuing authority nor the home address, and keeps place of birth and country of residence', () => {
+    const { html, sections } = render('MA');
+    expect(html).not.toMatch(/id="f-app1-(passport-issuingAuthority|home-(line1|line2|city|state|zip)|homeAddress)"/);
+    for (const id of ['placeOfBirth', 'home-country', 'passport-issuingCountry']) expect(html).toContain(`id="f-app1-${id}"`);
+    expect(sectionTitle(sections.find((s) => s.id === 'contact') as never)).toBe('form.section.contact.noAddress');
+    expect(sectionTitle(render('LK').sections.find((s) => s.id === 'contact') as never)).toBe('form.section.contact');
   });
 });
 
@@ -127,7 +137,7 @@ describe("another traveler's answers", () => {
   const offer = (code: string, others: { name: string; answers: Record<string, string | null> }[]) => reuseGroups(publicProjection(config(code)).fields, others, ctx as never);
 
   it('offers each distinct valid answer once, with who gave it', () => {
-    const groups = offer('MA', [
+    const groups = offer('LK', [
       { name: 'NOA', answers: { mobile: '+972501234567', ...HOME } },
       { name: 'DAN', answers: { mobile: '+972501234567' } },
       { name: 'GAL', answers: { mobile: 'not a phone', 'home.city': 'Testville' } },
@@ -141,7 +151,11 @@ describe("another traveler's answers", () => {
 
   it('keeps optional parts left empty as null, so copying clears them', () => {
     const { 'home.line2': _a, 'home.zip': _b, ...short } = HOME;
-    expect(offer('MA', [{ name: 'NOA', answers: { ...short } }])[0]!.options[0]!.values).toMatchObject({ 'home.line2': null, 'home.zip': null });
+    expect(offer('LK', [{ name: 'NOA', answers: { ...short } }])[0]!.options[0]!.values).toMatchObject({ 'home.line2': null, 'home.zip': null });
+  });
+
+  it('offers no address box where only the country of residence is asked (Morocco)', () => {
+    expect(offer('MA', [{ name: 'NOA', answers: { mobile: '+972501234567', 'home.country': 'ISR' } }]).map((g) => g.id)).toEqual(['mobile']);
   });
 
   it('covers email and the stay address when a country asks them per traveler, and never a religion or health answer', () => {
@@ -155,8 +169,8 @@ describe("another traveler's answers", () => {
   });
 
   it('shows a labelled box before the field, and one box for the whole address', () => {
-    const reuse = offer('MA', [{ name: 'NOA', answers: { mobile: '+972501234567', ...HOME } }]);
-    const { html } = render('MA', {}, undefined, reuse);
+    const reuse = offer('LK', [{ name: 'NOA', answers: { mobile: '+972501234567', ...HOME } }]);
+    const { html } = render('LK', {}, undefined, reuse);
     expect(html).toContain('<label class="dv-label" for="reuse-app1-mobile">Use another traveler&#x27;s number</label>');
     expect(html).toContain('NOA: +972501234567');
     expect(html).toContain('NOA: 1 Test Street, Apt 4, Testville, Center, 12345, Israel');

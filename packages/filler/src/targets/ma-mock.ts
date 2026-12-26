@@ -7,13 +7,8 @@ import type { TargetInput } from '../target-schema';
 
 const ISO = { transform: 'dateYMD' } as const;
 const RAW = { transform: 'none' } as const;
-// The config collects the issuing authority but maps "country of issue" to the live form instead.
-const AUTHORITY = {
-  page: 'Personal information: passport',
-  name: 'Passport issuing authority, free text (the mock only)',
-  order: 6,
-  transform: 'none',
-} as const;
+// The mock's free-text "issuing authority" takes the country that issued the passport (ISR): the live form has
+// a country list there, and we do not ask the traveler for the authority.
 
 export const maMock: TargetInput = {
   id: 'ma-mock',
@@ -95,7 +90,7 @@ export const maMock: TargetInput = {
         { key: 'occupation', control: 'text', selector: '#occupation', api: 'occupation' },
         { key: 'mobile', control: 'text', selector: '#mobile', api: 'mobile' },
         { key: 'passport.number', control: 'text', selector: '#passportNumber', api: 'passportNumber' },
-        { key: 'passport.issuingAuthority', control: 'text', selector: '#passportIssuingAuthority', api: 'passportIssuingAuthority', override: AUTHORITY },
+        { key: 'passport.issuingCountry', control: 'text', selector: '#passportIssuingAuthority', api: 'passportIssuingAuthority', override: RAW },
         { key: 'passport.issueDate', control: 'date', selector: '#passportIssueDate', api: 'passportIssueDate', override: ISO },
         { key: 'passport.expiryDate', control: 'date', selector: '#passportExpiryDate', api: 'passportExpiryDate', override: ISO },
         // Not asked again on the mock's page; its API wants them in the same body.
@@ -148,7 +143,7 @@ export const maMock: TargetInput = {
         { key: 'mobile', control: 'text', api: 'mobile' },
         { key: 'nationality', control: 'select', api: 'nationality', override: RAW },
         { key: 'passport.type', control: 'select', api: 'passportType', override: RAW },
-        { key: 'passport.issuingAuthority', control: 'text', api: 'passportIssuingAuthority', override: AUTHORITY },
+        { key: 'passport.issuingCountry', control: 'text', api: 'passportIssuingAuthority', override: RAW },
         { key: 'passport.issueDate', control: 'date', api: 'passportIssueDate', override: ISO },
         { key: 'passport.expiryDate', control: 'date', api: 'passportExpiryDate', override: ISO },
       ],

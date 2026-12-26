@@ -6,7 +6,7 @@
  *    sequence, the field groups and the dd/MM/yyyy date format, seen during one real application on
  *    2026-11-27. Names in [brackets] are the form's own model names from that file.
  *  - morocco-evisa-family/fill.js: the seven travel conditions as recorded there.
- *  - morocco-evisa-mock: the local mock (sex, issuing authority and address in Morocco come from it).
+ *  - morocco-evisa-mock: the local mock (sex and address in Morocco come from it).
  *  - Memory note reference-morocco-evisa-portal: fees seen on the portal on 2026-11-27.
  *  - acces-maroc.ma "Conditions utilisation eVisa - An.pdf" (official conditions of use, read 2026-12-01 by
  *    public browsing): the government's stated processing time, 72 hours standard / 24 hours express
@@ -68,8 +68,10 @@ export const ma: OfferedCountryInput = {
    * v4 (2026-12-03): traveler-facing copy reworded as an independent service. v3 is in history/ma.v3.ts.
    * v7 (2026-12-25): at most 10 travelers per request (the portal's own limit), and the family steps as the
    * portal does them. v6 is in history/ma.v6.ts.
+   * v8 (2026-12-26): the passport issuing authority and the home address are no longer asked (Tal); the country
+   * of residence stays. v7 is in history/ma.v7.ts.
    */
-  version: 7,
+  version: 8,
   availability: 'offered',
   content: {
     name: en('Morocco'),
@@ -232,9 +234,10 @@ export const ma: OfferedCountryInput = {
       'passport.expiryDate': { page: PASSPORT, name: 'Date of expiry [dateExpiration] (dd/MM/yyyy)', order: 5, transform: 'dateDMYSlash' },
       // email: deliberately unmapped. The address typed on the portal is the order's agency mailbox
       // (plan decision 3): the portal emails the link and the one-time code there.
-      // home.line1 ... home.zip, homeAddress: the portal asks only for the country of residence.
-      // passport.issuingAuthority: the live form has a country list instead (passport.issuingCountry below);
-      // only the mock takes the authority as text.
+    }, {
+      // The portal asks only for the country of residence (home.country), and for the country that issued the
+      // passport (passport.issuingCountry below), so the traveler is not asked for the rest.
+      omit: ['passport.issuingAuthority', 'home.line1', 'home.line2', 'home.city', 'home.state', 'home.zip', 'homeAddress'],
     }),
     placeOfBirth({ page: PERSONAL, name: 'Place of birth [lieuNaissance]', order: 4, transform: 'none' }),
     occupation({
@@ -427,7 +430,7 @@ export const ma: OfferedCountryInput = {
     eligibilityCheckedAt: '2026-11-27',
     notes: [
       'Drafted from the family filler’s live notes (one real application on 2026-11-27 reached Personal Information) and the local mock. The field list has not been confirmed by a watched filing.',
-      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country; the free-text issuing authority is used by the mock only); the family members’ pages (how they are added is known from the portal’s script, read 2026-12-25, not seen live); validation and payment; whether a CAPTCHA appears on the email step.',
+      'Unverified: visible labels and field order (names in [brackets] are the form’s model names); whether the live form asks for sex and the address in Morocco (both come from the mock only); the passport block’s page; the profession list (124 options, only "Employee" recorded); country of issue is a country list on the live form (we ask for the issuing country, not the issuing authority); the family members’ pages (how they are added is known from the portal’s script, read 2026-12-25, not seen live); validation and payment; whether a CAPTCHA appears on the email step.',
       'The seven travel conditions are copied word for word from the filler, not from the live page. Conditions for fieldsVerified: compare them with the live page, and record any declaration box on the review page (the mock has one).',
       'The telephone is sent as +972...; the live widget wants the country picked from a flag list and the national number typed. Names and passport numbers are sent in capitals: our choice.',
       'The portal takes at most 10 travelers in one request (its script, read 2026-12-25). Timing is illustrative except the 30-day stay and the 180-day validity. The official passport rule is 90 days from the application day and valid past departure; the live portal refused (2026-12-12) a passport valid less than 90 days past the trip with "must be greater than 90 days", reference date unknown. The config requires 91 days from exit, which covers both readings. The decision time is the standard one; express is about 1 business day.',

@@ -874,7 +874,7 @@ scope and key; order inside a section is the order of the config's `fields` arra
 | Order | Section heading | Which fields |
 |---|---|---|
 | 1 | `form.section.passport` "Passport details" | `scope: 'shared'` and key is one of `givenNames`, `surname`, `dateOfBirth`, `sex`, `nationality`, or starts with `passport.` (the reserved `passport.mrz` is never rendered) |
-| 2 | `form.section.contact` "Contact and home address" | `scope: 'shared'` and key is `mobile`, `homeAddress`, or starts with `home.` |
+| 2 | `form.section.contact` "Contact and home address"; `form.section.contact.noAddress` "Contact details" when no home address is asked (Morocco) | `scope: 'shared'` and key is `mobile`, `homeAddress`, or starts with `home.` |
 | 3 | `form.section.about` "More about this traveler" | every other `scope: 'shared'` traveler field (none today; the section exists so a new shared field has a home) |
 | 4 | `form.onlyFor` "Only for {country}" | every `scope: 'country'` field, whatever its key |
 
@@ -1340,6 +1340,7 @@ Conventions for the module and for translators:
 | `country.need.passportPage.gov` | A photo or scan of the passport's photo page |
 | `country.need.passportPage.checkOnly` | A photo or scan of the passport's photo page. The government does not ask for it; we use it to check your details. |
 | `country.need.answers` | A few details about each traveler and the trip, such as home address and where you will stay |
+| `country.need.answers.noAddress` | A few details about each traveler and the trip, such as phone number and where you will stay |
 | `country.faq.title` | Questions |
 | `faq.official.q` | Is this the official government site? |
 | `faq.official.a` | No. {brand} is a private company. We check your details, and a person on our team files the application for you on the official site. Only the {adjective} government decides and issues the {product}. You can apply yourself on the <official>official {adjective} government site</official>. |
@@ -1474,6 +1475,7 @@ Conventions for the module and for translators:
 | `form.date.yearDigits` | Enter the year with four digits, for example 1986. |
 | `form.section.passport` | Passport details |
 | `form.section.contact` | Contact and home address |
+| `form.section.contact.noAddress` | Contact details |
 | `form.section.about` | More about this traveler |
 | `form.onlyFor` | Only for {country} |
 | `form.onlyFor.intro` | The {adjective} government asks for these as well. |

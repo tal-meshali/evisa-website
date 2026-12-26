@@ -3,12 +3,12 @@ import { expect, test } from '@playwright/test';
 import { browserStorage, countries, expectAccessible, fieldId, fillField, inDays, latestCode, recordUrls, valueFor } from './helpers';
 
 test('a second traveler takes the number and the home address of the first', async ({ page }) => {
-  const country = countries().MA!;
+  const country = countries().LK!;
   const email = `e2e-reuse-${Date.now()}@example.test`;
   const dates = { arrival: inDays(30), exit: inDays(38) };
   const urls = recordUrls(page);
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto('/apply/new?country=MA');
+  await page.goto('/apply/new?country=LK');
   await expect(page.getByText('You answer this page once, for every traveler on the order.')).toBeVisible();
   await page.locator('#f-trip-email').fill(email);
   for (const f of country.fields.filter((x) => x.level === 'trip' && x.key !== 'email' && x.required !== false)) await fillField(page, 'trip', f, valueFor(f, dates, country.dateKeys));
