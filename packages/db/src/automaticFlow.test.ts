@@ -245,6 +245,56 @@ describe('the staff queue holds only what needs a person', () => {
   });
 });
 
+describe('the notification bell: read per staff member', () => {
+  it('lists every open flag newest first, and reading one hides it for that person only and resolves nothing', async () => {
+    const o = await paidOrder('MA', 1);
+    // Whatever the tests above left open is read first, so the counts below are this test's own.
+    for (const who of [agent, admin]) {
+      const old = await svc.listUnreadAttention(t.db, who, { limit: 200 });
+      if (old.items.length) await svc.markAttentionRead(t.db, who, { attentionIds: old.items.map((f) => f.id) });
+      expect(await svc.listUnreadAttention(t.db, who)).toEqual({ items: [], total: 0 });
+    }
+    await svc.raiseAttention(t.db, watcher, { kind: 'mailbox_unreadable', basis: `mailbox-unreadable:${randomUUID()}` });
+    await svc.raiseAttention(t.db, filer, { kind: 'run_stopped', filingId: o.filingId, detail: 'Stopped at "Further information".' });
+    await svc.raiseAttention(t.db, watcher, { kind: 'email_unmatched', basis: `mailbox:<${randomUUID()}@x>` });
+
+    const mine = await svc.listUnreadAttention(t.db, agent);
+    expect(mine.items.map((f) => [f.kind, f.orderNo])).toEqual([['email_unmatched', null], ['run_stopped', o.orderNo], ['mailbox_unreadable', null]]);
+    expect(mine.total).toBe(3);
+    const newest = await svc.listUnreadAttention(t.db, agent, { limit: 1 });
+    expect([newest.items.map((f) => f.kind), newest.total]).toEqual([['email_unmatched'], 3]);
+
+    // Read by the agent: gone for the agent, still there for the admin, and marking it again changes nothing.
+    const run = mine.items[1]!;
+    expect(await svc.markAttentionRead(t.db, agent, { attentionIds: [run.id, run.id] })).toEqual({ marked: 1 });
+    expect(await svc.markAttentionRead(t.db, agent, { attentionIds: [run.id] })).toEqual({ marked: 0 });
+    expect((await svc.listUnreadAttention(t.db, agent)).items.map((f) => f.kind)).toEqual(['email_unmatched', 'mailbox_unreadable']);
+    expect((await svc.listUnreadAttention(t.db, admin)).total).toBe(3);
+    // Not resolved: the request keeps its open flag and its queue task.
+    expect(await svc.listAttention(t.db, agent, { orderId: o.orderId })).toMatchObject([{ id: run.id, resolvedAt: null }]);
+    expect(await rowOf(o.appIds[0]!, { needs: 'person' })).toMatchObject({ task: 'attention', attention: ['run_stopped'] });
+
+    // Resolved by anyone: gone for everyone.
+    await svc.resolveAttention(t.db, agent, { attentionId: run.id, note: 'Finished by hand.' });
+    expect((await svc.listUnreadAttention(t.db, admin)).items.map((f) => f.kind)).toEqual(['email_unmatched', 'mailbox_unreadable']);
+  });
+
+  it('is for staff only, takes a bounded list, and refuses unknown ids without marking the others', async () => {
+    const o = await paidOrder('MA', 1);
+    await svc.raiseAttention(t.db, filer, { kind: 'run_stopped', filingId: o.filingId });
+    const [flag] = (await svc.listUnreadAttention(t.db, agent)).items;
+    for (const who of [o.user, filer, watcher]) {
+      await refused(svc.listUnreadAttention(t.db, who), 'staff_required');
+      await refused(svc.markAttentionRead(t.db, who, { attentionIds: [flag!.id] }), 'staff_required');
+    }
+    await refused(svc.markAttentionRead(t.db, agent, { attentionIds: [] }), 'invalid_input');
+    await refused(svc.markAttentionRead(t.db, agent, { attentionIds: ['x'] }), 'invalid_input');
+    await refused(svc.markAttentionRead(t.db, agent, { attentionIds: Array.from({ length: 201 }, () => randomUUID()) }), 'invalid_input');
+    await refused(svc.markAttentionRead(t.db, agent, { attentionIds: [flag!.id, randomUUID()] }), 'not_found');
+    expect((await svc.listUnreadAttention(t.db, agent)).items[0]!.id).toBe(flag!.id);
+  });
+});
+
 describe('status watching: government emails', () => {
   it('"under review" moves submitted → in_process once, tells the customer, and is idempotent per message', async () => {
     const o = await filed('MA', 2);

@@ -2,7 +2,7 @@
  * Drizzle tables. The SQL in migrations/ is the source of truth (constraints and triggers live there);
  * `schema.test.ts` checks that every column here exists in the migrated database and the other way round.
  */
-import { bigint, boolean, customType, date, integer, jsonb, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, customType, date, integer, jsonb, pgTable, primaryKey, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { ApplicationStatus, FxRate, PriceModifier, ServiceComponent } from '@evisa/core';
 
@@ -412,6 +412,13 @@ export const attentionFlags = pgTable('attention_flags', {
   resolution: text('resolution'),
 });
 
+/** Which staff member has read which flag on the notification bell (0012). Insert-only; read never means resolved. */
+export const attentionReads = pgTable('attention_reads', {
+  attentionId: uuid('attention_id').notNull(),
+  staffId: uuid('staff_id').notNull(),
+  readAt: ts('read_at').notNull().defaultNow(),
+}, (r) => [primaryKey({ columns: [r.attentionId, r.staffId] })]);
+
 export const GOVERNMENT_EMAIL_KINDS = ['received', 'in_process', 'correction', 'approved', 'rejected'] as const;
 export type GovernmentEmailKind = (typeof GOVERNMENT_EMAIL_KINDS)[number];
 
@@ -430,5 +437,5 @@ export const mailboxEvents = pgTable('mailbox_events', {
 export const TABLES = {
   users, staff, orders, applications, filings, filingSteps, documents, checkRuns, checkResults, infoRequests,
   decisions, orderLines, priceSnapshots, payments, refunds, govFeePayments, activityLog, accessLog, consents,
-  countryState, outbox, emailLog, formReports, rateLimits, decisionReasons, servicePriceRules, orderPriceOptions, attentionFlags, mailboxEvents,
+  countryState, outbox, emailLog, formReports, rateLimits, decisionReasons, servicePriceRules, orderPriceOptions, attentionFlags, attentionReads, mailboxEvents,
 } as const;

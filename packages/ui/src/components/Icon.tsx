@@ -83,6 +83,8 @@ const paths = {
     </>
   ),
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  /** Not in the design: the back office's notification button, drawn to the same grid and stroke. */
+  bell: <path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500a2.200 2.200 0 0 0 4 0" />,
   /** Not in the design: added for CopyField, drawn to the same grid and stroke. */
   copy: (
     <>

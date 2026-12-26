@@ -10,8 +10,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { classifySearch } from './lib/search';
 
-const PUBLIC = [/^\/sign-in(\/.*)?$/, /^\/invite\/[^/]+$/, /^\/forgot-password$/, /^\/reset-password\/[^/]+$/, /^\/robots\.txt$/, /^\/api\/jobs\/status-watcher$/];
+const PUBLIC = [/^\/sign-in(\/.*)?$/, /^\/invite\/[^/]+$/, /^\/forgot-password$/, /^\/reset-password\/[^/]+$/, /^\/robots\.txt$/, /^\/api\/jobs\/status-watcher$/, /^\/api\/notifications$/];
 // The jobs route has no staff session: it answers only to its own bearer secret (404 otherwise).
+// The notifications route answers 401 by itself without a staff session: a page's script asks, so a redirect to sign-in is no use.
 const SESSION_COOKIES = ['bo_session', '__Secure-bo_session'];
 const TWO_FACTOR_COOKIES = ['bo_two_factor', '__Secure-bo_two_factor'];
 /** Same rule as `lib/auth.ts`: every `bo_` cookie is Secure when the app is served over https (review N5). */

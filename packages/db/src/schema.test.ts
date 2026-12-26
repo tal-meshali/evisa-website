@@ -19,7 +19,7 @@ describe('schema', () => {
     // Owner view: the application role cannot even see schema_migrations.
     const { rows } = await oq(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`);
     const names = rows.map((r) => r.table_name).sort();
-    expect(names).toEqual([...CONTRACT_TABLES, 'form_reports', 'rate_limits', 'decision_reasons', 'schema_migrations', 'service_price_rules', 'order_price_options', 'attention_flags', 'mailbox_events'].sort());
+    expect(names).toEqual([...CONTRACT_TABLES, 'form_reports', 'rate_limits', 'decision_reasons', 'schema_migrations', 'service_price_rules', 'order_price_options', 'attention_flags', 'attention_reads', 'mailbox_events'].sort());
   });
 
   it('Drizzle tables and the migrated database have the same columns', async () => {
@@ -214,6 +214,12 @@ describe('the automatic flow (0011)', () => {
     await flag('email_unmatched', mid, null);
     await expect(flag('email_unmatched', mid, null)).rejects.toThrow(/attention_flags_basis_once/);
     await expect(q(`DELETE FROM attention_flags`)).rejects.toThrow(/permission denied/);
+    // Who read a flag: one row per person, never changed or removed by the apps.
+    const read = () => q(`INSERT INTO attention_reads (attention_id, staff_id) SELECT id, $2 FROM attention_flags WHERE basis = $1`, [mid, o.staffId]);
+    await read();
+    await expect(read()).rejects.toThrow(/attention_reads_pkey/);
+    await expect(q(`UPDATE attention_reads SET read_at = now()`)).rejects.toThrow(/permission denied/);
+    await expect(q(`DELETE FROM attention_reads`)).rejects.toThrow(/permission denied/);
     const id = `<${randomUUID()}@portal.example>`;
     await q(`INSERT INTO mailbox_events (message_id, received_at, sender, kind, outcome) VALUES ($1, now(), 'a@portal.example', 'in_process', 'acknowledged')`, [id]);
     await expect(q(`INSERT INTO mailbox_events (message_id, received_at, sender, kind, outcome) VALUES ($1, now(), 'a@portal.example', 'in_process', 'again')`, [id])).rejects.toThrow(/mailbox_events_pkey/);

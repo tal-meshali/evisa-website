@@ -481,7 +481,7 @@ export async function switchCountryAction(_p: FormState, d: FormData): Promise<F
   redirect(`/countries?done=${state}&country=${countryCode}`);
 }
 
-/** A worker says a "needs attention" flag is dealt with, with a short note. Returns to the request, or to the queue for a flag of no request. */
+/** A worker says a "needs attention" flag is dealt with, with a short note. Returns to the request. */
 export async function resolveAttentionAction(_p: FormState, d: FormData): Promise<FormState> {
   const s = await requireStaff();
   const id = str(d, 'attentionId');
@@ -489,11 +489,11 @@ export async function resolveAttentionAction(_p: FormState, d: FormData): Promis
   if (!isUuid(id)) return fail(t('error.generic'));
   if (note.length < 3 || note.length > 300) return fieldFail({ note: t('attention.note.required') });
   const p = place(d);
+  if (!p) return fail(t('error.generic'));
   const r = await settleAttention(s.actor, { attentionId: id, note });
   if (!r.ok) return fail(genericRefusal(r));
   revalidatePath('/applications');
-  if (p) return go(p, isTab(str(d, 'tab')) ? (str(d, 'tab') as Tab) : 'details', { done: 'attention' });
-  redirect('/applications?done=attention');
+  return go(p, isTab(str(d, 'tab')) ? (str(d, 'tab') as Tab) : 'details', { done: 'attention' });
 }
 
 export async function resolveReportAction(_p: FormState, d: FormData): Promise<FormState> {

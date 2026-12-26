@@ -89,6 +89,10 @@ failed check the traveler cannot fix, a government correction, a refusal or fami
 matches nothing, no news after the government's stated time. A worker closes it with a short note. Government
 emails are applied once each (`mailbox_events`, keyed by Message-ID).
 
+Open flags of every kind also show on the back office's notification bell until the staff member reads them
+(`attention_reads`, one row per flag and staff member, insert-only; `listUnreadAttention`, `markAttentionRead`).
+Read is not resolved: it changes nothing for other staff, and the flag keeps its queue task until it is closed.
+
 One function, `transition()` in `@evisa/db`, is the only code that writes `applications.status`. The database
 also refuses `approved`/`rejected` without a decision and `submitted` without a government reference.
 

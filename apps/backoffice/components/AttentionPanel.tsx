@@ -6,10 +6,10 @@ import { t, type MessageKey } from '@/messages/en';
 import { ActionForm, SubmitButton, TextInput } from './forms';
 
 /**
- * Open "needs attention" flags, each with what it is, when it was raised and a "dealt with" form (a short
- * note is required). Shown on the request, and on the queue for flags that belong to no request.
+ * The open "needs attention" flags of a request, each with what it is, when it was raised and a "dealt with" form (a short
+ * note is required). Every open flag also shows on the notification bell until the staff member reads it.
  */
-export function AttentionPanel({ flags, hidden = {} }: { flags: AttentionView[]; hidden?: Record<string, string> }) {
+export function AttentionPanel({ flags, hidden }: { flags: AttentionView[]; hidden: Record<string, string> }) {
   if (!flags.length) return null;
   return (
     <section aria-label={t('queue.task.attention')} className="dv-stack dv-gap-2" data-testid="attention-panel">
