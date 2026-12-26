@@ -60,6 +60,15 @@ first request), so they run with nobody signed in; only the CAPTCHA (and the gov
 Both run once per process and log one `[startup]` line with their modes. They run as the system actors, never
 with a staff session.
 
+## Notifications
+
+The bell at the top right of every page (not in the pop-out) lists the open "needs attention" flags that the
+signed-in person has not read, newest first (`components/NotificationBell.tsx`, `lib/notifications.ts`). "Mark as
+read" and following the request's link take a flag off that person's bell only; the flag stays open, and one that
+belongs to a request is closed with "Dealt with" on the request page. The bell reads `GET /api/notifications` every
+60 seconds while the page is visible, on focus and when opened. That is not a server action and not a page refresh
+on purpose: it neither extends the 30-minute idle window nor writes access-log rows.
+
 ## Tests
 
 ```sh
@@ -106,5 +115,5 @@ server mid-test ("Invalid Server Actions request"); run again when nobody is edi
 - `lib/mapping.ts`, `deadline.ts`, `search.ts`, `refusals.ts`, `detail-view.ts`, `format.ts`: pure, unit-tested.
 - `app/(auth)`: sign-in, code, recovery code, enrol, invite, password reset. `app/(app)`: queue, detail,
   refunds, countries, account. `app/(popout)/filings/[filingId]/assist`: the form sheet in its own window.
-- `app/(app)/orders/actions.ts`: every staff server action; each one checks the session again.
+- `app/(app)/orders/actions.ts`: the staff server actions of the request pages; each one checks the session again.
 - `messages/en.ts`: all copy. `app/backoffice.css`: the `bo-` classes. No inline `style=` (strict CSP).

@@ -20,7 +20,7 @@ import {
   getPricingDetail, listPricing, saveServiceRule, type PricingDetail, type SaveServiceRuleInput,
   issueDocumentLink, listActivity, listFormReports, listStaff, markReady, markSubmitted, overrideCheck, previewInfoRequest, queryQueue,
   recordDecision, recordGovFeePayment, recordRefund, registerDocument, reportFormChanged, requestInfo, resolveFormReport, runChecks, schema,
-  listAttention, raiseAttention, resolveAttention, type AttentionView, type RaiseAttention,
+  listAttention, listUnreadAttention, markAttentionRead, raiseAttention, resolveAttention, type AttentionView, type RaiseAttention,
   applyGovernmentEmail, handledMessages, listWatchedFilings, raiseNoNewsAlarms, WATCHER_ACTOR, type GovernmentEmailInput, type WatchedFiling,
   setCountryState, setGovernmentReference, tickFilingStep, completeMailboxStep, FILER_ID, listFilingsToFile, startAutoFiling,
   type ActivityEntry, type ApplicationDetail, type CheckResultView, type CheckRunView, type Db, type DocumentView, type FilingStepView, type FilingView,
@@ -193,8 +193,10 @@ export const countryStates = (): Promise<Record<string, 'draft' | 'live'>> => ge
 export type { AttentionView };
 /** Open "needs attention" flags of one order, oldest first. */
 export const orderAttention = (actor: StaffActor, orderId: string): Promise<AttentionView[]> => must((d) => listAttention(d, actor, { orderId }));
-/** Open flags that belong to no request: a government email that matches nothing, a mailbox that cannot be read. */
-export const orderlessAttention = (actor: StaffActor): Promise<AttentionView[]> => must((d) => listAttention(d, actor, { orderless: true, limit: 50 }));
+/** The notification bell: open flags this staff member has not read, newest first, and how many there are in all. */
+export const unreadAttention = (actor: StaffActor, limit: number) => must((d) => listUnreadAttention(d, actor, { limit }));
+/** Read is per staff member and never resolves the flag. */
+export const readAttention = (actor: StaffActor, attentionIds: string[]) => run((d) => markAttentionRead(d, actor, { attentionIds }));
 export const settleAttention = (actor: StaffActor, input: { attentionId: string; note: string }) => run((d) => resolveAttention(d, actor, input));
 
 // ---------------------------------------------------------------- actions

@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { Fragment } from 'react';
 import { Button, Chip, Notice, Select } from '@evisa/ui';
-import { AttentionPanel } from '@/components/AttentionPanel';
 import { FilingBrowsersWaiting } from '@/components/queue/FilingBrowsersWaiting';
 import { QueueBoard } from '@/components/queue/QueueBoard';
 import { Refresher } from '@/components/Refresher';
@@ -10,7 +10,6 @@ import { offeredCountries } from '@/lib/countries';
 import { parseQueueFilters, queueQueryString, STATUSES, type QueueFilters } from '@/lib/mapping';
 import { buildQueueView, queueChrome, type QueueView } from '@/lib/queue-view';
 import { classifySearch } from '@/lib/search';
-import { orderlessAttention, type AttentionView } from '@/lib/services';
 import { requireStaff } from '@/lib/session';
 import { t } from '@/messages/en';
 import { assignToMeAction, searchAction } from './actions';
@@ -46,14 +45,14 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
 
   let view: QueueView | null = null;
   let chrome: Awaited<ReturnType<typeof queueChrome>> = { countries: [], staff: [] };
-  const orderless: AttentionView[] = await orderlessAttention(actor).catch(() => []);
   try {
     [view, chrome] = await Promise.all([buildQueueView(actor, f, term, new Date()), queueChrome(actor)]);
   } catch {
     view = null;
   }
 
-  const header = <h1 className="dv-app__title">{t('queue.title')}</h1>;
+  // Keys on what goes to `QueueBoard`: React's development build warns without them when a part streams in late.
+  const header = <h1 key="title" className="dv-app__title">{t('queue.title')}</h1>;
   const agentValue = f.agent ?? '';
   const sortHref = `/applications${queueQueryString({ ...f, sort: 'fileBy', dir: f.sort === 'fileBy' && f.dir === 'asc' ? 'desc' : 'asc', page: 1 })}`;
   const hidden: Record<string, string> = {};
@@ -63,9 +62,8 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   const dash = '–';
 
   const chromeRows = (
-    <>
+    <Fragment key="chrome">
       <FilingBrowsersWaiting />
-      <AttentionPanel flags={orderless} />
       <nav className="bo-tiles" aria-label={t('queue.tiles.label')}>
         <Tile label={t('queue.task.captcha')} value={view ? view.tasks.captcha : dash} tone="warning" to="/applications" current={false} />
         <Tile label={t('queue.task.payment')} value={view ? view.tasks.payment : dash} tone="warning" to="/applications" current={false} />
@@ -110,7 +108,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
           {view?.filtered ? <Link className="dv-btn dv-btn--ghost dv-btn--sm" href="/applications" data-testid="clear-filters">{t('queue.filter.clear')}</Link> : null}
         </form>
       </div>
-    </>
+    </Fragment>
   );
 
   if (!view) {

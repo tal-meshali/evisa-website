@@ -33,6 +33,23 @@ html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--in
 .bo-list--plain { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .bo-pre { margin: 0; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--surface); font-family: var(--font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 320px; overflow: auto; }
 
+/* The bar above every page and the notification bell. The bar sits partly in the page's own top padding. */
+.bo-topbar { display: flex; justify-content: flex-end; margin-block: calc(var(--space-3) * -1) calc(var(--space-2) * -1); }
+.bo-bell { position: relative; }
+.dv-btn.bo-bell__button { position: relative; inline-size: var(--control-height-sm); padding-inline: 0; }
+.bo-bell__badge { position: absolute; inset-block-start: calc(var(--space-2) * -1); inset-inline-end: calc(var(--space-2) * -1); min-inline-size: 20px; padding-inline: var(--space-1); box-sizing: border-box; border-radius: var(--radius-full); background: var(--danger); color: var(--on-brand); font-size: 12px; line-height: 20px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.bo-bell__panel { position: absolute; inset-block-start: calc(100% + var(--space-2)); inset-inline-end: 0; z-index: 20; box-sizing: border-box; inline-size: min(420px, calc(100vw - var(--space-8) - var(--space-4))); max-block-size: min(600px, calc(100dvh - 88px)); display: flex; flex-direction: column; background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); outline: none; }
+.bo-bell__panel:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bo-bell__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); padding-block: var(--space-2); padding-inline: var(--space-4) var(--space-2); border-block-end: 1px solid var(--border); }
+.bo-bell__actions { display: flex; align-items: center; }
+.dv-btn.bo-bell__close { inline-size: var(--control-height-sm); padding-inline: 0; }
+.bo-bell__note { margin: 0; padding: var(--space-2) var(--space-4); border-block-end: 1px solid var(--border); }
+.bo-bell__list { margin: 0; padding: 0; list-style: none; min-block-size: 0; overflow: auto; overscroll-behavior: contain; }
+.bo-bell__item { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
+.bo-bell__item + .bo-bell__item { border-block-start: 1px solid var(--border); }
+.bo-bell__detail { color: var(--ink-muted); overflow-wrap: anywhere; }
+.bo-bell__empty { margin: 0; padding: var(--space-8) var(--space-4); text-align: center; color: var(--ink-muted); }
+
 /* Centered card pages: sign-in, code, enrolment. */
 .bo-auth { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-6) var(--space-4); background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px; }
 .bo-auth__card { inline-size: min(400px, 100%); display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); }

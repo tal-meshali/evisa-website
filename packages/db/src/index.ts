@@ -67,7 +67,10 @@ export {
   type GovernmentEmailInput, type GovernmentEmailKind, type GovernmentEmailOutcome, type WatchedFiling,
 } from './services/watch';
 // Needs attention: what the automation hands to a person.
-export { ATTENTION_KINDS, listAttention, raiseAttention, resolveAttention, type AttentionKind, type AttentionView, type RaiseAttention } from './services/attention';
+export {
+  ATTENTION_KINDS, listAttention, listUnreadAttention, markAttentionRead, raiseAttention, resolveAttention,
+  type AttentionKind, type AttentionView, type RaiseAttention, type UnreadAttention,
+} from './services/attention';
 // Admin and jobs.
 export {
   claimOutbox, completeOutbox, countOpenOrders, getCountryStates, isCountryLive, logEmail, purgeExpired, purgeExpiredAuth, recordStaffAdminEvent,

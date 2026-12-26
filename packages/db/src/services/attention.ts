@@ -4,11 +4,11 @@
  * a correction, or there is no news after the government's stated processing time. One open flag of a kind per
  * request; resolving it is a staff action with a short note. Flags hold wording and ids, never a personal value.
  */
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, notExists } from 'drizzle-orm';
 import type { Actor } from '@evisa/core';
 import type { Db } from '../client';
 import { refuse } from '../errors';
-import { applications, attentionFlags, filings, orders, ATTENTION_KINDS, type AttentionKind } from '../schema';
+import { applications, attentionFlags, attentionReads, filings, orders, ATTENTION_KINDS, type AttentionKind } from '../schema';
 import { cleanSystemText, inTx, knownSensitive, logActivity, needUuid, refuseSensitiveText, requireStaff, requireStaffOrFiler, type Ctx } from './internal';
 
 export { ATTENTION_KINDS, type AttentionKind };
@@ -136,6 +136,54 @@ export function resolveAttention(db: Db, actor: Actor, input: { attentionId: str
     await ctx.tx.update(attentionFlags).set({ resolvedAt: ctx.now, resolvedBy: me.id, resolution: note }).where(eq(attentionFlags.id, flag.id));
     if (flag.orderId) await logActivity(ctx, actor, { action: 'attention.resolved', orderId: flag.orderId, applicationId: flag.applicationId, filingId: flag.filingId, meta: { attentionId: flag.id, kind: flag.kind } });
     return { resolved: true };
+  });
+}
+
+export interface UnreadAttention {
+  /** Newest first, at most `limit`. */
+  items: AttentionView[];
+  /** Every open flag this staff member has not read, also those beyond `limit`. */
+  total: number;
+}
+
+/** The most flags one call lists or marks as read. */
+const READ_MAX = 200;
+
+/**
+ * The notification bell: open flags of every kind, with or without a request, that this staff member has not
+ * read yet, newest first. A resolved flag leaves everyone's list. Staff only. `limit` is 50, at most 200.
+ * Refusals: staff_required, staff_inactive, mfa_required.
+ */
+export function listUnreadAttention(db: Db, actor: Actor, input: { limit?: number } = {}): Promise<UnreadAttention> {
+  return inTx(db, async (ctx) => {
+    const me = await requireStaff(ctx, actor);
+    const unread = and(
+      isNull(attentionFlags.resolvedAt),
+      notExists(ctx.tx.select({ id: attentionReads.attentionId }).from(attentionReads).where(and(eq(attentionReads.attentionId, attentionFlags.id), eq(attentionReads.staffId, me.id)))),
+    );
+    const rows = await ctx.tx.select({ f: attentionFlags, orderNo: orders.publicNo }).from(attentionFlags).leftJoin(orders, eq(orders.id, attentionFlags.orderId))
+      .where(unread).orderBy(desc(attentionFlags.seq)).limit(Math.min(Math.max(1, input.limit ?? 50), READ_MAX));
+    const [all] = await ctx.tx.select({ n: count() }).from(attentionFlags).where(unread);
+    return { items: rows.map((r) => toView(r.f, r.orderNo)), total: all?.n ?? 0 };
+  });
+}
+
+/**
+ * This staff member has read these flags (1 to 200 ids): they leave their own bell only. Reading never resolves
+ * a flag, so a request's task stays in the queue. Marking a flag again, or one resolved meanwhile, changes nothing.
+ * An unknown id refuses the whole call. `marked` counts the flags that were unread until now.
+ * Refusals: staff_required, staff_inactive, mfa_required, invalid_input, not_found.
+ */
+export function markAttentionRead(db: Db, actor: Actor, input: { attentionIds: string[] }): Promise<{ marked: number }> {
+  return inTx(db, async (ctx) => {
+    const me = await requireStaff(ctx, actor);
+    if (!Array.isArray(input.attentionIds) || input.attentionIds.length < 1 || input.attentionIds.length > READ_MAX) return refuse('invalid_input', { field: 'attentionIds' });
+    const ids = [...new Set(input.attentionIds.map((x) => needUuid(x, 'attentionIds').toLowerCase()))];
+    const known = await ctx.tx.select({ id: attentionFlags.id }).from(attentionFlags).where(inArray(attentionFlags.id, ids));
+    if (known.length !== ids.length) refuse('not_found', { what: 'attention' });
+    const rows = await ctx.tx.insert(attentionReads).values(ids.map((attentionId) => ({ attentionId, staffId: me.id, readAt: ctx.now })))
+      .onConflictDoNothing().returning({ id: attentionReads.attentionId });
+    return { marked: rows.length };
   });
 }
 
