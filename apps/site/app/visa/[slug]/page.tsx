@@ -16,43 +16,49 @@ import { activeServiceRule, marketingFees } from '@/lib/quotes';
 import { PriceAdjustments } from '@/components/PriceAdjustments';
 import { productTimeStatement } from '@/lib/governmentTime';
 import { asksHomeAddress } from '@/lib/sections';
-import { plain, plural, t, todayInIsrael } from '@/messages';
+import { knownText } from '@/lib/knownText';
+import { languageAlternates } from '@/i18n/alternates';
+import { getMessages } from '@/messages/server';
+import { messagesFor, todayInIsrael, type Messages } from '@/messages';
 
 const brand = POLICY.brand.name;
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { loc, t } = await getMessages();
   const config = getCountryBySlug((await params).slug);
   if (!config) return {};
-  const country = config.content.name.en;
+  const country = loc(config.content.name);
   const canonical = `/visa/${config.content.slug}`;
-  if (config.availability !== 'offered') return { title: t('meta.country.soon', { country, brand }), alternates: { canonical } };
+  if (config.availability !== 'offered') return { title: t('meta.country.soon', { country, brand }), alternates: await languageAlternates(canonical) };
   const state = (await countryStates())[config.code];
-  const product = config.products[0]!.name.en;
+  const product = loc(config.products[0]!.name);
   return {
     title: t('meta.country', { country, product, brand }),
     description: t('meta.country.description', { country, product }),
-    alternates: { canonical },
+    alternates: await languageAlternates(canonical),
     // A Draft or unverified country is never indexed.
     robots: indexable(config, state) ? undefined : { index: false, follow: false },
   };
 }
 
-function days(n: number): string {
+function days({ plural }: Messages, n: number): string {
   return n % 30 === 0 && n >= 60 ? plural('time.months', n / 30) : plural('time.days', n);
 }
 
 export default async function CountryPage({ params, searchParams }: Props) {
+  const m = await getMessages();
+  const { loc, t, plain, plural } = m;
   const config = getCountryBySlug((await params).slug);
   if (!config) notFound();
   const query = await searchParams;
   const nonce = (await headers()).get('x-nonce') ?? undefined;
-  const country = config.content.name.en;
-  const adjective = config.content.adjective.en;
+  const country = loc(config.content.name);
+  const adjective = loc(config.content.adjective);
   const official = officialUrl(config);
   const pub = publicProjection(config);
   // The site writes its own answers to these three (with links); a config that repeats one is not shown twice.
-  const siteQuestions = new Set([t('faq.official.q'), t('faq.refusal.q'), t('faq.data.q')]);
+  const siteQuestions = new Set((['faq.official.q', 'faq.refusal.q', 'faq.data.q'] as const).map((key) => messagesFor('en').t(key)));
   const faqs = config.content.faqs.filter((f) => !siteQuestions.has(f.q.en));
   const crumb = (
     <nav aria-label={t('country.breadcrumb.label')} className="site-crumb">
@@ -65,7 +71,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
       {
         '@context': 'https://schema.org',
         '@type': 'FAQPage',
-        mainEntity: [{ q: t('faq.official.q'), a: officialAnswer }, ...faqs.map((f) => ({ q: f.q.en, a: f.a.en }))].map((f) => ({
+        mainEntity: [{ q: t('faq.official.q'), a: officialAnswer }, ...faqs.map((f) => ({ q: loc(f.q), a: loc(f.a) }))].map((f) => ({
           '@type': 'Question',
           name: f.q,
           acceptedAnswer: { '@type': 'Answer', text: f.a },
@@ -91,7 +97,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
           <Stack gap={3}>
             <Heading level={1}>{t('country.soon.title', { country })}</Heading>
             <Text size="lead" measure>
-              {config.content.summary.en}
+              {loc(config.content.summary)}
             </Text>
           </Stack>
           <Notice tone="info" title={t('country.soon.notice.title', { country })}>
@@ -112,8 +118,8 @@ export default async function CountryPage({ params, searchParams }: Props) {
               {official ? <Rich k="faq.official.a.soon" params={{ brand, adjective, country }} tags={{ official }} /> : plain('faq.official.a.soon', { brand, adjective, country })}
             </Faq>
             {faqs.map((f) => (
-              <Faq key={f.q.en} question={f.q.en}>
-                {f.a.en}
+              <Faq key={loc(f.q)} question={loc(f.q)}>
+                {loc(f.a)}
               </Faq>
             ))}
           </Stack>
@@ -132,7 +138,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
   const choices = selectableProducts(config.products);
   const product = choices.find((p) => p.code === requestedProduct) ?? choices[0]!;
   const fees = await marketingFees(config, product.code, 1);
-  const adjustments = priceAdjustments(config, (await activeServiceRule(config.code).catch(() => null))?.rule ?? null, fxRates());
+  const adjustments = priceAdjustments(m, config, (await activeServiceRule(config.code).catch(() => null))?.rule ?? null, fxRates());
   const timing = config.timing;
   const illustrative = new Set<string>(timing.illustrative ?? []);
   const today = todayInIsrael();
@@ -148,12 +154,12 @@ export default async function CountryPage({ params, searchParams }: Props) {
     ...(illustrative.has('typicalDecisionDays') ? [] : [{ label: t('country.facts.decision'), value: t('country.facts.decision.value', { workingDays: plural('time.workingDays', timing.typicalDecisionDays) }) }]),
   ];
   // The government's stated processing time (its statement, never our promise; Tal 2026-12-01).
-  const stated = productTimeStatement(adjective, config.products, product.code);
+  const stated = productTimeStatement(m, adjective, config.products, product.code);
   const needs: string[] = [];
   if (timing.passportValidDays > 0 && !illustrative.has('passportValidDays')) {
-    needs.push(t(timing.passportValidFrom === 'arrival' ? 'country.need.passport.arrival' : 'country.need.passport.exit', { period: days(timing.passportValidDays), country }));
+    needs.push(t(timing.passportValidFrom === 'arrival' ? 'country.need.passport.arrival' : 'country.need.passport.exit', { period: days(m, timing.passportValidDays), country }));
   }
-  if (photo) needs.push(photo.photo?.background ? t('country.need.photo', { background: photo.photo.background }) : t('country.need.photo.plain'));
+  if (photo) needs.push(photo.photo?.background ? t('country.need.photo', { background: knownText(m, photo.photo.background) }) : t('country.need.photo.plain'));
   if (passportPage) needs.push(t(passportPage.sentToGovernment ? 'country.need.passportPage.gov' : 'country.need.passportPage.checkOnly'));
   needs.push(t(asksHomeAddress(config.fields) ? 'country.need.answers' : 'country.need.answers.noAddress'));
 
@@ -171,9 +177,9 @@ export default async function CountryPage({ params, searchParams }: Props) {
             </Notice>
           ) : null}
           <Stack gap={3}>
-            <Heading level={1}>{t('country.title', { country, product: product.name.en.replace(/ · /g, '\u00a0· ') })}</Heading>
+            <Heading level={1}>{t('country.title', { country, product: loc(product.name).replace(/ · /g, '\u00a0· ') })}</Heading>
             <Text size="lead" measure>
-              {config.content.summary.en}
+              {loc(config.content.summary)}
             </Text>
             <Text measure>{t('country.private', { brand, adjective })}</Text>
           </Stack>
@@ -214,7 +220,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
               {t('country.who.title')}
             </Heading>
             <Text muted measure>
-              <Rich k="country.who.body" params={{ country, product: product.name.en }} tags={{ change: '/#check' }} />
+              <Rich k="country.who.body" params={{ country, product: loc(product.name) }} tags={{ change: '/#check' }} />
             </Text>
           </Stack>
           <Stack as="section" gap={3} aria-labelledby="need-title">
@@ -233,11 +239,11 @@ export default async function CountryPage({ params, searchParams }: Props) {
               {t('country.faq.title')}
             </Heading>
             <Faq question={t('faq.official.q')} open>
-              <Rich k="faq.official.a" params={{ brand, adjective, product: product.name.en }} tags={official ? { official } : {}} />
+              <Rich k="faq.official.a" params={{ brand, adjective, product: loc(product.name) }} tags={official ? { official } : {}} />
             </Faq>
             {faqs.map((f) => (
-              <Faq key={f.q.en} question={f.q.en}>
-                {f.a.en}
+              <Faq key={loc(f.q)} question={loc(f.q)}>
+                {loc(f.a)}
               </Faq>
             ))}
             <Faq question={t('faq.refusal.q')}>
@@ -247,7 +253,7 @@ export default async function CountryPage({ params, searchParams }: Props) {
           </Stack>
         </Stack>
       </div>
-      {jsonLd(product.name.en)}
+      {jsonLd(loc(product.name))}
     </Main>
   );
 }

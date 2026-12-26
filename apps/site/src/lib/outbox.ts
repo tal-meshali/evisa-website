@@ -7,18 +7,26 @@
  */
 import 'server-only';
 import { SYSTEM_ACTOR } from '@evisa/core';
+import { hebrewFor } from '@evisa/countries';
 import { claimOutbox, completeOutbox, logEmail, type OutboxEvent } from '@evisa/db';
 import { isEmailSafeGovernmentReference, type EmailPayload } from '@evisa/emails';
 import { countries, db } from './data';
 import { absoluteUrl } from './env';
 import { sendEmail } from './mail';
+import { asLocale, DEFAULT_LOCALE, type Locale } from '@/i18n/locale';
+import { messagesFor } from '@/messages';
 
 const TOPICS = ['order.paid', 'info.requested', 'filing.submitted', 'decision.recorded'];
 const TIME_ZONE = 'Asia/Jerusalem';
 
-interface OrderRow { id: string; public_no: string; email: string; country_code: string; paid_on: string | null; file_by: string | null }
+interface OrderRow { id: string; public_no: string; email: string; country_code: string; paid_on: string | null; file_by: string | null; locale: string }
 type OrderEmailKind = 'payment_received' | 'action_needed' | 'filed' | 'decision_ready';
 type Prepared = { [K in OrderEmailKind]: { kind: K; payload: EmailPayload<K> } }[OrderEmailKind];
+
+/** The language the traveler last used the site in. */
+function localeOf(order: OrderRow): Locale {
+  return asLocale(order.locale) ?? DEFAULT_LOCALE;
+}
 
 function signInTo(path: string): string {
   return absoluteUrl(`/sign-in?next=${encodeURIComponent(path)}`);
@@ -26,7 +34,7 @@ function signInTo(path: string): string {
 
 async function orderRow(orderId: string): Promise<OrderRow | undefined> {
   const { rows } = await db().pool.query<OrderRow>(
-    `SELECT id, public_no, email, country_code,
+    `SELECT id, public_no, email, country_code, locale,
             to_char(paid_at AT TIME ZONE $2, 'YYYY-MM-DD') AS paid_on,
             to_char(filing_deadline_at AT TIME ZONE $2, 'YYYY-MM-DD') AS file_by
        FROM orders WHERE id = $1`,
@@ -93,7 +101,8 @@ async function actionNeeded(order: OrderRow, destinationName: string, event: Out
     payload: {
       orderPublicNo: order.public_no,
       destinationName,
-      items: labels.map((fieldLabel) => ({ travelerNo: rows[0]!.position + 1, fieldLabel })),
+      // The event carries the config's English labels.
+      items: labels.map((label) => ({ travelerNo: rows[0]!.position + 1, fieldLabel: (localeOf(order) === 'he' ? hebrewFor(label) : undefined) ?? label })),
       fixUrl: signInTo(`/trips/${order.public_no}/fix/${infoRequestId}`),
     },
   };
@@ -160,13 +169,13 @@ async function run(limit: number): Promise<{ sent: number; failed: number }> {
     try {
       const order = event.orderId ? await orderRow(event.orderId) : undefined;
       const config = order ? countries(order.country_code) : undefined;
-      const prepared = order && config ? await prepare(event, order, config.content.name.en) : undefined;
+      const prepared = order && config ? await prepare(event, order, messagesFor(localeOf(order)).loc(config.content.name)) : undefined;
       if (!order || !prepared) {
         await completeOutbox(db(), actor, { id: event.id, error: 'not_sendable' });
         failed += 1;
         continue;
       }
-      const { id } = await sendEmail(prepared.kind, prepared.payload as never, order.email, order.public_no);
+      const { id } = await sendEmail(localeOf(order), prepared.kind, prepared.payload as never, order.email, order.public_no);
       await logEmail(db(), actor, { orderId: order.id, kind: prepared.kind, toEmail: order.email, outboxId: event.id, status: 'sent', providerMessageId: id });
       await completeOutbox(db(), actor, { id: event.id });
       sent += 1;

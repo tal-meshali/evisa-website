@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '@evisa/ui';
 import { flushAll } from '@/client/saveStore';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 
 const BusyContext = createContext(false);
 
@@ -13,6 +13,7 @@ const BusyContext = createContext(false);
  * Without JavaScript it is a plain form.
  */
 export function FlushForm({ action, children, className, encType }: { action: string; children: ReactNode; className?: string; encType?: string }) {
+  const { t } = useMessages();
   const pass = useRef(false);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);

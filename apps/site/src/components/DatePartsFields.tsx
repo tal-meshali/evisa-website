@@ -1,6 +1,6 @@
 import type { ChangeEvent } from 'react';
 import { Input, Select } from '@evisa/ui';
-import { monthNames, t } from '@/messages';
+import { useMessages } from '#use-messages';
 
 export interface DatePartsValue {
   day: string;
@@ -45,6 +45,7 @@ export function DatePartsFields(props: {
   invalid?: boolean;
   required?: boolean;
 }) {
+  const { monthNames, t } = useMessages();
   const { id, name, value, defaultValue, onPart, invalid } = props;
   // Short names (as a passport prints them) stay readable in a date control a third of the form wide.
   const months = monthNames('short');
@@ -58,7 +59,7 @@ export function DatePartsFields(props: {
         <label className="dv-visually-hidden" htmlFor={`${id}-day`}>
           {t('form.date.day')}
         </label>
-        <Input id={`${id}-day`} name={`${name}.day`} inputMode="numeric" maxLength={2} autoComplete="off" placeholder="DD" invalid={invalid} {...bind('day')} />
+        <Input id={`${id}-day`} name={`${name}.day`} inputMode="numeric" maxLength={2} autoComplete="off" placeholder={t('form.date.day.placeholder')} invalid={invalid} {...bind('day')} />
       </div>
       <div>
         <label className="dv-visually-hidden" htmlFor={`${id}-month`}>
@@ -77,7 +78,7 @@ export function DatePartsFields(props: {
         <label className="dv-visually-hidden" htmlFor={`${id}-year`}>
           {t('form.date.year')}
         </label>
-        <Input id={`${id}-year`} name={`${name}.year`} inputMode="numeric" maxLength={4} autoComplete="off" placeholder="YYYY" invalid={invalid} {...bind('year')} />
+        <Input id={`${id}-year`} name={`${name}.year`} inputMode="numeric" maxLength={4} autoComplete="off" placeholder={t('form.date.year.placeholder')} invalid={invalid} {...bind('year')} />
       </div>
     </div>
   );

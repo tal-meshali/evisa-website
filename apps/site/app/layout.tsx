@@ -8,14 +8,19 @@ import '@fontsource-variable/frank-ruhl-libre/wght.css';
 import '@evisa/ui/styles/index.css';
 import './site.css';
 import { Footer, Header } from '@/components/Chrome';
+import { LocationLanguage } from '@/components/LocationLanguage';
 import { SITE_URL } from '@/lib/env';
-import { t } from '@/messages';
+import { MessagesProvider } from '@/messages/use.client';
+import { getMessages, localeDecision } from '@/messages/server';
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: t('meta.home', { brand: POLICY.brand.name }),
-  description: t('meta.home.description', { brand: POLICY.brand.name }),
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return {
+    metadataBase: new URL(SITE_URL),
+    title: t('meta.home', { brand: POLICY.brand.name }),
+    description: t('meta.home.description', { brand: POLICY.brand.name }),
+  };
+}
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
 /*
@@ -31,18 +36,23 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
  * out of static prerendering (trade-off noted in ASSUMPTIONS.md: no CDN-cached marketing pages).
  */
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  const { t, locale, dir } = await getMessages();
+  const { guessed } = await localeDecision();
   await headers();
   return (
-    <html lang="en" dir="ltr" data-theme="light">
+    <html lang={locale} dir={dir} data-theme="light">
       <body>
-        <a className="site-skip" href="#main">
-          {t('skip')}
-        </a>
-        <PageShell>
-          <Header />
-          {children}
-          <Footer />
-        </PageShell>
+        <MessagesProvider locale={locale}>
+          <a className="site-skip" href="#main">
+            {t('skip')}
+          </a>
+          <PageShell>
+            <Header />
+            {children}
+            <Footer />
+          </PageShell>
+          {guessed ? <LocationLanguage shown={locale} /> : null}
+        </MessagesProvider>
       </body>
     </html>
   );

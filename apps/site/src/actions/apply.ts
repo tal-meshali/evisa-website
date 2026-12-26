@@ -16,8 +16,10 @@ import { fixAnswers, requestedFixFields } from '@/lib/fixAnswers';
 import { isUuid, loadMyOrder } from '@/lib/order';
 import { allowResumeEmail } from '@/lib/ratelimit';
 import { sessionFromHeaders } from '@/lib/session';
+import { getMessages } from '@/messages/server';
 import { POLICY } from '@evisa/core';
 import { offeredCountry } from '@/lib/data';
+
 
 const MAX_KEYS = 80;
 
@@ -95,8 +97,10 @@ export async function sendResumeLinkAction(orderId: string): Promise<'sent' | 't
   if (!result.ok) return 'failed';
   if (!allowResumeEmail(orderId)) return 'tooSoon';
   try {
-    const destinationName = offeredCountry(result.value.countryCode)?.content.name.en;
+    const { loc, locale } = await getMessages();
+    const destinationName = loc(offeredCountry(result.value.countryCode)?.content.name);
     await sendEmail(
+      locale,
       'resume_link',
       { resumeUrl: absoluteUrl(`/sign-in?next=${encodeURIComponent(`/apply/${orderId}/trip`)}`), destinationName, expiresInHours: Math.min(POLICY.retention.unpaidDraftDays * 24, 720) },
       result.value.email,

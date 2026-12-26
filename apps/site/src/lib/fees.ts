@@ -3,7 +3,7 @@
  * server's own lines into the two rows; no fee is computed here. Client-safe (pure).
  */
 import type { FxRate, ServiceComponent } from '@evisa/core';
-import { formatDate, formatMoney, t, travelersCount } from '@/messages';
+import type { Messages } from '@/messages';
 
 export interface FeeLineLike {
   kind: 'government_fee' | 'service_fee';
@@ -39,7 +39,7 @@ export interface FeeView {
   placeholder: boolean;
 }
 
-function subLabel(c: ServiceComponent, count: number): string {
+function subLabel({ t }: Messages, c: ServiceComponent, count: number): string {
   switch (c.code) {
     case 'base': return c.basis.mode === 'base' && c.basis.per === 'order' ? t('fees.sub.base.order') : t('fees.sub.base.traveler', { count });
     case 'minor': return t('fees.sub.minor', { age: c.underAge ?? 0, count });
@@ -50,7 +50,7 @@ function subLabel(c: ServiceComponent, count: number): string {
 }
 
 /** Sum the service sub-lines of all travelers by kind (and threshold), in the server's stacking order. */
-export function serviceSubLines(lines: FeeLineLike[]): ServiceSubLine[] {
+export function serviceSubLines(m: Messages, lines: FeeLineLike[]): ServiceSubLine[] {
   const groups = new Map<string, { first: ServiceComponent; amountMinor: number; count: number }>();
   for (const l of lines) {
     if (l.kind !== 'service_fee') continue;
@@ -62,11 +62,11 @@ export function serviceSubLines(lines: FeeLineLike[]): ServiceSubLine[] {
   }
   // Only the base: nothing to explain.
   if ([...groups.values()].every((g) => g.first.code === 'base')) return [];
-  return [...groups.entries()].map(([key, g]) => ({ key, label: subLabel(g.first, g.count), amountMinor: g.amountMinor }));
+  return [...groups.entries()].map(([key, g]) => ({ key, label: subLabel(m, g.first, g.count), amountMinor: g.amountMinor }));
 }
 
 /** Government lines grouped by child band (ground rule 2: a government row of its own, never mixed with ours). */
-export function governmentSubLines(lines: FeeLineLike[]): ServiceSubLine[] {
+export function governmentSubLines({ t }: Messages, lines: FeeLineLike[]): ServiceSubLine[] {
   const gov = lines.filter((l) => l.kind === 'government_fee');
   if (!gov.some((l) => l.ageBand)) return [];
   const groups = new Map<number, { amountMinor: number; count: number }>();
@@ -89,7 +89,8 @@ export function governmentSubLines(lines: FeeLineLike[]): ServiceSubLine[] {
     }));
 }
 
-export function feeView(input: { lines: FeeLineLike[]; fx: FxRate[]; adjective: string; travelers: number; placeholder: boolean; urgentTrack?: boolean }): FeeView {
+export function feeView(m: Messages, input: { lines: FeeLineLike[]; fx: FxRate[]; adjective: string; travelers: number; placeholder: boolean; urgentTrack?: boolean }): FeeView {
+  const { t, travelersCount } = m;
   const gov = input.lines.filter((l) => l.kind === 'government_fee');
   const service = input.lines.filter((l) => l.kind === 'service_fee');
   const sum = (list: FeeLineLike[]) => list.reduce((n, l) => n + l.amountMinor, 0);
@@ -113,15 +114,15 @@ export function feeView(input: { lines: FeeLineLike[]; fx: FxRate[]; adjective: 
     serviceFee: { kind: 'service_fee', amountMinor: serviceTotal, currency: 'ILS', label: t('fees.service.label'), note: many ? t('fees.service.note.count', { travelers: count }) : t('fees.service.note') },
     total: { amountMinor: govTotal + serviceTotal, currency: 'ILS', label: t('fees.total') },
     rate: original && govTotal > 0 ? (input.fx.find((r) => r.from === original.currency) ?? null) : null,
-    serviceSubLines: serviceSubLines(input.lines),
-    governmentSubLines: governmentSubLines(input.lines),
+    serviceSubLines: serviceSubLines(m, input.lines),
+    governmentSubLines: governmentSubLines(m, input.lines),
     urgentTrack: !!input.urgentTrack,
     placeholder: input.placeholder,
   };
 }
 
 /** The exchange-rate sentence under a fee block: before payment, or on the receipt. */
-export function rateFootnote(view: FeeView, when: 'before' | 'paid'): string | null {
+export function rateFootnote({ t, formatDate, formatMoney }: Messages, view: FeeView, when: 'before' | 'paid'): string | null {
   const { rate } = view;
   const original = view.governmentFee.original;
   if (!rate || !original) return null;

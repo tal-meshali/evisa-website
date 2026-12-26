@@ -1,10 +1,12 @@
-import { attempt, confirmDetails, getOrderCompleteness, recordConsents, startPayment } from '@evisa/db';
+import { attempt, confirmDetails, getOrderCompleteness, recordConsents, setTravelerLocale, startPayment } from '@evisa/db';
 import { db } from '@/lib/data';
 import { absoluteUrl, seeOther } from '@/lib/env';
 import { fxRates } from '@/lib/fx';
 import { gateway } from '@/lib/gateway';
 import { ownedOrderForPost } from '@/lib/handler';
-import { t } from '@/messages';
+import { asLocale } from '@/i18n/locale';
+import { messagesFor } from '@/messages';
+import { getMessages } from '@/messages/server';
 
 /**
  * Pay (DESIGN 2.12): details confirmed (Tal's decision 1), consents, frozen price, charge at the gateway, 303 to its page. Money and status come
@@ -12,6 +14,8 @@ import { t } from '@/messages';
  * service refuses when it differs from the price it freezes. No card data ever reaches this site.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
+  const m = await getMessages();
+  const { t, loc } = m;
   const { orderId } = await params;
   const base = `/apply/${orderId}`;
   const review = `${base}/review`;
@@ -28,19 +32,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
   // One box accepts every declaration and confirms every detail (Tal, 2026-12-26), for the details revision and the
   // declaration versions the page showed. Each is still recorded on its own below.
   if (form.get('acceptTerms') !== 'on') return seeOther(`${review}?e=terms-missing`);
+  // The language the accepted statements were shown in, which may differ from the one another tab switched to since.
+  const shown = messagesFor(asLocale(form.get('lang')) ?? m.locale);
   const revision = Number(form.get('detailsRevision'));
-  const confirmed = await attempt(() => confirmDetails(db(), actor, { orderId, revision: Number.isSafeInteger(revision) ? revision : -1, text: t('review.details.confirm'), locale: 'en' }));
+  const confirmed = await attempt(() => confirmDetails(db(), actor, { orderId, revision: Number.isSafeInteger(revision) ? revision : -1, text: shown.t('review.details.confirm'), locale: shown.locale }));
   if (!confirmed.ok) {
     if (confirmed.code === 'order_paid') return seeOther(`${base}/confirmation`);
     return seeOther(`${review}?e=details-changed`);
   }
-  const consents = config.declarations.map((d) => ({ key: d.key, version: Number(form.get(`declv.${d.key}`)), locale: 'en' as const }));
+  const consents = config.declarations.map((d) => ({ key: d.key, version: Number(form.get(`declv.${d.key}`)), locale: shown.locale }));
   const recorded = await attempt(() => recordConsents(db(), actor, { orderId, consents }));
   if (!recorded.ok || recorded.value.missing.length > 0) return seeOther(`${review}?e=decl`);
 
   const fx = fxRates();
-  const shown = Number(form.get('shownTotalMinor'));
-  const started = await attempt(() => startPayment(db(), actor, { orderId, fx, expectedTotalMinor: Number.isSafeInteger(shown) ? shown : -1, requireDetailsConfirmed: true }));
+  const shownTotal = Number(form.get('shownTotalMinor'));
+  const started = await attempt(() => startPayment(db(), actor, { orderId, fx, expectedTotalMinor: Number.isSafeInteger(shownTotal) ? shownTotal : -1, requireDetailsConfirmed: true }));
   if (!started.ok) {
     if (started.code === 'price_changed') return seeOther(`${review}?e=total`);
     if (started.code === 'consents_missing') return seeOther(`${review}?e=decl`);
@@ -53,7 +59,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
   const gw = gateway();
   if (!gw) return seeOther(`${review}?e=gateway`);
   const { orderPublicNo, payerEmail, price } = started.value;
-  const names = { country: config.content.name.en, product: (config.products.find((p) => p.code === order.productCode) ?? config.products[0]!).name.en };
+  const names = { country: loc(config.content.name), product: loc((config.products.find((p) => p.code === order.productCode) ?? config.products[0]!).name) };
+  // The emails about this order follow the language it was paid in. Payment does not wait on it.
+  const kept = await attempt(() => setTravelerLocale(db(), actor, { orderId, locale: m.locale }));
+  if (!kept.ok) console.error('order language not saved', kept.code);
   try {
     const charge = await gw.createCharge({
       orderPublicNo,
@@ -72,7 +81,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
       successUrl: absoluteUrl(`${base}/pay/return`),
       cancelUrl: absoluteUrl(`${base}/pay/return?back=1`),
       webhookUrl: absoluteUrl('/api/payments/webhook'),
-      locale: 'en',
+      locale: m.locale,
     });
     return seeOther(charge.redirectUrl);
   } catch (error) {

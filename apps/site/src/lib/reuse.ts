@@ -10,7 +10,7 @@
  */
 import { isFieldActive, type Answers, type AnswerValue, type RuleContext } from '@evisa/core';
 import type { PublicField } from '@evisa/countries/public';
-import { validateFields } from './issues';
+import { fieldsPass } from './issues';
 import { asksHomeAddress } from './sections';
 
 export type ReuseId = 'mobile' | 'email' | 'home' | 'stay';
@@ -51,7 +51,7 @@ export function reuseGroups(allFields: readonly PublicField[], others: readonly 
       const ctx = ruleCtx(other.answers);
       const values = Object.fromEntries(group.map((f) => [f.key, !isFieldActive(f as never, ctx) || blank(other.answers[f.key]) ? null : other.answers[f.key]!]));
       // Only a filled, valid and complete answer is worth copying: half an address would clear the rest.
-      if (keys.every((k) => values[k] === null) || validateFields(allFields, group, ctx).length > 0) continue;
+      if (keys.every((k) => values[k] === null) || !fieldsPass(allFields, group, ctx)) continue;
       const known = options.find((o) => sameValues(keys, o.values, values));
       if (known) known.names.push(other.name);
       else options.push({ names: [other.name], values });

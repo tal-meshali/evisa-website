@@ -17,7 +17,7 @@ export const MRZ_UNFILLED_SHAPE = /(?<![A-Z0-9])(?=[A-Z0-9]{18,}(?![A-Za-z0-9]))
 export const DOB_LABEL_SHAPE = /(?:\b(?:date\s+of\s+birth|birth\s*date|birthday|birth|d\.?o\.?b\.?|born)\b|לידה|נולד)/i;
 /** Anything that reads as a calendar date, with `-`, `/`, `.` or spaces between the parts. */
 export const DATE_VALUE_SHAPE =
-  /\b\d{4}[-/.\s]\d{1,2}[-/.\s]\d{1,2}\b|\b\d{1,2}[-/.\s]\d{1,2}[-/.\s]\d{2,4}\b|\b\d{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s*\d{2,4}\b/i;
+  /\b\d{4}[-/.\s]\d{1,2}[-/.\s]\d{1,2}\b|\b\d{1,2}[-/.\s]\d{1,2}[-/.\s]\d{2,4}\b|\b\d{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s*\d{2,4}\b|\b\d{1,2}\s*ב?(?:ינואר|פברואר|מרץ|מרס|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר),?\s*\d{2,4}\b/i;
 /** A date-of-birth label followed on the same line by a value. */
 export const DOB_WITH_VALUE_SHAPE = new RegExp(`${DOB_LABEL_SHAPE.source}[^\\n]{0,20}?(?:[:=]|${DATE_VALUE_SHAPE.source})`, 'i');
 

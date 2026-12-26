@@ -6,9 +6,13 @@ import { SsoButtons } from '@/components/SsoButtons';
 import { SubmitButton } from '@/components/SubmitButton';
 import { currentSession, pendingEmail, safeNext } from '@/lib/session';
 import { ssoNames } from '@/lib/ssoText';
-import { t, type MessageKey } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { type MessageKey } from '@/messages';
 
-export const metadata: Metadata = { title: t('meta.signin', { brand: POLICY.brand.name }), robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { title: t('meta.signin', { brand: POLICY.brand.name }), robots: { index: false, follow: false } };
+}
 
 const ERRORS: Record<string, MessageKey> = {
   wrong: 'signin.code.wrong',
@@ -20,6 +24,8 @@ const ERRORS: Record<string, MessageKey> = {
 };
 
 export default async function SignInCodePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const m = await getMessages();
+  const { t } = m;
   const query = await searchParams;
   const next = safeNext(query.next);
   const email = await pendingEmail();
@@ -30,7 +36,7 @@ export default async function SignInCodePage({ searchParams }: { searchParams: P
   const fromApply = next?.startsWith('/apply/') ?? false;
   const errorKey = query.e ? ERRORS[query.e] : undefined;
   // Locked codes never block the providers (Tal's decision 6): the message offers them when they are on.
-  const providers = ssoNames();
+  const providers = ssoNames(m);
   const errorText = errorKey === 'signin.code.locked' && providers ? t('signin.code.locked.sso', { providers }) : errorKey ? t(errorKey) : null;
   const fieldError = query.e === 'wrong' || query.e === 'expired' || query.e === 'locked' || query.e === 'format';
   return (

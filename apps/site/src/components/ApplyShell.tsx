@@ -3,7 +3,8 @@ import { Backdrop, Card, Heading, Icon, Main, Notice, Split, SplitAside, SplitMa
 import { sendResumeLinkAction } from '@/actions/apply';
 import type { FeeView } from '@/lib/fees';
 import { APPLY_STEPS, type ApplyStep } from '@/lib/order';
-import { formatDate, plain, t, travelersCount, type MessageKey } from '@/messages';
+import { useMessages } from '#use-messages';
+import { type MessageKey } from '@/messages';
 import { Fees } from './Fees';
 import { FlushForm, FlushSubmit } from './FlushForm';
 import { ResumeLinkButton, SaveStatus } from './SaveStatus';
@@ -20,11 +21,12 @@ export interface ShellSummary {
 }
 
 export function SummaryCard({ summary }: { summary: ShellSummary }) {
+  const { t, formatDate, travelersCount } = useMessages();
   const entries = t(`product.entries.${summary.entries}`);
   return (
     <Card gap={3}>
       <Heading level={2} look={3}>
-        {summary.country} {summary.product}
+        {t('country.title', { country: summary.country, product: summary.product })}
       </Heading>
       <Text size="sm" muted>
         {summary.arrivalDate
@@ -38,6 +40,7 @@ export function SummaryCard({ summary }: { summary: ShellSummary }) {
 
 /** Saved line, "Email me a link", signed-in line with Sign out. */
 export function AccountBlock({ orderId, email }: { orderId: string; email: string }) {
+  const { t } = useMessages();
   return (
     <div className="dv-stack dv-gap-3">
       <SaveStatus email={email} signInHref={`/sign-in?next=${encodeURIComponent(`/apply/${orderId}/trip`)}`} />
@@ -68,6 +71,7 @@ export function ApplyShell(props: {
   asideFirst?: boolean;
   children: ReactNode;
 }) {
+  const { t, plain } = useMessages();
   const current = APPLY_STEPS.indexOf(props.step);
   const steps = APPLY_STEPS.map((key, index) => ({
     key,
@@ -97,6 +101,7 @@ export function ApplyShell(props: {
 }
 
 export function FinishFirstNotice({ show }: { show: boolean }) {
+  const { t } = useMessages();
   return show ? (
     <Notice tone="warning" role="status">
       {t('apply.finishFirst')}
@@ -106,6 +111,7 @@ export function FinishFirstNotice({ show }: { show: boolean }) {
 
 /** The "cannot open" state: the same for "not yours" and "does not exist" (DESIGN 1.4). */
 export function NoAccess() {
+  const { t } = useMessages();
   return (
     <Main id="main" topLarge>
       <div className="dv-narrow dv-stack dv-gap-4">

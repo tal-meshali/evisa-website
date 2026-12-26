@@ -23,7 +23,8 @@ import { PENDING_EMAIL_COOKIE, sessionFromHeaders } from '@/lib/session';
 import { normaliseEmail, sendSignInCode } from '@/lib/signin';
 import { tripSections } from '@/lib/tripForm';
 import { ssoNames } from '@/lib/ssoText';
-import { formatDate, t, todayInIsrael } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { todayInIsrael } from '@/messages';
 
 export interface StartState {
   /** Changes on every answer so the form re-initialises with the returned values. */
@@ -34,11 +35,13 @@ export interface StartState {
 }
 
 export async function startApplication(prev: StartState, form: FormData): Promise<StartState> {
+  const m = await getMessages();
+  const { loc, t, formatDate } = m;
   const h = await headers();
   const code = String(form.get('country') ?? '').toUpperCase();
   const config = offeredCountry(code);
   if (!config || (await countryStates())[code] !== 'live') redirect(config ? `/visa/${config.content.slug}?start=unavailable` : '/');
-  const country = config.content.name.en;
+  const country = loc(config.content.name);
   const session = await sessionFromHeaders(h);
   const { fields, allFields, dateKeys } = tripSections(config, { includeEmail: true });
   const { answers, dateProblems } = readAnswers(fields, form);
@@ -53,7 +56,7 @@ export async function startApplication(prev: StartState, form: FormData): Promis
   const exit = typeof answers[dateKeys.exit] === 'string' ? (answers[dateKeys.exit] as string) : null;
 
   const errors: Record<string, string> = {};
-  for (const e of validateFields(allFields, fields, { today, answers, tripAnswers: answers, arrivalDate: arrival ?? undefined, exitDate: exit ?? undefined })) errors[e.key] = e.message;
+  for (const e of validateFields(m, allFields, fields, { today, answers, tripAnswers: answers, arrivalDate: arrival ?? undefined, exitDate: exit ?? undefined })) errors[e.key] = e.message;
   for (const [key, problem] of Object.entries(dateProblems)) errors[key] = t(problem === 'incomplete' ? 'form.date.incomplete' : problem === 'yearDigits' ? 'form.date.yearDigits' : 'form.date.invalid');
   if (!email) errors.email = t(answers.email ? 'rule.email' : 'trip.email.required');
   if (arrival && !errors[dateKeys.arrival]) {
@@ -81,7 +84,7 @@ export async function startApplication(prev: StartState, form: FormData): Promis
   const sent = await sendSignInCode(email, h);
   if (sent === 'limited') return fail(t('country.start.limit'));
   if (sent === 'locked') {
-    const providers = ssoNames();
+    const providers = ssoNames(m);
     return fail(providers ? t('country.start.locked.sso', { providers }) : t('country.start.locked'));
   }
   if (sent === 'failed') return fail(t('signin.sendFailed'));

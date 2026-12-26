@@ -38,6 +38,8 @@ export const orders = pgTable('orders', {
   productCode: text('product_code').notNull(),
   nationality: text('nationality').notNull(),
   configVersion: integer('config_version').notNull(),
+  /** The language the traveler last used on the site; emails about the order are written in it (migration 0013). */
+  locale: text('locale').$type<'en' | 'he'>().notNull().default('en'),
   arrivalDate: date('arrival_date'),
   exitDate: date('exit_date'),
   tripAnswersEnc: bytea('trip_answers_enc'),

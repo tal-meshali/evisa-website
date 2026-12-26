@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { LEGAL_LINKS, Rich } from './Rich';
 
 /**
@@ -23,6 +23,7 @@ export function EmailHint() {
 }
 
 export function DestinationField({ country }: { country: string }) {
+  const { t } = useMessages();
   return (
     <ReadOnlyField label={t('trip.destination')} note={<a href="/#destinations">{t('trip.changeDestination')}</a>}>
       {country}

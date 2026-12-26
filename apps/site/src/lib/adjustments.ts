@@ -9,7 +9,7 @@ import 'server-only';
 import { convertToIls, POLICY, type FxRate, type PriceAdjust, type ServiceRule } from '@evisa/core';
 import { governmentAgeBands, selectableProducts, urgentProductOf, type OfferedCountry } from '@evisa/countries';
 import { governmentTime } from '@/lib/governmentTime';
-import { formatMoney, t } from '@/messages';
+import type { Messages } from '@/messages';
 
 export interface AdjustmentRow {
   key: string;
@@ -31,9 +31,7 @@ export interface PriceAdjustmentsView {
   placeholder: boolean;
 }
 
-const money = (minor: number, currency: string) => formatMoney(minor, currency);
-
-function ils(amountMinor: number, currency: string, fx: readonly FxRate[]): string | undefined {
+function ils({ formatMoney: money }: Messages, amountMinor: number, currency: string, fx: readonly FxRate[]): string | undefined {
   if (currency === 'ILS' || amountMinor === 0) return undefined;
   try {
     return money(convertToIls(amountMinor, currency, fx).amountMinor, 'ILS');
@@ -43,14 +41,15 @@ function ils(amountMinor: number, currency: string, fx: readonly FxRate[]): stri
 }
 
 /** "₪20.00 less", "₪50.00 more", "50% less". */
-function change(adjust: PriceAdjust, each = false): string {
+function change({ t, formatMoney: money }: Messages, adjust: PriceAdjust, each = false): string {
   const signed = adjust.mode === 'flat' ? adjust.amountMinor : adjust.percent;
   const size = adjust.mode === 'flat' ? money(Math.abs(adjust.amountMinor), 'ILS') : `${Math.abs(adjust.percent)}%`;
   const key = signed < 0 ? (each ? 'adjust.less.each' : 'adjust.less') : each ? 'adjust.more.each' : 'adjust.more';
   return t(key, { amount: size });
 }
 
-export function priceAdjustments(config: OfferedCountry, rule: ServiceRule | null, fx: readonly FxRate[], nationality = 'ISR'): PriceAdjustmentsView {
+export function priceAdjustments(m: Messages, config: OfferedCountry, rule: ServiceRule | null, fx: readonly FxRate[], nationality = 'ISR'): PriceAdjustmentsView {
+  const { t, loc, formatMoney: money } = m;
   const products = selectableProducts(config.products);
   const many = products.length > 1;
   const government: AdjustmentRow[] = [];
@@ -63,21 +62,21 @@ export function priceAdjustments(config: OfferedCountry, rule: ServiceRule | nul
       const fee = config.fees.government.find((g) => g.product === product.code && g.nationality === nationality);
       if (!fee) continue;
       const what = track === 'urgent' ? t('adjust.gov.urgent') : urgent ? t('adjust.gov.standard') : t('adjust.gov');
-      const label = many ? t('adjust.gov.product', { product: p.name.en, what }) : what;
+      const label = many ? t('adjust.gov.product', { product: loc(p.name), what }) : what;
       const per = fee.per === 'filing' ? t('adjust.per.filing') : t('adjust.per.traveler');
       const stated = product.governmentProcessing;
       government.push({
         key: `${product.code}:adult`, label,
         value: fee.amount === 0 ? t('adjust.free') : `${money(fee.amount, fee.currency)} ${per}`,
-        ...(ils(fee.amount, fee.currency, fx) ? { ils: ils(fee.amount, fee.currency, fx) } : {}),
-        ...(stated ? { stated: t('adjust.gov.time', { time: governmentTime(stated) }) } : {}),
+        ...(ils(m, fee.amount, fee.currency, fx) ? { ils: ils(m, fee.amount, fee.currency, fx) } : {}),
+        ...(stated ? { stated: t('adjust.gov.time', { time: governmentTime(m, stated) }) } : {}),
       });
       for (const b of governmentAgeBands(fee)) {
         government.push({
           key: `${product.code}:under${b.underAge}`,
           label: t('adjust.gov.band', { what: label, age: b.underAge }),
           value: b.amount === 0 ? t('adjust.free') : `${money(b.amount, fee.currency)} ${per}`,
-          ...(ils(b.amount, fee.currency, fx) ? { ils: ils(b.amount, fee.currency, fx) } : {}),
+          ...(ils(m, b.amount, fee.currency, fx) ? { ils: ils(m, b.amount, fee.currency, fx) } : {}),
         });
       }
     }
@@ -91,12 +90,12 @@ export function priceAdjustments(config: OfferedCountry, rule: ServiceRule | nul
       const rank = { minor: 0, group_size: 1, urgent: 2 } as const;
       return rank[a.kind] - rank[b.kind] || (a.kind === 'minor' && b.kind === 'minor' ? a.underAge - b.underAge : 0) || (a.kind === 'group_size' && b.kind === 'group_size' ? a.minTravelers - b.minTravelers : 0);
     });
-    for (const m of sorted) {
-      if (m.kind === 'minor') service.push({ key: `minor:${m.underAge}`, label: t('adjust.minor', { age: m.underAge }), value: change(m.adjust) });
-      if (m.kind === 'group_size') service.push({ key: `group:${m.minTravelers}`, label: t('adjust.group', { min: m.minTravelers }), value: change(m.adjust, true) });
+    for (const mod of sorted) {
+      if (mod.kind === 'minor') service.push({ key: `minor:${mod.underAge}`, label: t('adjust.minor', { age: mod.underAge }), value: change(m, mod.adjust) });
+      if (mod.kind === 'group_size') service.push({ key: `group:${mod.minTravelers}`, label: t('adjust.group', { min: mod.minTravelers }), value: change(m, mod.adjust, true) });
       // Our urgent amount only exists where the government has an urgent track.
-      if (m.kind === 'urgent' && urgentTrack) {
-        const a = m.adjust;
+      if (mod.kind === 'urgent' && urgentTrack) {
+        const a = mod.adjust;
         service.push({ key: 'urgent', label: t('adjust.urgent'), value: a.mode === 'flat' ? `+${money(a.amountMinor, 'ILS')}` : `+${a.percent}%` });
       }
     }

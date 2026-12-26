@@ -1,6 +1,6 @@
 import { Checkbox } from '@evisa/ui';
 import type { SpecialCategoryNotice } from '@evisa/legal';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { FlushForm, FlushSubmit } from './FlushForm';
 
 /**
@@ -16,6 +16,7 @@ export function SpecialCategoryGate({ notice, orderId, applicationId, state }: {
   /** `required`: posted without the tick. `failed`: the record could not be written. */
   state: 'required' | 'failed' | null;
 }) {
+  const { t, locale } = useMessages();
   const id = `sc-${applicationId}`;
   const msgId = `${id}-msg`;
   return (
@@ -32,6 +33,7 @@ export function SpecialCategoryGate({ notice, orderId, applicationId, state }: {
         </ul>
         <FlushForm action={`/apply/${orderId}/travelers/consent`} className="dv-stack dv-gap-3">
           <input type="hidden" name="applicationId" value={applicationId} />
+          <input type="hidden" name="lang" value={locale} />
           <Checkbox name="agree" value="yes" id={`${id}-agree`} aria-describedby={state ? msgId : undefined}>
             {notice.checkboxLabel}
           </Checkbox>
@@ -54,6 +56,7 @@ export function SpecialCategoryGate({ notice, orderId, applicationId, state }: {
 
 /** One line above the question once the consent is recorded. */
 export function SpecialCategoryRecorded({ applicationId, date }: { applicationId: string; date: string }) {
+  const { t } = useMessages();
   return (
     <p className="dv-msg dv-msg--muted site-field-wide" id={`sc-${applicationId}`} role="status">
       <span>{t('sc.consent.recorded', { date })}</span>

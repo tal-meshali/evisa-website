@@ -1,5 +1,6 @@
 import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { messagesFor } from '@/messages';
 import { appleClientSecret, APPLE_SECRET_SECONDS } from './appleSecret';
 import { productionEnvProblems } from './env.check';
 import { ssoAccountLinking, ssoEnvProblems, ssoErrorKind, ssoFormActionOrigins, ssoProvider, ssoProviders, ssoUserProblem, testIssuer } from './sso.config';
@@ -13,7 +14,7 @@ describe('which providers are on', () => {
   it('none without their variables: no buttons, no extra form-action origin', () => {
     expect(ssoProviders({})).toEqual([]);
     expect(ssoFormActionOrigins({})).toEqual([]);
-    expect(ssoNames({})).toBe('');
+    expect(ssoNames(messagesFor('en'), {})).toBe('');
   });
 
   it('Google needs both its variables; Apple needs all four', () => {
@@ -22,7 +23,7 @@ describe('which providers are on', () => {
     expect(ssoProviders(GOOGLE).map((p) => p.id)).toEqual(['google']);
     expect(ssoProviders({ ...APPLE, APPLE_KEY_ID: '' })).toEqual([]);
     expect(ssoProviders({ ...GOOGLE, ...APPLE }).map((p) => p.id)).toEqual(['google', 'apple']);
-    expect(ssoNames({ ...GOOGLE, ...APPLE })).toBe('Google or Apple');
+    expect(ssoNames(messagesFor('en'), { ...GOOGLE, ...APPLE })).toBe('Google or Apple');
   });
 
   it('form-action allows exactly the providers that are on', () => {

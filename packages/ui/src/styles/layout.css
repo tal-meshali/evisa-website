@@ -35,6 +35,10 @@
   -webkit-mask-image: linear-gradient(to top right, transparent 15%, black 100%);
   mask-image: linear-gradient(to top right, transparent 15%, black 100%);
 }
+[dir="rtl"] .dv-backdrop::before {
+  -webkit-mask-image: linear-gradient(to top left, transparent 15%, black 100%);
+  mask-image: linear-gradient(to top left, transparent 15%, black 100%);
+}
 /* 4. Full-width band on the surface colour */
 .dv-band { background: var(--surface); border-block: 1px solid var(--border); }
 /* 5. Split: main content with an aside that wraps under it when space runs out */

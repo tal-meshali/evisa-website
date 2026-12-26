@@ -20,20 +20,26 @@ import { applyContext, orderDocuments } from '@/lib/order';
 import { requirement } from '@/lib/requirements';
 import { groupFields, RESERVED_KEYS } from '@/lib/sections';
 import { tripSections } from '@/lib/tripForm';
-import { formatDate, formatDateRange, formatList, formatMoney, t, todayInIsrael, travelerName } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { todayInIsrael } from '@/messages';
 
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.review'), country: '', brand: POLICY.brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.review'), country: '', brand: POLICY.brand.name }) };
+}
 type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
 export default async function ReviewPage({ params, searchParams }: Props) {
+  const m = await getMessages();
+  const { loc, formatMoney, t, formatDateRange, travelerName, formatList, formatDate } = m;
   const { orderId } = await params;
   const query = await searchParams;
   const ctx = await applyContext(orderId, 'review');
   if (!ctx) return <NoAccess />;
   const { order, config, product, fees } = ctx;
   const base = `/apply/${order.orderId}`;
-  const country = config.content.name.en;
-  const adjective = config.content.adjective.en;
+  const country = loc(config.content.name);
+  const adjective = loc(config.content.adjective);
   const supportEmail = POLICY.brand.supportEmail;
   const pub = publicProjection(config);
   const documents = (await orderDocuments(ctx.actor, order.orderId)) ?? [];
@@ -58,14 +64,15 @@ export default async function ReviewPage({ params, searchParams }: Props) {
   const rows = (fields: readonly PublicField[], answers: Record<string, unknown>, tripAnswers: Record<string, unknown>): DefinitionItem[] =>
     fields
       .filter((f) => !RESERVED_KEYS.has(f.key) && isFieldActive(f as never, { answers: answers as never, tripAnswers: tripAnswers as never }))
-      .map((f) => ({ field: f, text: displayValue(f, answers[f.key] as never) }))
+      .map((f) => ({ field: f, text: displayValue(m, f, answers[f.key] as never) }))
       .filter((r) => r.text !== '')
+      // <bdi>: an address or a phone number keeps its own order on the Hebrew page.
       // Codes (passport number) read as data; a value with spaces (an address) stays wrappable text, because
       // dv-data never wraps and pushed long addresses out of the card at 390.
-      .map((r) => ({ key: r.field.key, label: r.field.label.en, value: r.text, data: r.field.sensitive && r.field.type !== 'date' && r.field.type !== 'select' && r.field.type !== 'country' && r.field.type !== 'boolean' && !/\s/.test(r.text) }));
+      .map((r) => ({ key: r.field.key, label: loc(r.field.label), value: <bdi>{r.text}</bdi>, data: r.field.sensitive && r.field.type !== 'date' && r.field.type !== 'select' && r.field.type !== 'country' && r.field.type !== 'boolean' && !/\s/.test(r.text) }));
   const trip = tripSections(config, { includeEmail: false });
   const tripRows: DefinitionItem[] = [
-    { key: 'visa', label: t('review.visa'), value: product.name.en },
+    { key: 'visa', label: t('review.visa'), value: loc(product.name) },
     ...(order.arrivalDate && order.exitDate ? [{ key: 'dates', label: t('review.dates'), value: formatDateRange(order.arrivalDate, order.exitDate) }] : []),
     ...rows(trip.fields.filter((f) => f.key !== trip.dateKeys.arrival && f.key !== trip.dateKeys.exit), order.tripAnswers, order.tripAnswers),
     { key: 'email', label: t('review.email'), value: order.email },
@@ -77,7 +84,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
     const value = effectiveAnswers(config.fields, 'traveler', a.answers, { arrivalDate: order.arrivalDate })['occupation'];
     return typeof value === 'string' && value ? [{ key: 'occupation', label: t('review.occupation'), value: <OccupationRow orderId={order.orderId} applicationId={a.applicationId} traveler={name} value={value} /> }] : [];
   };
-  const summary = { country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees };
+  const summary = { country, product: loc(product.name), entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees };
 
   return (
     <ApplyShell
@@ -148,7 +155,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
 
       {order.applications.map((a) => {
         const name = travelerName(a.answers, a.position);
-        const docs = config.documents.filter((d) => documents.some((x) => x.applicationId === a.applicationId && x.kind === d.kind)).map((d) => d.label.en);
+        const docs = config.documents.filter((d) => documents.some((x) => x.applicationId === a.applicationId && x.kind === d.kind)).map((d) => loc(d.label));
         return (
           <Card as="section" key={a.applicationId} aria-labelledby={`review-${a.applicationId}`}>
             <RowBetween>
@@ -168,8 +175,8 @@ export default async function ReviewPage({ params, searchParams }: Props) {
         <UrgentChoice
           orderId={order.orderId} urgent={track.urgent} adjective={adjective} surcharge={surcharge} per={per}
           status={query.urgent === 'saved' || query.urgent === 'failed' ? query.urgent : undefined}
-          standardStated={governmentTimeStatement(adjective, config.products.find((p) => p.code === track.standardProductCode)?.governmentProcessing, 'standard')}
-          urgentStated={track.urgentProductCode ? governmentTimeStatement(adjective, config.products.find((p) => p.code === track.urgentProductCode)?.governmentProcessing, 'urgent') : null}
+          standardStated={governmentTimeStatement(m, adjective, config.products.find((p) => p.code === track.standardProductCode)?.governmentProcessing, 'standard')}
+          urgentStated={track.urgentProductCode ? governmentTimeStatement(m, adjective, config.products.find((p) => p.code === track.urgentProductCode)?.governmentProcessing, 'urgent') : null}
         />
       ) : null}
 
@@ -216,6 +223,7 @@ export default async function ReviewPage({ params, searchParams }: Props) {
               <Rich k="review.refund" tags={LEGAL_LINKS} />
             </Text>
             <AcceptTerms declarations={config.declarations} revision={details.revision} problem={query.e === 'terms-missing' ? 'missing' : query.e === 'details-changed' ? 'changed' : null} />
+            <input type="hidden" name="lang" value={m.locale} />
             <input type="hidden" name="shownTotalMinor" value={fees.total.amountMinor} />
             <Actions stack>
               <LinkButton href={`${base}/documents`} variant="secondary">

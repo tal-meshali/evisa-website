@@ -12,7 +12,7 @@ pnpm --filter @evisa/emails test
 ## renderEmail
 
 ```ts
-renderEmail(kind, payload, brand, context): { subject: string; html: string; text: string }
+renderEmail(kind, payload, brand, context, locale?: 'en' | 'he'): { subject: string; html: string; text: string; locale }
 ```
 
 `brand` is required: `{ name, legalName, companyNumber, address, supportEmail, domain?, placeholder? }`
@@ -29,6 +29,12 @@ interface EmailContext {
   fieldLabels?: string[]       // from the country configs; required for action_needed
 }
 ```
+
+`locale` (default `'en'`) picks the language and direction. The Hebrew builders are in `src/render.he.ts` and hold the
+same blocks as the English ones (tested); change both together. Destination names and field labels are printed as
+given: for a Hebrew email pass Hebrew ones and put them on the allow-lists next to the English. In HTML, order
+numbers, amounts, references, codes and links sit in `<bdi dir="ltr">`; the subject and plain text hold no invisible
+marks. Mailers write the locale as `Content-Language`.
 
 | Channel | Rule |
 |---|---|

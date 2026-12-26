@@ -1,3 +1,5 @@
+import type { Metadata } from 'next';
+import { languageAlternates } from '@/i18n/alternates';
 import { MAX_ORDER_TRAVELERS, POLICY } from '@evisa/core';
 import { Avatar, Card, Heading, Icon, Label, Main, Select, Split, SplitAside, SplitMain, Stack, Text, Tiles } from '@evisa/ui';
 import { DatePartsFields } from '@/components/DatePartsFields';
@@ -8,11 +10,16 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { countryStates, listCountries } from '@/lib/data';
 import { fxRates } from '@/lib/fx';
 import { marketingFees } from '@/lib/quotes';
-import { formatDate, plural, t, travelersCount } from '@/messages';
+import { getMessages } from '@/messages/server';
 
 const brand = POLICY.brand.name;
 
+export async function generateMetadata(): Promise<Metadata> {
+  return { alternates: await languageAlternates('/') };
+}
+
 export default async function HomePage() {
+  const { loc, t, plural, formatDate, travelersCount } = await getMessages();
   const states = await countryStates();
   const all = listCountries();
   const live = all.filter((c) => states[c.code] === 'live');
@@ -21,12 +28,12 @@ export default async function HomePage() {
   const cardFees = await Promise.all(all.map((c) => (c.availability === 'offered' && states[c.code] === 'live' ? marketingFees(c, c.products[0]!.code, 1) : null)));
   const cards: GalleryCard[] = all.map((c, i) => {
     const state = states[c.code]!;
-    const name = c.content.name.en;
+    const name = loc(c.content.name);
     const fees = cardFees[i] ?? null;
     const product = c.availability === 'offered' ? c.products[0]! : null;
     return {
       code: c.code,
-      search: `${name} ${c.content.adjective.en}`.toLowerCase(),
+      search: `${name} ${loc(c.content.adjective)}`.toLowerCase(),
       href: `/visa/${c.content.slug}`,
       body: (
         <div className="dv-gallery__body">
@@ -53,7 +60,7 @@ export default async function HomePage() {
           )}
           <span className="site-card-cta">
             {t('home.card.cta')}
-            <Icon name="arrowRight" size="sm" />
+            <Icon name="arrowRight" size="sm" className="dv-icon--forward" />
           </span>
         </div>
       ),
@@ -86,14 +93,14 @@ export default async function HomePage() {
                   .filter((c) => states[c.code] !== 'comingSoon')
                   .map((c) => (
                     <option key={c.code} value={c.content.slug}>
-                      {c.content.name.en}
+                      {loc(c.content.name)}
                     </option>
                   ))}
                 {all
                   .filter((c) => states[c.code] === 'comingSoon')
                   .map((c) => (
                     <option key={c.code} value={c.content.slug}>
-                      {t('home.check.destination.soon', { country: c.content.name.en })}
+                      {t('home.check.destination.soon', { country: loc(c.content.name) })}
                     </option>
                   ))}
               </Select>
@@ -175,7 +182,7 @@ export default async function HomePage() {
           {example?.fees ? (
             <Card gap={3}>
               <Text size="sm" muted>
-                {t('home.fees.example', { country: example.config.content.name.en, product: example.config.products[0]!.name.en, travelers: travelersCount(2) })}
+                {t('home.fees.example', { country: loc(example.config.content.name), product: loc(example.config.products[0]!.name), travelers: travelersCount(2) })}
               </Text>
               <Fees view={example.fees} />
             </Card>

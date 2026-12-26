@@ -18,7 +18,7 @@ import type { CountryOption } from '@/lib/countryNames';
 import { fieldId, fieldLabel, issueMessage, validateFields } from '@/lib/issues';
 import { sameValues, type ReuseGroup, type ReuseOption } from '@/lib/reuse';
 import { isWide } from '@/lib/sections';
-import { formatDate, loc, plural, t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { DatePartsFields, joinDateParts, splitIsoDate, type DatePartsValue } from './DatePartsFields';
 import { PassportScan, type PassportScanProps, type ScanApplyResult, type ScanRow } from './PassportScan';
 
@@ -130,6 +130,8 @@ interface Note {
 }
 
 export function FormRenderer(props: FormRendererProps) {
+  const m = useMessages();
+  const { t, formatDate, loc, plural } = m;
   const { scope, sections, allFields, save, reload, today, trip, passport } = props;
   const fields = useMemo(() => sections.flatMap((s) => s.fields), [sections]);
   const byKey = useMemo(() => new Map(fields.map((f) => [f.key, f])), [fields]);
@@ -184,9 +186,9 @@ export function FormRenderer(props: FormRendererProps) {
     (key: string, source: Record<string, string>): string | null => {
       const field = byKey.get(key);
       if (!field) return null;
-      return validateFields(allFields, [field], contextOf(source), { supportEmail: props.supportEmail })[0]?.message ?? null;
+      return validateFields(m, allFields, [field], contextOf(source), { supportEmail: props.supportEmail })[0]?.message ?? null;
     },
-    [allFields, byKey, contextOf, props.supportEmail],
+    [m, allFields, byKey, contextOf, props.supportEmail],
   );
 
   const dirtyKeys = useCallback((): string[] => fields.filter((f) => !(f.key in conflictsRef.current) && !same(toAnswer(f, valuesRef.current[f.key] ?? ''), confirmed.current[f.key])).map((f) => f.key), [fields]);
@@ -208,12 +210,12 @@ export function FormRenderer(props: FormRendererProps) {
           const field = byKey.get(key);
           const issue = issues.find((i) => i.fieldKey === key);
           // An empty required field that was just cleared is not shouted at until Continue.
-          next[key] = field && issue && issue.rule !== 'required' ? issueMessage(issue, field, allFields, { supportEmail: props.supportEmail }) : issue && prev[key] ? prev[key] : null;
+          next[key] = field && issue && issue.rule !== 'required' ? issueMessage(m, issue, field, allFields, { supportEmail: props.supportEmail }) : issue && prev[key] ? prev[key] : null;
         }
         return next;
       });
     },
-    [allFields, byKey, props.supportEmail],
+    [m, allFields, byKey, props.supportEmail],
   );
 
   /** Sends the dirty keys. Resolves true when nothing is left unsaved. */
@@ -292,7 +294,7 @@ export function FormRenderer(props: FormRendererProps) {
     })();
     inFlight.current = run;
     return run;
-  }, [save, reload, dirtyKeys, byKey, fields, report, applyServerIssues]);
+  }, [save, reload, dirtyKeys, byKey, fields, report, applyServerIssues, t]);
 
   // Register with the page: Continue flushes through this, "Try again" retries.
   useEffect(() => {
@@ -345,10 +347,19 @@ export function FormRenderer(props: FormRendererProps) {
   useEffect(() => {
     if (!props.showAllErrors) return;
     const ctx = contextOf(valuesRef.current);
-    const found = validateFields(allFields, fields, ctx, { supportEmail: props.supportEmail });
+    const found = validateFields(m, allFields, fields, ctx, { supportEmail: props.supportEmail });
     setErrors((prev) => ({ ...prev, ...Object.fromEntries(found.map((e) => [e.key, e.message])) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.showAllErrors]);
+
+  // The language was switched while the form is open: what was typed stays, the messages on screen change language.
+  const shownIn = useRef(m.locale);
+  useEffect(() => {
+    if (shownIn.current === m.locale) return;
+    shownIn.current = m.locale;
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).map(([key, text]) => [key, text ? messageFor(key, valuesRef.current) : null])));
+    setNotes({});
+  }, [m.locale, messageFor]);
 
   const setValue = (key: string, raw: string) => {
     const next = { ...valuesRef.current, [key]: raw };
@@ -394,9 +405,9 @@ export function FormRenderer(props: FormRendererProps) {
     const rows = scanCandidates(reading).map(([key, value]): ScanRow => {
       const field = byKey.get(key)!;
       const typed = toAnswer(field, valuesRef.current[key] ?? '');
-      return { key, label: fieldLabel(field), value: display(field, value), replaces: typed !== null && !same(typed, toAnswer(field, value)) ? display(field, typed) : undefined };
+      return { key, label: fieldLabel(m, field), value: display(field, value), replaces: typed !== null && !same(typed, toAnswer(field, value)) ? display(field, typed) : undefined };
     });
-    const missing = NOT_IN_MRZ.map((k) => byKey.get(k)).filter((f): f is PublicField => !!f && isFieldActive(f as never, ctx)).map((f) => fieldLabel(f));
+    const missing = NOT_IN_MRZ.map((k) => byKey.get(k)).filter((f): f is PublicField => !!f && isFieldActive(f as never, ctx)).map((f) => fieldLabel(m, f));
     return { rows, missing };
   };
 
@@ -566,7 +577,7 @@ export function FormRenderer(props: FormRendererProps) {
     const extraError = !error && note?.tone === 'error';
     const richHint = props.richHints?.[field.key];
     const hint: ReactNode = richHint ?? loc(field.hint);
-    const label = field.required ? fieldLabel(field) : t('form.optional', { label: fieldLabel(field) });
+    const label = field.required ? fieldLabel(m, field) : t('form.optional', { label: fieldLabel(m, field) });
     const describedBy = [hint ? `${id}-hint` : null, scan ? `${id}-scan` : null, error || note || conflict !== undefined ? `${id}-msg` : null].filter(Boolean).join(' ') || undefined;
     const invalid = !!error || extraError;
     const common = { id, name: field.key, 'aria-describedby': describedBy, 'aria-required': field.required || undefined, invalid };

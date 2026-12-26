@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { formatMinor, marksToHtml, withoutMarks, type Block, type EmailBuilders, type EmailDoc } from './blocks';
 import {
   EmailContentNotAllowedError,
   PassportDataInEmailError,
@@ -8,24 +8,10 @@ import {
   parseAllowedOrigin,
   type PassportDataFinding,
 } from './guard';
-import { emailBrandSchema, emailSchemas, type EmailBrand, type EmailContext, type EmailKind, type EmailPayload, type RenderedEmail } from './types';
+import { buildersHe, PRIVATE_SERVICE_LINE_HE } from './render.he';
+import { emailBrandSchema, emailSchemas, type EmailBrand, type EmailContext, type EmailKind, type EmailLocale, type EmailPayload, type RenderedEmail } from './types';
 
-type Parsed<K extends EmailKind> = z.output<(typeof emailSchemas)[K]>;
-
-/** One email, described once and rendered to both HTML and text so the two cannot drift apart. */
-type Block =
-  | { type: 'p'; text: string }
-  | { type: 'list'; ordered?: boolean; items: string[] }
-  | { type: 'fees'; title: string; rows: { label: string; amount: string; sub?: string }[]; totalLabel: string; total: string }
-  | { type: 'total'; label: string; amount: string }
-  | { type: 'link'; label: string; url: string }
-  | { type: 'code'; label: string; code: string };
-
-interface EmailDoc {
-  subject: string;
-  heading: string;
-  blocks: Block[];
-}
+export { formatMinor };
 
 export const PRIVATE_SERVICE_LINE =
   'is a private service, not a government site. We do not issue visas: the destination government decides every application.';
@@ -39,21 +25,6 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** 12345 -> "₪123.45"; other currencies -> "USD 50.00". Integer arithmetic only. */
-export function formatMinor(amountMinor: number, currency: string): string {
-  let digits = 2;
-  try {
-    digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  } catch {
-    /* unknown code: assume two digits */
-  }
-  const abs = Math.abs(amountMinor).toString().padStart(digits + 1, '0');
-  const whole = (digits ? abs.slice(0, -digits) : abs).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const body = `${whole}${digits ? `.${abs.slice(-digits)}` : ''}`;
-  const text = currency === 'ILS' ? `₪${body}` : `${currency} ${body}`;
-  return amountMinor < 0 ? `-${text}` : text;
-}
-
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** "2026-12-03" -> "3 December 2026". No time-zone maths: calendar dates stay calendar dates. */
 export function formatDate(iso: string): string {
@@ -63,7 +34,7 @@ export function formatDate(iso: string): string {
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-const builders: { [K in EmailKind]: (p: Parsed<K>, brand: EmailBrand) => EmailDoc } = {
+const buildersEn: EmailBuilders = {
   payment_received(p, brand) {
     const gov = p.governmentFeeLines.reduce((s, l) => s + l.amountMinor, 0);
     const svc = p.serviceFeeLines.reduce((s, l) => s + l.amountMinor, 0);
@@ -183,6 +154,8 @@ const builders: { [K in EmailKind]: (p: Parsed<K>, brand: EmailBrand) => EmailDo
   },
 };
 
+const BUILDERS: Record<EmailLocale, EmailBuilders> = { en: buildersEn, he: buildersHe };
+
 const LINK_FIELDS = ['orderUrl', 'fixUrl', 'signInUrl', 'resumeUrl'] as const;
 
 /**
@@ -241,8 +214,14 @@ const S = {
   footer: 'font-size:13px;color:#555555;margin:16px 0 0 0;',
 };
 
-function blockHtml(block: Block): string {
-  const e = escapeHtml;
+const LINK_FALLBACK: Record<EmailLocale, string> = {
+  en: 'If the button does not work, copy this address into your browser:',
+  he: 'אם הכפתור לא עובד, העתיקו את הכתובת הזאת לדפדפן:',
+};
+
+function blockHtml(block: Block, locale: EmailLocale): string {
+  const e = (value: string) => marksToHtml(escapeHtml(value));
+  const ltrOnly = locale === 'he' ? ' dir="ltr"' : '';
   switch (block.type) {
     case 'p':
       return `<p style="${S.p}">${e(block.text)}</p>`;
@@ -265,9 +244,9 @@ function blockHtml(block: Block): string {
     case 'total':
       return `<p style="${S.p}font-size:18px;"><strong>${e(block.label)}: ${e(block.amount)}</strong></p>`;
     case 'link':
-      return `<p style="${S.p}"><a href="${e(block.url)}" style="${S.button}">${e(block.label)}</a></p><p style="${S.p}${S.sub}">If the button does not work, copy this address into your browser:<br>${e(block.url)}</p>`;
+      return `<p style="${S.p}"><a href="${e(block.url)}" style="${S.button}">${e(block.label)}</a></p><p style="${S.p}${S.sub}">${LINK_FALLBACK[locale]}<br>${ltrOnly ? `<bdi${ltrOnly}>${e(block.url)}</bdi>` : e(block.url)}</p>`;
     case 'code':
-      return `<p style="${S.p}">${e(block.label)}:</p><p style="${S.code}">${e(block.code)}</p>`;
+      return `<p style="${S.p}">${e(block.label)}:</p><p style="${S.code}">${ltrOnly ? `<bdi${ltrOnly}>${e(block.code)}</bdi>` : e(block.code)}</p>`;
   }
 }
 
@@ -292,7 +271,13 @@ function blockText(block: Block): string {
   }
 }
 
-function footerLines(brand: EmailBrand): string[] {
+function footerLines(brand: EmailBrand, locale: EmailLocale): string[] {
+  if (locale === 'he')
+    return [
+      `${brand.name} ${PRIVATE_SERVICE_LINE_HE}`,
+      `${brand.legalName}, מספר חברה ${brand.companyNumber}, ${brand.address}`,
+      `שאלות? כתבו אל ${brand.supportEmail}. אל תשלחו פרטי דרכון או מסמכים באימייל.`,
+    ];
   return [
     `${brand.name} ${PRIVATE_SERVICE_LINE}`,
     `${brand.legalName}, company number ${brand.companyNumber}, ${brand.address}`,
@@ -315,12 +300,16 @@ function checkContext(context: EmailContext): void {
  *   `destinationNames`; every `fieldLabel` must be one of `fieldLabels`. Nothing is free text.
  * - Government references and the finished body are scanned for passport-number, MRZ and date-of-birth shapes.
  *
+ * - `locale` picks the language and direction of the email. Destination names and field labels are printed as given, so
+ *   pass Hebrew ones for `he` (and put them on the allow-lists).
+ *
  * Throws `Error` (invalid payload), `EmailContentNotAllowedError` or `PassportDataInEmailError`. No error
  * message contains a payload value.
  */
-export function renderEmail<K extends EmailKind>(kind: K, payload: EmailPayload<K>, brand: EmailBrand, context: EmailContext): RenderedEmail {
+export function renderEmail<K extends EmailKind>(kind: K, payload: EmailPayload<K>, brand: EmailBrand, context: EmailContext, locale: EmailLocale = 'en'): RenderedEmail {
   const schema = emailSchemas[kind];
   if (!schema) throw new Error(`Unknown email kind "${String(kind)}"`);
+  if (!Object.hasOwn(BUILDERS, locale)) throw new Error('renderEmail: locale is "en" or "he"');
   const parsedBrand = emailBrandSchema.safeParse(brand);
   if (!parsedBrand.success) {
     throw new Error('renderEmail needs the brand parameter (name, legalName, companyNumber, address, supportEmail), each one line of text');
@@ -334,27 +323,28 @@ export function renderEmail<K extends EmailKind>(kind: K, payload: EmailPayload<
   }
   checkContent(kind, parsed.data as Record<string, unknown>, context);
 
-  const doc = (builders[kind] as (p: unknown, b: EmailBrand) => EmailDoc)(parsed.data, brand);
+  const doc = (BUILDERS[locale][kind] as (p: unknown, b: EmailBrand) => EmailDoc)(parsed.data, brand);
+  const subject = withoutMarks(doc.subject);
   // Last line of defence: scan the finished body. Links and the sign-in code are left out (a random token
   // can look like anything; links were checked above). The footer is left out too: a company number is digits.
-  const bodyText = [doc.subject, doc.heading, ...doc.blocks.filter((b) => b.type !== 'link' && b.type !== 'code').map(blockText)].join('\n');
+  const bodyText = withoutMarks([subject, doc.heading, ...doc.blocks.filter((b) => b.type !== 'link' && b.type !== 'code').map(blockText)].join('\n'));
   const leaked = findPassportData(bodyText, `${kind} body`);
   if (leaked.length) throw new PassportDataInEmailError(leaked);
-  const footer = footerLines(brand);
+  const footer = footerLines(brand, locale);
 
   const html = `<!doctype html>
-<html lang="en" dir="ltr">
+<html lang="${locale}" dir="${locale === 'he' ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(doc.subject)}</title>
+<title>${escapeHtml(subject)}</title>
 </head>
 <body style="${S.body}">
 <div style="${S.wrap}">
 <div style="${S.card}">
 <p style="${S.p}font-weight:bold;">${escapeHtml(brand.name)}</p>
 <h1 style="${S.h1}">${escapeHtml(doc.heading)}</h1>
-${doc.blocks.map(blockHtml).join('\n')}
+${doc.blocks.map((block) => blockHtml(block, locale)).join('\n')}
 </div>
 <div role="contentinfo">
 ${footer.map((line) => `<p style="${S.footer}">${escapeHtml(line)}</p>`).join('\n')}
@@ -363,6 +353,6 @@ ${footer.map((line) => `<p style="${S.footer}">${escapeHtml(line)}</p>`).join('\
 </body>
 </html>
 `;
-  const text = `${[brand.name, '', doc.heading, '', ...doc.blocks.map(blockText).flatMap((b) => [b, '']), '--', ...footer].join('\n')}\n`;
-  return { subject: doc.subject, html, text };
+  const text = withoutMarks(`${[brand.name, '', doc.heading, '', ...doc.blocks.map(blockText).flatMap((b) => [b, '']), '--', ...footer].join('\n')}\n`);
+  return { subject, html, text, locale };
 }

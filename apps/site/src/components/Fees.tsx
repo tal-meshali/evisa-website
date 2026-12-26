@@ -1,7 +1,7 @@
 import { POLICY } from '@evisa/core';
 import { FeeSummary, Text } from '@evisa/ui';
 import { rateFootnote, type FeeView } from '@/lib/fees';
-import { formatMoney, t } from '@/messages';
+import { useMessages } from '#use-messages';
 
 /**
  * Every price display of the site: always a government fee row and a service fee row from a server quote
@@ -13,7 +13,9 @@ import { formatMoney, t } from '@/messages';
  * government fee row lists its own lines when a government child band applied ("Government fee, child under 12").
  */
 export function Fees({ view, when = 'before', size, showTotal = true, placeholder, compact }: { view: FeeView; when?: 'before' | 'paid'; size?: 'md' | 'sm'; showTotal?: boolean; placeholder?: boolean; compact?: boolean }) {
-  const rate = compact ? null : rateFootnote(view, when);
+  const m = useMessages();
+  const { t, formatMoney } = m;
+  const rate = compact ? null : rateFootnote(m, view, when);
   const subLines = compact ? [] : view.serviceSubLines;
   const govLines = compact ? [] : view.governmentSubLines;
   const governmentFee = govLines.length

@@ -2,7 +2,7 @@
  * Read models and steps the traveler site asked for. Every call checks that the order belongs to the
  * signed-in user (`orders.user_id = actor.id`); anything else is `not_found`.
  */
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   checkApplyWindow, compileValidator, parseMrzTd3, WELL_KNOWN_KEYS, type Actor, type ApplicationStatus, type FxRate, type ValidationIssue,
 } from '@evisa/core';
@@ -194,5 +194,20 @@ export function startPayment(db: Db, actor: Actor, input: { orderId: string; fx:
       refuse('price_changed', { totalMinor: quote.totals.totalMinor, governmentFeeMinor: quote.totals.governmentFeeMinor, serviceFeeMinor: quote.totals.serviceFeeMinor });
     const price = await freezeIn(ctx, actor, order, quote, 'payment.started');
     return { orderPublicNo: order.publicNo, payerEmail: order.email, price };
+  });
+}
+
+/**
+ * The traveler changed the site's language: emails about their orders follow. One order when `orderId` is given
+ * (at payment), else all of theirs. Refusals: traveler_required, invalid_input, not_found.
+ */
+export function setTravelerLocale(db: Db, actor: Actor, input: { locale: 'en' | 'he'; orderId?: string }): Promise<{ changed: number }> {
+  return inTx(db, async (ctx) => {
+    if (actor.kind !== 'traveler') refuse('traveler_required');
+    if (input.locale !== 'en' && input.locale !== 'he') refuse('invalid_input', { field: 'locale' });
+    if (input.orderId) requireOwner(actor, await loadOrder(ctx, { orderId: input.orderId }));
+    const rows = await ctx.tx.update(orders).set({ locale: input.locale })
+      .where(and(eq(orders.userId, actor.id), ne(orders.locale, input.locale), input.orderId ? eq(orders.id, input.orderId) : undefined)).returning({ id: orders.id });
+    return { changed: rows.length };
   });
 }

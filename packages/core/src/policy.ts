@@ -35,7 +35,7 @@ export const POLICY = {
   /** PENDING decision 6: nationalities served at launch. */
   nationalitiesServed: ['ISR'],
   /** PENDING decision 8: languages. */
-  locales: { launch: ['en'], planned: ['he'] },
+  locales: { launch: ['en', 'he'], planned: [] },
   /** Signed file links live this long. */
   fileLinkSeconds: 60,
 } as const;

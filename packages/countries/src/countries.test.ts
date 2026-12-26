@@ -316,6 +316,9 @@ describe.each(CODES)('%s against its sources', (code) => {
   });
 });
 
+/** Without the Hebrew the registry adds, to compare with the source files. */
+const english = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key, v) => (key === 'he' ? undefined : v))) as T;
+
 describe('fields', () => {
   it('shared fields are identical in every country apart from the official mapping and the ones left out', () => {
     const all = OfferedCountry.shape.fields.parse(clone(SHARED_FIELDS));
@@ -330,7 +333,7 @@ describe('fields', () => {
     for (const c of offered) {
       const expected = all.filter((f) => !leftOut[c.code]?.includes(f.key)).map((f) => bare(c, f));
       const shared = c.fields.filter((f) => f.scope === 'shared').map(({ official: _o, ...rest }) => bare(c, rest));
-      expect(shared, c.code).toEqual(expected);
+      expect(english(shared), c.code).toEqual(expected);
       expect(c.fields.slice(0, shared.length).every((f) => f.scope === 'shared'), `${c.code} shared first`).toBe(true);
     }
     expect([...SHARED_FIELD_KEYS]).toEqual(

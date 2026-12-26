@@ -1,8 +1,9 @@
 import { Heading, Stack, Text } from '@evisa/ui';
 import type { AdjustmentRow, PriceAdjustmentsView } from '@/lib/adjustments';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 
 function FeeTable({ id, caption, rows, kind }: { id: string; caption: string; rows: AdjustmentRow[]; kind: 'government_fee' | 'service_fee' }) {
+  const { t } = useMessages();
   return (
     <table className="site-price-table" data-fee-table={kind}>
       <caption id={id}>{caption}</caption>
@@ -40,6 +41,7 @@ export function PriceAdjustments({ code, adjective, view, headingLevel = 3, plac
   /** False where a fee block right above already shows the sample-fee note. */
   placeholderNote?: boolean;
 }) {
+  const { t } = useMessages();
   const base = `adjust-${code.toLowerCase()}`;
   return (
     <Stack as="section" gap={3} aria-labelledby={`${base}-title`} data-testid={`adjustments-${code}`}>

@@ -1,5 +1,5 @@
 import { Icon } from '@evisa/ui';
-import { plural, t } from '@/messages';
+import { useMessages } from '#use-messages';
 
 export interface SummaryItem {
   /** Id of the control (or tile) the link moves focus to. */
@@ -13,6 +13,7 @@ export interface SummaryItem {
  * takes focus (autoFocus on a tabindex=-1 block), and each item links to its control.
  */
 export function ErrorSummary({ items, plainItems }: { items: SummaryItem[]; plainItems?: (string | { text: string; targetId: string })[] }) {
+  const { plural, t } = useMessages();
   const count = items.length + (plainItems?.length ?? 0);
   if (count === 0) return null;
   return (

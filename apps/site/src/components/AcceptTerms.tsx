@@ -1,6 +1,6 @@
 import { Checkbox, Heading, Icon, Text } from '@evisa/ui';
 import type { Declaration } from '@evisa/countries';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { LEGAL_LINKS, Rich } from './Rich';
 import { TermsLink } from './TermsLink.client';
 
@@ -15,6 +15,7 @@ const BOX_ID = 'accept-terms';
  * the answers changed since).
  */
 export function AcceptTerms({ declarations, revision, problem }: { declarations: readonly Declaration[]; revision: number; problem: AcceptTermsProblem }) {
+  const { loc, t } = useMessages();
   const service = declarations.filter((d) => d.source === 'service');
   const government = declarations.filter((d) => d.source === 'government');
   const list = (items: readonly { key: string; text: string }[]) => (
@@ -27,7 +28,7 @@ export function AcceptTerms({ declarations, revision, problem }: { declarations:
       ))}
     </ul>
   );
-  const text = (d: Declaration) => ({ key: d.key, text: d.text.en });
+  const text = (d: Declaration) => ({ key: d.key, text: loc(d.text) });
   const statements = (
     <div className="dv-stack dv-gap-5">
       <Text>{t('review.terms.intro')}</Text>

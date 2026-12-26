@@ -17,9 +17,14 @@ import { fieldId } from '@/lib/issues';
 import { isUuid, loadMyOrder } from '@/lib/order';
 import { groupFields, sectionTitle } from '@/lib/sections';
 import { requireSession } from '@/lib/session';
-import { t, todayInIsrael, travelerName, type MessageKey } from '@/messages';
+import { knownText } from '@/lib/knownText';
+import { getMessages } from '@/messages/server';
+import { todayInIsrael, type MessageKey } from '@/messages';
 
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.fix', { brand: POLICY.brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { robots: { index: false, follow: false }, title: t('meta.fix', { brand: POLICY.brand.name }) };
+}
 type Props = { params: Promise<{ orderNo: string; requestId: string }>; searchParams: Promise<Record<string, string | undefined>> };
 const UPLOAD_ERRORS: Record<string, MessageKey> = { refused: 'upload.server.fallback', failed: 'upload.failed', type: 'upload.server.fallback', size: 'upload.server.fallback' };
 
@@ -29,6 +34,8 @@ const UPLOAD_ERRORS: Record<string, MessageKey> = { refused: 'upload.server.fall
  * calls resolveInfo, which refuses while an item is open. The agent's message is shown as plain text.
  */
 export default async function FixPage({ params, searchParams }: Props) {
+  const m = await getMessages();
+  const { loc, t, travelerName } = m;
   const { orderNo, requestId } = await params;
   const query = await searchParams;
   const session = await requireSession(`/trips/${orderNo}/fix/${requestId}`);
@@ -39,7 +46,7 @@ export default async function FixPage({ params, searchParams }: Props) {
   const requests = await attempt(() => listMyInfoRequests(db(), session.actor, { orderId: order.orderId }));
   const request = requests.ok ? requests.value.find((r) => r.infoRequestId === requestId) : undefined;
   const product = config.products.find((p) => p.code === order.productCode) ?? config.products[0]!;
-  const country = config.content.name.en;
+  const country = loc(config.content.name);
   const base = `/trips/${order.publicNo}/fix/${requestId}`;
 
   if (!request) {
@@ -90,9 +97,9 @@ export default async function FixPage({ params, searchParams }: Props) {
         </nav>
         <Stack gap={2}>
           <Heading level={1}>{t('fix.title')}</Heading>
-          <Text muted>{t('fix.order', { country, product: product.name.en, orderNo: order.publicNo })}</Text>
+          <Text muted>{t('fix.order', { country, product: loc(product.name), orderNo: order.publicNo })}</Text>
         </Stack>
-        {showOpen ? <ErrorSummary items={[]} plainItems={open.map((i) => ({ text: t('fix.item.open', { name, item: i.label.toLowerCase() }), targetId: openTarget(i) }))} /> : null}
+        {showOpen ? <ErrorSummary items={[]} plainItems={open.map((i) => ({ text: t('fix.item.open', { name, item: knownText(m, i.label).toLowerCase() }), targetId: openTarget(i) }))} /> : null}
         {query.e === 'unavailable' ? (
           <Notice tone="danger" role="alert">
             {t('fix.unavailable')}
@@ -109,7 +116,7 @@ export default async function FixPage({ params, searchParams }: Props) {
               {t('fix.message.title')}
             </Heading>
             {/* Plain text only: React escapes it, and the class keeps the agent's line breaks. */}
-            <p className="site-preline">{request.message}</p>
+            <p className="site-preline" dir="auto">{knownText(m, request.message)}</p>
           </Card>
         ) : null}
         <Stack as="section" gap={3} aria-labelledby="fix-traveler">
@@ -119,7 +126,7 @@ export default async function FixPage({ params, searchParams }: Props) {
           <ul className="dv-list-plain dv-stack dv-gap-2">
             {request.items.map((i) => (
               <li key={`${i.type}-${i.key}`} className="dv-row-between">
-                <span>{i.label}</span>
+                <span>{knownText(m, i.label)}</span>
                 {i.replaced ? <InlineStatus tone="ok">{t('fix.item.done')}</InlineStatus> : null}
               </li>
             ))}
@@ -138,7 +145,7 @@ export default async function FixPage({ params, searchParams }: Props) {
                 arrivalDate={order.arrivalDate}
                 exitDate={order.exitDate}
                 today={today}
-                countryOptions={countryOptions()}
+                countryOptions={countryOptions(m.locale)}
                 headingLevel={3}
                 save={saveAnswersAction.bind(null, order.orderId, app.applicationId)}
                 reload={loadFixAnswersAction.bind(null, order.publicNo, requestId)}
@@ -160,8 +167,8 @@ export default async function FixPage({ params, searchParams }: Props) {
                     action={`${base}/upload`}
                     applicationId={app.applicationId}
                     kind={spec.kind}
-                    title={spec.label.en}
-                    hint={spec.hint?.en}
+                    title={loc(spec.label)}
+                    hint={loc(spec.hint)}
                     accept={spec.accept}
                     maxBytes={spec.maxBytes}
                     sentToGovernment={spec.sentToGovernment}

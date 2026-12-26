@@ -17,12 +17,18 @@ import { collectionNotice, specialCategoryNotice } from '@/lib/legal';
 import { applyContext } from '@/lib/order';
 import { reuseGroups } from '@/lib/reuse';
 import { groupFields, sectionTitle } from '@/lib/sections';
-import { formatDate, plural, t, todayInIsrael, travelerName } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { todayInIsrael } from '@/messages';
 
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.travelers'), country: '', brand: POLICY.brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.travelers'), country: '', brand: POLICY.brand.name }) };
+}
 type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
 export default async function TravelersPage({ params, searchParams }: Props) {
+  const m = await getMessages();
+  const { loc, travelerName, t, formatDate, plural } = m;
   const { orderId } = await params;
   const query = await searchParams;
   const ctx = await applyContext(orderId, 'travelers');
@@ -32,8 +38,8 @@ export default async function TravelersPage({ params, searchParams }: Props) {
   const pub = publicProjection(config);
   const travelerFields = pub.fields.filter((f) => f.level === 'traveler');
   const today = todayInIsrael();
-  const country = config.content.name.en;
-  const adjective = config.content.adjective.en;
+  const country = loc(config.content.name);
+  const adjective = loc(config.content.adjective);
   const ruleCtx = (answers: Answers) => ({ today, answers, tripAnswers: order.tripAnswers, arrivalDate: order.arrivalDate ?? undefined, exitDate: order.exitDate ?? undefined });
 
   const rows = order.applications.map((a) => {
@@ -51,7 +57,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
 
   const sections: RendererSection[] = groupFields(travelerFields).map((s) => ({ id: s.id, title: t(sectionTitle(s)), fields: s.fields }));
   const showErrors = query.errors === '1';
-  const errors = showErrors ? validateFields(pub.fields, travelerFields, ruleCtx(selected.app.answers), { supportEmail: POLICY.brand.supportEmail }) : [];
+  const errors = showErrors ? validateFields(m, pub.fields, travelerFields, ruleCtx(selected.app.answers), { supportEmail: POLICY.brand.supportEmail }) : [];
   const scope = selected.app.applicationId;
   // Religion / health questions (Tal's decision A): hidden behind the notice and its box until this traveler's
   // consent is recorded. The server refuses to save them without it either way.
@@ -161,7 +167,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           tone="info"
           title={t('travelers.notice.title')}
           items={[
-            t('travelers.notice.purpose', { country, product: ctx.product.name.en }),
+            t('travelers.notice.purpose', { country, product: loc(ctx.product.name) }),
             t('travelers.notice.recipients', { adjective }),
             t('travelers.notice.required'),
             t('travelers.notice.retention', { days: POLICY.retention.afterTripEndDays }),
@@ -197,7 +203,7 @@ export default async function TravelersPage({ params, searchParams }: Props) {
           arrivalDate={order.arrivalDate}
           exitDate={order.exitDate}
           today={today}
-          countryOptions={countryOptions()}
+          countryOptions={countryOptions(m.locale)}
           headingLevel={2}
           showAllErrors={showErrors}
           save={saveAnswersAction.bind(null, order.orderId, scope)}
