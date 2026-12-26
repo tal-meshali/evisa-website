@@ -11,6 +11,7 @@ import { ma } from './configs/ma';
 import { tz } from './configs/tz';
 import { vn } from './configs/vn';
 import { HISTORY } from './configs/history/index';
+import { addHebrew } from './translations/apply';
 import { ComingSoonCountry, type CountryConfig, OfferedCountry } from './schema';
 import type { CountryConfigInput } from './types';
 
@@ -28,7 +29,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 /**
- * Parse one config against the schema and freeze it. Throws an error that names the country and lists
+ * Parse one config against the schema, add its Hebrew (translations/he.ts) and freeze it. Throws an error that names the country and lists
  * every issue with its path. The schema is chosen from `availability`, so issues keep their paths
  * (parsing the union would report only "Invalid input").
  */
@@ -44,7 +45,7 @@ export function parseCountry(input: unknown): CountryConfig {
     const lines = result.error.issues.map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`);
     throw new Error(`Country config ${typeof code === 'string' ? code : '?'} is invalid:\n${lines.join('\n')}`);
   }
-  return deepFreeze(result.data);
+  return deepFreeze(addHebrew(result.data));
 }
 
 const versionKey = (code: string, version: number): string => `${code.toUpperCase()}@${version}`;

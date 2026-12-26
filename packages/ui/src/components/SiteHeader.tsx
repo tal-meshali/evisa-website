@@ -19,6 +19,8 @@ export interface SiteHeaderProps {
   links: readonly NavLink[];
   /** The button at the end: "My trips". */
   account?: { href: string; label: ReactNode };
+  /** The language switch, before the account button; visible on narrow screens too. */
+  language?: ReactNode;
   navLabel?: string;
   menuLabel?: string;
   linkAs?: LinkComponent;
@@ -28,7 +30,7 @@ export interface SiteHeaderProps {
 }
 
 /** Traveler site header. Must sit inside .dv-page (PageShell): the narrow layout is a container query. */
-export function SiteHeader({ brand, homeHref = '/', links, account, navLabel = 'Main', menuLabel = 'Open menu', linkAs, linkProps, className }: SiteHeaderProps) {
+export function SiteHeader({ brand, homeHref = '/', links, account, language, navLabel = 'Main', menuLabel = 'Open menu', linkAs, linkProps, className }: SiteHeaderProps) {
   const Link: ElementType = linkAs ?? 'a';
   return (
     <header className={cx('dv-site-header', className)}>
@@ -44,6 +46,7 @@ export function SiteHeader({ brand, homeHref = '/', links, account, navLabel = '
           ))}
         </nav>
         <span className="dv-site-header__spacer" />
+        {language}
         {account ? (
           <Link className={buttonClassName({ variant: 'secondary', size: 'sm', tap: true })} href={account.href} {...noStyle(linkProps)}>
             {account.label}

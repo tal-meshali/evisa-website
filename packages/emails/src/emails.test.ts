@@ -21,6 +21,7 @@ import {
   emailSchemas,
   findPassportData,
   renderEmail,
+  toEml,
   type EmailKind,
   type EmailPayload,
   type RenderedEmail,
@@ -272,7 +273,7 @@ describe('decision_ready', () => {
       expect(body).not.toMatch(/approv|grant|reject|refus|denied|declin|congrat|unfortunately|sorry|good news|success|attach/i);
     }
     expect(email).not.toHaveProperty('attachments');
-    expect(Object.keys(email).sort()).toEqual(['html', 'subject', 'text']);
+    expect(Object.keys(email).sort()).toEqual(['html', 'locale', 'subject', 'text']);
   });
 
   it('refuses outcome, reference or file keys', () => {
@@ -541,5 +542,99 @@ describe('review S12: the guard does not trip on legitimate content', () => {
     const { formatMinor } = await import('./index');
     expect(formatMinor(-14900, 'ILS')).toBe('-₪149.00');
     expect(formatMinor(-5000, 'USD')).toBe('-USD 50.00');
+  });
+});
+
+describe('Hebrew emails', () => {
+  const NAMES: Record<string, string> = { Morocco: 'מרוקו', 'Sri Lanka': 'סרי לנקה' };
+  const LABELS: Record<string, string> = { 'Passport photo page': 'עמוד התמונה בדרכון', 'Passport issue date': 'תאריך הנפקת הדרכון', 'Arrival date': 'תאריך ההגעה' };
+  const heCtx = { ...ctx, destinationNames: [...Object.values(NAMES), 'וייטנאם'], fieldLabels: [...Object.values(LABELS), 'תאריך לידה'] };
+  /** The English fixture with the names and labels a Hebrew caller passes. */
+  function fixture<K extends EmailKind>(kind: K): EmailPayload<K> {
+    return JSON.parse(JSON.stringify(EMAIL_FIXTURES[kind]), (_key, v: unknown) => (typeof v === 'string' ? (NAMES[v] ?? LABELS[v] ?? v) : v)) as EmailPayload<K>;
+  }
+  const he = <K extends EmailKind>(kind: K, overrides: Partial<EmailPayload<K>> = {}) => renderEmail(kind, { ...fixture(kind), ...overrides } as EmailPayload<K>, brand, heCtx, 'he');
+  const HE = EMAIL_KINDS.map((kind) => [kind, he(kind)] as const);
+
+  it.each(HE)('%s is right to left, in Hebrew, with no English wording left', (_kind, email) => {
+    expect(email.locale).toBe('he');
+    expect(email.html).toContain('<html lang="he" dir="rtl">');
+    expect(email.subject).toMatch(/[א-ת]/);
+    expect(email.html.match(/<h1/g)).toHaveLength(1);
+    const rest = email.text.replace(/https?:\S+/g, '').replace(/Discovery Visas|\[[A-Z ]+\]|support@example\.test|USD|DV-\d+|MA-EV-\d+/g, '');
+    expect(rest).not.toMatch(/[A-Za-z]/);
+    expect(`${email.subject}${email.text}`).not.toMatch(/אנא|!|undefined/);
+  });
+
+  it.each(HE)('%s has the same blocks as the English', (kind, email) => {
+    const tags = (html: string) => (html.replace(/<bdi[^>]*>|<\/bdi>/g, '').match(/<\/?[a-z0-9]+/g) ?? []).join(' ');
+    expect(tags(email.html)).toBe(tags(render(kind).html));
+    const numbers = (text: string) => (text.match(/\d+/g) ?? []).sort();
+    expect(numbers(email.text)).toEqual(numbers(render(kind).text));
+  });
+
+  it.each(HE)('%s says we are a private service, with the company details', (_kind, email) => {
+    for (const body of [email.text, visible(email.html)]) {
+      expect(body).toContain('Discovery Visas הוא שירות פרטי, לא אתר ממשלתי.');
+      expect(body).toContain('ממשלת היעד מחליטה בכל בקשה');
+      expect(body).toContain('support@example.test');
+    }
+  });
+
+  it.each(HE)('%s has no passport data and no invisible marks', (kind, email) => {
+    for (const [where, text] of Object.entries(surfaces(email))) {
+      expect(text, where).not.toMatch(/[\u2066-\u2069]/);
+      if (kind !== 'sign_in_code') expect(findPassportData(text, where)).toEqual([]);
+    }
+    expect(email.html).not.toMatch(/[\u2066-\u2069]/);
+  });
+
+  it('keeps the two fees in two sections with their own totals', () => {
+    const { html, text } = he('payment_received');
+    expect(html.match(/data-fee-section=/g)).toHaveLength(2);
+    expect(html).toContain('data-fee-section="אגרה ממשלתית"');
+    expect(html).toContain('data-fee-section="דמי שירות"');
+    expect(text).toContain('סך הכול אגרה ממשלתית: ₪365.00');
+    expect(text).toContain('סך הכול דמי שירות: ₪298.00');
+    expect(text).toContain('סך הכול שולם: ₪663.00');
+    expect(text).toContain('ב-1 בדצמבר 2026');
+  });
+
+  it('isolates order numbers, amounts, references, codes and links in HTML', () => {
+    expect(he('payment_received').html).toContain('<bdi dir="ltr">₪663.00</bdi>');
+    const filed = he('filed');
+    expect(filed.html).toContain('<li><bdi dir="ltr">MA-EV-55120</bdi></li>');
+    expect(filed.html).toContain('(הזמנה <bdi dir="ltr">DV-10482</bdi>)');
+    expect(filed.html).toContain('<bdi dir="ltr">https://example.test/trips/DV-10482</bdi>');
+    expect(filed.text).toContain('- MA-EV-55120\n');
+    expect(he('sign_in_code').html).toContain('<bdi dir="ltr">482913</bdi>');
+    expect(he('sign_in_code').subject).not.toContain('482913');
+  });
+
+  it('joins names and counts the Hebrew way', () => {
+    expect(he('filed', { destinationName: 'וייטנאם', travelerCount: 1 }).text).toContain('הבקשה שלכם לווייטנאם עבור נוסע אחד ב-2 בדצמבר 2026');
+    expect(he('resume_link', { expiresInHours: 1 }).text).toContain('בעוד שעה אחת.');
+    expect(renderEmail('decision_ready', EMAIL_FIXTURES.decision_ready, brand, ctx, 'he').text).toContain('בבקשה שלכם ל-Morocco');
+  });
+
+  it('keeps the guards: allow-lists, references, unknown locale', () => {
+    expect(() => he('filed', { destinationName: 'Morocco' })).toThrow(EmailContentNotAllowedError);
+    expect(() => he('filed', { governmentReferences: [{ reference: 'N1234567', checkedNotPassportNumber: true }] })).toThrow(PassportDataInEmailError);
+    expect(he('action_needed', { items: [{ travelerNo: 1, fieldLabel: 'תאריך לידה' }] }).text).toContain('נוסע 1: תאריך לידה');
+    expect(findPassportData('תאריך לידה 3 במרץ 1986', 'x').map((f) => f.kind)).toEqual(['date_of_birth']);
+    expect(() => renderEmail('filed', EMAIL_FIXTURES.filed, brand, ctx, 'fr' as never)).toThrow(/locale/);
+  });
+
+  it('the .eml names the language and splits a long Hebrew subject into encoded words that decode back', async () => {
+    const mailer = new MemoryMailer();
+    const email = he('payment_received');
+    await mailer.send({ ...email, to: 'a@example.test', from: 'b@example.test' });
+    expect(mailer.last()?.locale).toBe('he');
+    const eml = toEml({ ...email, to: 'a@example.test', from: 'b@example.test' }, 'id1', new Date(0));
+    expect(eml).toContain('Content-Language: he');
+    const words = [...eml.slice(0, eml.indexOf('MIME-Version')).matchAll(/=\?UTF-8\?B\?([^?]*)\?=/g)];
+    expect(words.length).toBeGreaterThan(1);
+    expect(words.every((w) => w[0].length <= 75)).toBe(true);
+    expect(words.map((w) => Buffer.from(w[1]!, 'base64').toString('utf8')).join('')).toBe(email.subject);
   });
 });

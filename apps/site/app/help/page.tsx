@@ -1,13 +1,19 @@
 import type { Metadata } from 'next';
+import { languageAlternates } from '@/i18n/alternates';
 import { POLICY } from '@evisa/core';
 import { Heading, Main, Narrow } from '@evisa/ui';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
-import { t, workDays } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { useMessages } from '#use-messages';
 
 const { brand, workWeek } = POLICY;
-export const metadata: Metadata = { title: t('meta.help', { brand: brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { alternates: await languageAlternates('/help'), title: t('meta.help', { brand: brand.name }) };
+}
 
 export default function HelpPage() {
+  const { t, workDays } = useMessages();
   const mail = (text: string) => {
     const [before, after] = text.split(brand.supportEmail);
     return after === undefined ? text : (

@@ -7,6 +7,7 @@ import { orderTravelerCount, type Answers } from '@evisa/core';
 import { attempt, createDraftOrder, saveTripAnswers } from '@evisa/db';
 import { countryStates, db, offeredCountry } from './data';
 import { travelerActor } from './session';
+import { localeDecision } from '@/messages/server';
 import { tripDateKeys } from '@evisa/countries';
 
 export interface StartInput {
@@ -27,8 +28,10 @@ export async function createStartedOrder(input: StartInput): Promise<string | nu
   const travelerCount = orderTravelerCount(input.travelers);
   try {
     const actor = await travelerActor(input.email);
+    // Emails about the order are written in the language the visitor uses the site in.
+    const { locale } = await localeDecision();
     const created = await attempt(() =>
-      createDraftOrder(db(), actor, { countryCode: config.code, productCode: product.code, email: input.email, travelerCount, arrivalDate: date(dateKeys.arrival), exitDate: date(dateKeys.exit), nationality: 'ISR' }),
+      createDraftOrder(db(), actor, { countryCode: config.code, productCode: product.code, email: input.email, travelerCount, arrivalDate: date(dateKeys.arrival), exitDate: date(dateKeys.exit), nationality: 'ISR', locale }),
     );
     if (!created.ok) return null;
     const orderId = created.value.orderId;

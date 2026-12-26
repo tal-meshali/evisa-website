@@ -135,3 +135,26 @@ describe('details confirmation', () => {
     expect(detail.detailsConfirmation.confirmedAt).toBeInstanceOf(Date);
   });
 });
+
+describe('the language of an order (migration 0013)', () => {
+  it('is set at the start, follows the traveler and never touches another traveler', async () => {
+    const mine = await draft();
+    const other = await draft();
+    const locales = async () => {
+      const { rows } = await t.db.pool.query<{ id: string; locale: string }>('SELECT id, locale FROM orders WHERE id = ANY($1)', [[mine.orderId, other.orderId]]);
+      return Object.fromEntries(rows.map((r) => [r.id === mine.orderId ? 'mine' : 'other', r.locale]));
+    };
+    expect(await locales()).toEqual({ mine: 'en', other: 'en' });
+    expect(await svc.setTravelerLocale(t.db, mine.user, { locale: 'he' })).toEqual({ changed: 1 });
+    expect(await svc.setTravelerLocale(t.db, mine.user, { locale: 'he' })).toEqual({ changed: 0 });
+    expect(await locales()).toEqual({ mine: 'he', other: 'en' });
+    await refused(svc.setTravelerLocale(t.db, mine.user, { locale: 'en', orderId: other.orderId }), 'not_found');
+    await refused(svc.setTravelerLocale(t.db, agent, { locale: 'he' }), 'traveler_required');
+    await refused(svc.setTravelerLocale(t.db, mine.user, { locale: 'fr' as 'he' }), 'invalid_input');
+
+    const user: Actor = mine.user;
+    const hebrew = await svc.createDraftOrder(t.db, user, { countryCode: 'MA', productCode: 'tourist-30', email: 'he@example.test', travelerCount: 1, locale: 'he' });
+    const { rows } = await t.db.pool.query('SELECT locale FROM orders WHERE id = $1', [hebrew.orderId]);
+    expect(rows).toEqual([{ locale: 'he' }]);
+  });
+});

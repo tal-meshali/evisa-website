@@ -11,7 +11,8 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import type { Td3Reading } from '@evisa/core';
 import { Actions, Button, FieldMessage, FileButton, Heading, InlineStatus, Notice } from '@evisa/ui';
 import { readPassportMrz, warmUpPassportReader, type ReadProgress } from '@/client/passportOcr';
-import { plural, t, type MessageKey } from '@/messages';
+import { useMessages } from '#use-messages';
+import { type MessageKey } from '@/messages';
 
 export type ScanApplyResult = { ok: true; filled: number } | { ok: false; error: 'notEditable' | 'signedOut' | 'failed' };
 
@@ -59,6 +60,7 @@ async function keepAsPassportPage(file: File, target: NonNullable<PassportScanPr
 }
 
 export function PassportScan(props: PassportScanProps) {
+  const { t, plural } = useMessages();
   const { id } = props;
   const [state, setState] = useState<State>({ kind: 'offer' });
   const busy = state.kind === 'busy';

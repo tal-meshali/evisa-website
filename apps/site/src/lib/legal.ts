@@ -5,15 +5,18 @@ import type { OfferedCountry } from '@evisa/countries';
 import { COLLECTION_NOTICE, getLegalPage, isPublicLegalSlug, listLegalPages, SPECIAL_CATEGORY_NOTICE, type SpecialCategoryNotice } from '@evisa/legal';
 import { countryStates, listCountries, officialUrl } from './data';
 import { absoluteUrl } from './env';
+import { messagesFor, type Locale, type Messages } from '@/messages';
+import { getMessages } from '@/messages/server';
 
 /** Date of the last change to the legal drafts as wired into the site. */
 const LEGAL_LAST_UPDATED = '2026-11-29';
 
-export async function legalParams() {
+export async function legalParams(messages?: Messages) {
+  const { loc } = messages ?? (await getMessages());
   const states = await countryStates();
   const countries = listCountries()
     .filter((c) => states[c.code] === 'live')
-    .map((c) => ({ name: c.content.name.en, officialUrl: officialUrl(c) ?? '' }))
+    .map((c) => ({ name: loc(c.content.name), officialUrl: officialUrl(c) ?? '' }))
     .filter((c) => c.officialUrl);
   return {
     brand: POLICY.brand,
@@ -31,11 +34,11 @@ export async function legalParams() {
 
 export async function legalPage(slug: string) {
   if (!isPublicLegalSlug(slug)) return null;
-  return getLegalPage(slug, (await legalParams()) as never);
+  return getLegalPage(slug, (await legalParams()) as never, { locale: (await getMessages()).locale });
 }
 
 export async function collectionNotice() {
-  return COLLECTION_NOTICE((await legalParams()) as never);
+  return COLLECTION_NOTICE((await legalParams()) as never, (await getMessages()).locale);
 }
 
 export function publicLegalPages() {
@@ -45,10 +48,11 @@ export function publicLegalPages() {
 /**
  * The religion / health notice for a country (Tal's decision A), or null when its form asks neither.
  * Built on the server from the order's own config: the hash stored with the consent is of this exact text,
- * never of anything the browser sent.
+ * never of anything the browser sent. `shown`: the language of the notice a posted consent belongs to.
  */
-export async function specialCategoryNotice(config: OfferedCountry): Promise<SpecialCategoryNotice | null> {
+export async function specialCategoryNotice(config: OfferedCountry, shown?: Locale): Promise<SpecialCategoryNotice | null> {
+  const m = shown ? messagesFor(shown) : await getMessages();
   const categories = [...new Set(config.fields.filter((f) => f.specialCategory && f.level === 'traveler').map((f) => f.specialCategory!.category))];
   if (categories.length === 0) return null;
-  return SPECIAL_CATEGORY_NOTICE((await legalParams()) as never, { countryName: config.content.name.en, categories });
+  return SPECIAL_CATEGORY_NOTICE((await legalParams(m)) as never, { countryName: m.loc(config.content.name), categories, locale: m.locale });
 }

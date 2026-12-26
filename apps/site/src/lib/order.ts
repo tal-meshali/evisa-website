@@ -13,7 +13,8 @@ import { feeView, type FeeView } from './fees';
 import { fxRates } from './fx';
 import { requirement } from './requirements';
 import { requireSession, type SiteSession } from './session';
-import { todayInIsrael } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { todayInIsrael, type Messages } from '@/messages';
 
 export type ApplyStep = 'trip' | 'travelers' | 'documents' | 'review';
 export const APPLY_STEPS: readonly ApplyStep[] = ['trip', 'travelers', 'documents', 'review'];
@@ -64,9 +65,10 @@ export function firstIncompleteStep(steps: Record<ApplyStep, boolean>): ApplySte
 }
 
 export async function orderFees(actor: Actor, order: OrderView, config: OfferedCountry): Promise<FeeView | null> {
+  const m = await getMessages();
   const quote = await attempt(() => quoteOrder(db(), actor, { orderId: order.orderId, fx: fxRates() }));
   if (!quote.ok) return null;
-  return feeView({ lines: quote.value.lines, fx: quote.value.fx, adjective: config.content.adjective.en, travelers: order.applications.length, placeholder: quote.value.servicePlaceholder, urgentTrack: quote.value.government.track === 'urgent' });
+  return feeView(m, { lines: quote.value.lines, fx: quote.value.fx, adjective: m.loc(config.content.adjective), travelers: order.applications.length, placeholder: quote.value.servicePlaceholder, urgentTrack: quote.value.government.track === 'urgent' });
 }
 
 /**
@@ -111,9 +113,9 @@ export async function orderDocuments(actor: Actor, orderId: string): Promise<Doc
 }
 
 /** The receipt: the frozen lines that were charged, never a fresh quote. Null before payment. */
-export function paidFees(order: OrderView, config: OfferedCountry): FeeView | null {
+export function paidFees(m: Messages, order: OrderView, config: OfferedCountry): FeeView | null {
   if (!order.paidAt || !order.price) return null;
-  return feeView({ lines: order.price.lines, fx: order.price.fx, adjective: config.content.adjective.en, travelers: new Set(order.price.lines.map((l) => l.travelerRef)).size, placeholder: order.price.serviceRule.placeholder, urgentTrack: order.price.government.track === 'urgent' });
+  return feeView(m, { lines: order.price.lines, fx: order.price.fx, adjective: m.loc(config.content.adjective), travelers: new Set(order.price.lines.map((l) => l.travelerRef)).size, placeholder: order.price.serviceRule.placeholder, urgentTrack: order.price.government.track === 'urgent' });
 }
 
 const ORDER_NO = /^DV-\d{5,12}$/;

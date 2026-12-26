@@ -16,6 +16,8 @@ import {
   SPECIAL_CATEGORY_NOTICE,
   SPECIAL_CATEGORY_NOTICE_VERSION,
 } from './index';
+import * as EN from './pages/public';
+import * as HE from './pages/public.he';
 
 /** The same shape and values as POLICY in @evisa/core today: placeholders and open decisions included. */
 const POLICY_LIKE: LegalParams = {
@@ -623,3 +625,108 @@ describe('SPECIAL_CATEGORY_NOTICE (Tal, 2026-11-30: religion and health answers 
     expect(notice.markdown).toContain(notice.items.specialCategories);
   });
 });
+
+describe('Hebrew', () => {
+  const PUBLIC = listLegalPages('public').map((p) => p.slug);
+  const TEMPLATES = [
+    ['terms', EN.TERMS, HE.TERMS_HE], ['privacy', EN.PRIVACY, HE.PRIVACY_HE], ['refunds', EN.REFUNDS, HE.REFUNDS_HE], ['pricing', EN.PRICING, HE.PRICING_HE],
+    ['sub-processors', EN.SUB_PROCESSORS, HE.SUB_PROCESSORS_HE], ['accessibility', EN.ACCESSIBILITY, HE.ACCESSIBILITY_HE],
+    ['not-government', EN.NOT_GOVERNMENT, HE.NOT_GOVERNMENT_HE], ['collection-notice', EN.COLLECTION_NOTICE_PAGE, HE.COLLECTION_NOTICE_PAGE_HE],
+  ] as const;
+  const he = (slug: LegalSlug, params: LegalParams) => getLegalPage(slug, params, { locale: 'he' });
+  /** Kind of every line: heading level, bullet, numbered item, bold lead, table row or text. */
+  const shape = (md: string) => md.split('\n').filter(Boolean).map((l) => /^(#+ \d*|- (?=\*\*)|- |\d+\. |\*\*|\|)/.exec(l)?.[0].trim() ?? 'text');
+  const tokens = (md: string) => (md.match(/\[[A-Z][A-Z0-9_]*\]/g) ?? []).sort();
+  const lineTokens = (md: string) => md.split('\n').filter(Boolean).map((l) => tokens(l).join());
+
+  it('covers every public page', () => {
+    expect(TEMPLATES.map(([slug]) => slug)).toEqual(PUBLIC);
+  });
+
+  it.each(TEMPLATES)('%s has the same sections, lists and tokens as the English, line by line', (_slug, en, hebrew) => {
+    expect(shape(hebrew)).toEqual(shape(en));
+    expect(lineTokens(hebrew)).toEqual(lineTokens(en));
+    expect(hebrew.match(/\*\*/g)?.length).toBe(en.match(/\*\*/g)?.length);
+  });
+
+  it.each(PUBLIC.flatMap((slug) => [[slug, 'policy placeholders', POLICY_LIKE], [slug, 'full parameters', FULL]] as const))('%s with %s leaves the same items open', (slug, _name, params) => {
+    const page = he(slug, params);
+    expect(page.pending).toEqual(getLegalPage(slug, params).pending);
+    for (const item of page.pending) expect(page.markdown).toContain(item.token);
+    expect(page.banner).toBe('טיוטה, לא נבדקה על ידי עורך דין');
+    expect(page.markdown.startsWith(`> **${page.banner}.**`)).toBe(true);
+    expect(page.title).toMatch(/[א-ת]/);
+    expect(page.markdown).toContain(`# ${page.title}`);
+    expect(page.markdown).toContain('אנחנו לא מנפיקים ויזות');
+  });
+
+  it.each(PUBLIC)('%s states the same numbers and has no English wording left', (slug) => {
+    const numbers = (md: string) => (md.replace(/https?:\S+/g, '').match(/\d+/g) ?? []).sort();
+    const md = he(slug, FULL).markdown;
+    expect(numbers(md)).toEqual(numbers(getLegalPage(slug, FULL).markdown));
+    // Values the caller passes in are in whatever language the caller gave.
+    const ours = md.replace(/(Approved test|Test) wording[^.]*\./g, '').replace('the European Union (Frankfurt, Germany)', '');
+    expect(ours).not.toMatch(/\b(the|we|you|and|government|days|years|fee)\b/i);
+    expect(md).not.toMatch(/!|אנא/);
+  });
+
+  it('promises no more than the English: no guarantees, refunds as the policy says', () => {
+    const terms = he('terms', FULL).markdown;
+    expect(terms).toContain('אנחנו לא מבטיחים אישור');
+    expect(terms).toContain('זמני ההגשה שלנו הם יעדים');
+    const refunds = he('refunds', FULL).markdown;
+    expect(refunds).toContain('דמי השירות נשארים אצלנו');
+    expect(refunds).toContain('אם הממשלה גובה את האגרה שוב על ההגשה השנייה, אתם משלמים');
+    expect(refunds).toContain('עד 13% מהאגרה הממשלתית');
+    expect(he('refunds', { ...FULL, refunds: { ...FULL.refunds, onGovernmentRefusal: 'something_new' } }).markdown).toContain('[PENDING TAL: refund rule on government refusal');
+  });
+
+  it('writes dates, periods and unconfirmed markers in place', () => {
+    expect(he('terms', FULL).markdown).toContain('עדכון אחרון: 1 בדצמבר 2026');
+    expect(he('privacy', FULL).markdown).toContain('נמחקים 41 ימים אחרי סיום הנסיעה');
+    expect(he('privacy', POLICY_LIKE).markdown).toMatch(/נמחקים 30 ימים \[PENDING TAL: confirm the retention periods/);
+    expect(he('privacy', { ...FULL, retention: { ...FULL.retention, afterTripEndDays: undefined as never } }).markdown).not.toMatch(/confirm the retention/);
+  });
+
+  it('internal documents stay English', () => {
+    expect(getLegalPage('breach-runbook', FULL, { audience: 'internal', locale: 'he' })).toEqual(getLegalPage('breach-runbook', FULL, { audience: 'internal' }));
+    expect(listLegalPages('internal', 'he')).toEqual(listLegalPages('internal'));
+    expect(listLegalPages('public', 'he').every((p) => /[א-ת]/.test(p.title))).toBe(true);
+  });
+
+  it('collection notice, private-service line and special-category notice', () => {
+    const notice = COLLECTION_NOTICE(FULL, 'he');
+    expect(notice.contentHash).toBe(he('collection-notice', FULL).contentHash);
+    expect(notice.contentHash).not.toBe(COLLECTION_NOTICE(FULL).contentHash);
+    expect(Object.keys(notice.items)).toEqual(Object.keys(COLLECTION_NOTICE(FULL).items));
+    for (const text of Object.values(notice.items)) expect(text).toMatch(/[א-ת]/);
+    expect(notGovernmentLine('X $& Y', 'he')).toBe('X $& Y הוא שירות פרטי, לא אתר ממשלתי. אנחנו לא מנפיקים ויזות: ממשלת היעד היא שמחליטה.');
+
+    const input = { countryName: 'וייטנאם', categories: ['religion', 'health'] as const, locale: 'he' as const };
+    const sc = SPECIAL_CATEGORY_NOTICE(FULL, input);
+    const en = SPECIAL_CATEGORY_NOTICE(FULL, { countryName: 'Vietnam', categories: ['religion', 'health'] });
+    expect(sc.version).toBe(en.version);
+    expect(sc.contentHash).toBe(contentHash(sc.markdown));
+    expect(Object.keys(sc.items)).toEqual(Object.keys(en.items));
+    expect(shape(sc.markdown)).toEqual(shape(en.markdown));
+    expect(sc.pending).toEqual(en.pending);
+    expect(sc.items.what).toContain('הדת ומצב החיסון');
+    expect(sc.items.draftNotice).toContain('[LEGAL REVIEW]');
+  });
+
+  it('did not change a byte of the English pages: consent records hold their hashes', () => {
+    // Update these only together with an intended change to the English wording.
+    for (const [key, hash] of Object.entries(ENGLISH_HASHES)) expect(getLegalPage(key.split(' ')[1] as LegalSlug, FULL).contentHash, key).toBe(hash);
+  });
+});
+
+const ENGLISH_HASHES: Record<string, string> = {
+  'FULL terms': '68a2278731adb2ed17849228a2977a30113037de7c0478a6d8a44f8aceeb8226',
+  'FULL privacy': 'e93c64bb8534e049f9bc13003fada886713ab7bc4b9222cdec0724ca8c7c099a',
+  'FULL refunds': '5469b5e48d65b727b05e209b7586c66fb85966cab26cc017f83a4b43ac4fb032',
+  'FULL pricing': '8181945532aa37b094678dd08bf6d26192b0b3b4a24f3934892478eac3a1e379',
+  'FULL sub-processors': '5d8f9782b66d9b9b0dc4623e0892f7455639cc431358c7e390e35c25714be93c',
+  'FULL accessibility': 'd1e874ee017d4215e2ba7e1c1f44c03739a5d4b801f08f305036f5e480c0a14f',
+  'FULL not-government': '1ba50d122527d6c144930d519f5c874a8ac0208de5707a5ceb30e743245511da',
+  'FULL collection-notice': 'f145e581059994c92b87b156049d8a0ce73bb33790c02cca8987940e90f61b4e',
+};

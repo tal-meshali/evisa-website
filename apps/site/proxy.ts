@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { asLocale, LANG_COOKIE, LANG_COOKIE_OPTIONS, LANG_HEADER, LANG_PARAM } from './src/i18n/locale';
 import { ssoFormActionOrigins } from './src/lib/sso.config';
 
 /**
@@ -30,7 +31,13 @@ export function proxy(request: NextRequest) {
   headers.set('x-nonce', nonce);
   headers.set('content-security-policy', csp);
   headers.set('x-pathname', request.nextUrl.pathname + request.nextUrl.search);
+  // `?lang=he` (search results, shared links) shows that language and keeps it for the pages opened from there.
+  const lang = asLocale(request.nextUrl.searchParams.get(LANG_PARAM));
+  headers.delete(LANG_HEADER);
+  if (lang) headers.set(LANG_HEADER, lang);
   const response = NextResponse.next({ request: { headers } });
+  // Not on a post: the language switch may be setting the cookie in the same answer.
+  if (lang && request.method === 'GET') response.cookies.set(LANG_COOKIE, lang, LANG_COOKIE_OPTIONS);
   response.headers.set('Content-Security-Policy', csp);
   return response;
 }

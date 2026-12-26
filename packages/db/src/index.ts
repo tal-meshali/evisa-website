@@ -87,6 +87,7 @@ export type { PaidOnlyOption } from './services/internal';
 export {
   getCountryState, getMyOrder, getOrderCompleteness, listMyInfoRequests, recordCollectionNoticeShown, recordPassportScan, startPayment,
   type MyInfoRequest, type MyOrderDetail, type OrderCompleteness,
+  setTravelerLocale,
 } from './services/traveler';
 // The traveler's "every detail is correct" confirmation before paying (migration 0008): getDetailsConfirmation
 // (owner or staff), confirmDetails (owner; refuses details_changed when the answers moved since the page was shown).

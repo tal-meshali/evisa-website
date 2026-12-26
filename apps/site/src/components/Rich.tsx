@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
-import { parts, type MessageKey, type Params } from '@/messages';
+import { useMessages } from '#use-messages';
+import { type MessageKey, type Params } from '@/messages';
 
 /**
  * Renders a message whose <tag>…</tag> marks become elements. `tags` maps a tag name to an href (a link) or
  * to a render function. `strong` is built in. A tag without a mapping renders as plain text.
  */
 export function Rich({ k, params, tags = {} }: { k: MessageKey; params?: Params; tags?: Record<string, string | ((text: string) => ReactNode)> }) {
+  const { parts } = useMessages();
   return (
     <>
       {parts(k, params).map((part, i) => {

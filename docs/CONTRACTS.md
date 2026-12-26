@@ -54,8 +54,9 @@ Dependency direction (enforced in review): `countries` ← `core` ← `db` ← a
 - Styling: the design's own `dv-` classes and CSS variables. No Tailwind, no inline `style=` attributes in
   shipped components (a strict content security policy is a goal); turn the design's inline styles into
   named layout classes.
-- English only at launch, but all traveler-facing strings go through one messages module per app so Hebrew
-  can be added, and layout uses logical properties.
+- The traveler site speaks English and Hebrew (`apps/site/src/i18n/locale.ts` decides which); the back office is
+  English only. Every traveler-facing string has both languages: site copy in `messages/en.ts` and `he.ts`, country
+  configs in English with Hebrew in `packages/countries/src/translations/he.ts`, legal texts and emails in their packages.
 - Tests live next to code as `*.test.ts`. Each package has `typecheck` and `test` scripts.
 - Database for tests: never share a database between test files. Use `createTestDatabase()` from
   `@evisa/db/testing` (creates a uniquely named database from migrations, drops it afterwards).

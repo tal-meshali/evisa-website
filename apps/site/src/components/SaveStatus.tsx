@@ -3,11 +3,12 @@
 import { useState, useTransition } from 'react';
 import { Button, Icon, Text } from '@evisa/ui';
 import { retryAll, useSaveState } from '@/client/saveStore';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { Rich } from './Rich';
 
 /** The one "Saved" line of a page (DESIGN 4.8). Routine saves are not announced; failures are. */
 export function SaveStatus({ email, signInHref, notYet }: { email?: string; signInHref?: string; notYet?: boolean }) {
+  const { t } = useMessages();
   const { phase, savedAt } = useSaveState();
   if (notYet) return <Text size="sm" muted>{t('save.notYet')}</Text>;
   const time = savedAt ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(savedAt)) : '';
@@ -42,6 +43,7 @@ export function SaveStatus({ email, signInHref, notYet }: { email?: string; sign
 
 /** "Email me a link to continue". */
 export function ResumeLinkButton({ email, send }: { email: string; send: () => Promise<'sent' | 'tooSoon' | 'failed'> }) {
+  const { t } = useMessages();
   const [result, setResult] = useState<'sent' | 'tooSoon' | 'failed' | null>(null);
   const [pending, start] = useTransition();
   return (

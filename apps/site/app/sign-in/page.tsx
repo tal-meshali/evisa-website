@@ -6,11 +6,15 @@ import { SsoButtons } from '@/components/SsoButtons';
 import { SubmitButton } from '@/components/SubmitButton';
 import { currentSession, safeNext } from '@/lib/session';
 import { ssoErrorKind } from '@/lib/sso.config';
-import { t } from '@/messages';
+import { getMessages } from '@/messages/server';
 
-export const metadata: Metadata = { title: t('meta.signin', { brand: POLICY.brand.name }), robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { title: t('meta.signin', { brand: POLICY.brand.name }), robots: { index: false, follow: false } };
+}
 
 export default async function SignInPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const { t } = await getMessages();
   const query = await searchParams;
   const next = safeNext(query.next);
   if (await currentSession()) redirect(next ?? '/trips');

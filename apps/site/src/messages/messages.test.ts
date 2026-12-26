@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { en } from './en';
-import { formatDate, formatInstant, formatMoney, hasMessage, parts, plain, plural, t, todayInIsrael, travelerName } from './index';
+import { hasMessage, messagesFor, todayInIsrael } from './index';
+
+const { formatDate, formatInstant, formatMoney, parts, plain, plural, t, travelerName } = messagesFor('en');
 
 describe('messages', () => {
   it('fills named placeholders and leaves unknown ones visible', () => {

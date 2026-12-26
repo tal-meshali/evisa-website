@@ -5,13 +5,17 @@ import { Data, Heading, LinkButton, Main, Narrow, Text } from '@evisa/ui';
 import { NoAccess } from '@/components/ApplyShell';
 import { loadOwnedOrder } from '@/lib/order';
 import { requireSession } from '@/lib/session';
-import { t } from '@/messages';
+import { getMessages } from '@/messages/server';
 
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.payreturn', { brand: POLICY.brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { robots: { index: false, follow: false }, title: t('meta.payreturn', { brand: POLICY.brand.name }) };
+}
 const MAX_CHECKS = 10;
 
 /** The gateway sends the browser back here. The webhook, not this page, marks the order paid. */
 export default async function PayReturnPage({ params, searchParams }: { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
+  const { t } = await getMessages();
   const { orderId } = await params;
   const query = await searchParams;
   const base = `/apply/${orderId}`;

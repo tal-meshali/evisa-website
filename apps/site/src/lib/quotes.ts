@@ -7,6 +7,7 @@ import { attempt, getServicePricing } from '@evisa/db';
 import { db } from './data';
 import { feeView, type FeeView } from './fees';
 import { fxRates } from './fx';
+import { getMessages } from '@/messages/server';
 
 const loggedFailures = new Set<string>();
 
@@ -22,6 +23,7 @@ export const activeServiceRule = cache(async (code: string): Promise<{ rule: Ser
 
 /** N adult travelers with the launch passport, for the home, country and pricing pages. Null when no rate or rule is available. */
 export async function marketingFees(config: OfferedCountry, productCode: string, travelers: number, arrivalDate?: string | null, urgent?: boolean): Promise<FeeView | null> {
+  const m = await getMessages();
   const fx: FxRate[] = fxRates();
   const active = await activeServiceRule(config.code).catch(() => null);
   if (!active) return null;
@@ -34,7 +36,7 @@ export async function marketingFees(config: OfferedCountry, productCode: string,
       serviceRule: active.rule,
       urgent,
     });
-    return feeView({ lines: quote.lines, fx: quote.fx, adjective: config.content.adjective.en, travelers, placeholder: quote.servicePlaceholder, urgentTrack: quote.government.track === 'urgent' });
+    return feeView(m, { lines: quote.lines, fx: quote.fx, adjective: m.loc(config.content.adjective), travelers, placeholder: quote.servicePlaceholder, urgentTrack: quote.government.track === 'urgent' });
   } catch (error) {
     // Expected while no exchange rates are configured (e.g. during `next build`): logged once per country (review N12).
     if (!loggedFailures.has(config.code)) {

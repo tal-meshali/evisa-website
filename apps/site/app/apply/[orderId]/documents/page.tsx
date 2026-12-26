@@ -7,25 +7,30 @@ import { ErrorSummary } from '@/components/ErrorSummary';
 import { FlushForm, FlushSubmit } from '@/components/FlushForm';
 import { LEGAL_LINKS, Rich } from '@/components/Rich';
 import { applyContext, orderDocuments } from '@/lib/order';
-import { formatList, t, travelerName, type MessageKey } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { type MessageKey } from '@/messages';
 
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.documents'), country: '', brand: POLICY.brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.documents'), country: '', brand: POLICY.brand.name }) };
+}
 type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
 const UPLOAD_ERRORS: Record<string, MessageKey> = { refused: 'upload.server.fallback', failed: 'upload.failed' };
 
 export default async function DocumentsPage({ params, searchParams }: Props) {
+  const { loc, formatList, t, travelerName } = await getMessages();
   const { orderId } = await params;
   const query = await searchParams;
   const ctx = await applyContext(orderId, 'documents');
   if (!ctx) return <NoAccess />;
   const { order, config, product } = ctx;
   const base = `/apply/${order.orderId}`;
-  const country = config.content.name.en;
+  const country = loc(config.content.name);
   const documents = await orderDocuments(ctx.actor, order.orderId);
   const specs = config.documents;
   const gov = specs.filter((d) => d.sentToGovernment);
   const checkOnly = specs.filter((d) => !d.sentToGovernment);
-  const list = formatList(gov.map((d) => d.label.en.toLowerCase()));
+  const list = formatList(gov.map((d) => loc(d.label).toLowerCase()));
   const lead = specs.length === 0 ? t('docs.none', { country }) : gov.length === 0 ? t('docs.lead.checkOnly', { country }) : checkOnly.length === 0 ? t('docs.lead.gov', { country, list }) : t('docs.lead.mixed', { country, list });
   const tileId = (applicationId: string, kind: string) => `doc-${applicationId}-${kind}`;
   const has = (applicationId: string, kind: string) => !!documents?.some((d) => d.applicationId === applicationId && d.kind === kind);
@@ -40,7 +45,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
       notice={<FinishFirstNotice show={query.notice === 'finish-first'} />}
       aside={
         <>
-          <SummaryCard summary={{ country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees: ctx.fees }} />
+          <SummaryCard summary={{ country, product: loc(product.name), entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees: ctx.fees }} />
           <AccountBlock orderId={order.orderId} email={ctx.session.email} />
         </>
       }
@@ -53,7 +58,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
         items={missing.map((m) => ({
           targetId: `${tileId(m.app.applicationId, m.spec.kind)}-file`,
           label: travelerName(m.app.answers, m.app.position),
-          message: t('docs.missing', { name: travelerName(m.app.answers, m.app.position), document: m.spec.label.en.toLowerCase() }).replace(/^[^:]*:\s*/, ''),
+          message: t('docs.missing', { name: travelerName(m.app.answers, m.app.position), document: loc(m.spec.label).toLowerCase() }).replace(/^[^:]*:\s*/, ''),
         }))}
       />
       {query.upload ? (
@@ -84,8 +89,8 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
                     action={`${base}/documents/upload`}
                     applicationId={a.applicationId}
                     kind={d.kind}
-                    title={d.required ? d.label.en : t('form.optional', { label: d.label.en })}
-                    hint={d.hint?.en}
+                    title={d.required ? loc(d.label) : t('form.optional', { label: loc(d.label) })}
+                    hint={loc(d.hint)}
                     accept={d.accept}
                     maxBytes={d.maxBytes}
                     sentToGovernment={d.sentToGovernment}

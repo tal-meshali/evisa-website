@@ -1,6 +1,6 @@
 import type { PriceModifier } from '@evisa/core';
 import { Card, Fieldset, Heading, Notice, Stack, Text } from '@evisa/ui';
-import { formatMoney, t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { SubmitButton } from './SubmitButton';
 
 /**
@@ -24,6 +24,7 @@ export function UrgentChoice({ orderId, urgent, adjective, surcharge, per, statu
   /** "Published processing time: about 24 working hours on the urgent track. Actual times can be longer." */
   urgentStated?: string | null;
 }) {
+  const { t, formatMoney } = useMessages();
   const adjust = surcharge?.adjust;
   const extra = !adjust
     ? null

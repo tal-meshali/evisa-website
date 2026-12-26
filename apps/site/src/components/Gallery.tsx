@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Label, SearchInput, Text } from '@evisa/ui';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 
 export interface GalleryCard {
   code: string;
@@ -14,6 +14,7 @@ export interface GalleryCard {
 
 /** Destination cards with a search filter and position dots (behaviour of the design's Main screen). */
 export function Gallery({ cards }: { cards: GalleryCard[] }) {
+  const { t, dir } = useMessages();
   const [term, setTerm] = useState('');
   const [page, setPage] = useState(0);
   const track = useRef<HTMLDivElement>(null);
@@ -23,7 +24,10 @@ export function Gallery({ cards }: { cards: GalleryCard[] }) {
     const card = el?.children[index] as HTMLElement | undefined;
     if (!el || !card) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollTo({ left: card.offsetLeft - el.offsetLeft, behavior: reduce ? 'auto' : 'smooth' });
+    // Right to left, the track starts at its right edge and scrolls to negative positions.
+    const rtl = dir === 'rtl';
+    const left = card.offsetLeft - el.offsetLeft + (rtl ? card.offsetWidth - el.offsetWidth : 0);
+    el.scrollTo({ left, behavior: reduce ? 'auto' : 'smooth' });
   };
   const onScroll = () => {
     const el = track.current;

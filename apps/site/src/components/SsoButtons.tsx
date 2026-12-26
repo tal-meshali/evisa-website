@@ -1,6 +1,6 @@
 import { Stack, Text } from '@evisa/ui';
 import { ssoProviders } from '@/lib/sso.config';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { SubmitButton } from './SubmitButton';
 
 /**
@@ -8,6 +8,7 @@ import { SubmitButton } from './SubmitButton';
  * to /sign-in/sso, which answers with a redirect to the provider. Nothing shows when no provider is configured.
  */
 export function SsoButtons({ next }: { next: string | null }) {
+  const { t } = useMessages();
   const providers = ssoProviders();
   if (providers.length === 0) return null;
   return (

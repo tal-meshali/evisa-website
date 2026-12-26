@@ -5,21 +5,22 @@
  */
 import { compileValidator, isFieldActive, type Answers, type AnswerValue, type RuleContext, type ValidationIssue } from '@evisa/core';
 import type { PublicField } from '@evisa/countries/public';
-import { hasMessage, loc, t, type Params } from '@/messages';
+import { hasMessage, type Messages, type Params } from '@/messages';
 import { RESERVED_KEYS } from './sections';
 
 const CHOOSE_TYPES = new Set(['select', 'date', 'country', 'boolean']);
 const CLAUSE_START = /^(where|when|how|who|what|which|why)\b/i;
 
 /** The config label without a trailing "(optional)": the renderer adds its own (review S10). */
-export function fieldLabel(field: Pick<PublicField, 'label'>): string {
-  return loc(field.label).replace(/\s*\(optional\)\s*$/i, '');
+export function fieldLabel(m: Messages, field: Pick<PublicField, 'label'>): string {
+  return m.loc(field.label).replace(/\s*\(optional\)\s*$/i, '');
 }
 const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
-export function issueMessage(issue: ValidationIssue, field: PublicField, allFields: readonly PublicField[], extra: Params = {}): string {
-  if (issue.message?.en) return issue.message.en;
-  const label = lower(fieldLabel(field));
+export function issueMessage(m: Messages, issue: ValidationIssue, field: PublicField, allFields: readonly PublicField[], extra: Params = {}): string {
+  const { t, loc } = m;
+  if (issue.message?.en) return loc(issue.message);
+  const label = lower(fieldLabel(m, field));
   if (issue.rule === 'required') {
     const override = `rule.required@${field.key}`;
     if (hasMessage(override)) return t(override, { label });
@@ -36,13 +37,13 @@ export function issueMessage(issue: ValidationIssue, field: PublicField, allFiel
     return t('rule.fallback', { label });
   }
   const rule = field.rules?.find((r) => r.name === issue.rule);
-  if (rule?.message?.en) return rule.message.en;
+  if (rule?.message?.en) return loc(rule.message);
   const key = `rule.${issue.rule}`;
   if (hasMessage(key)) {
     const params: Params = { label, ...extra };
     for (const [name, value] of Object.entries(rule?.params ?? {})) if (typeof value === 'string' || typeof value === 'number') params[name] = value;
     const otherKey = rule?.params?.field;
-    if (typeof otherKey === 'string') params.other = lower(fieldLabel(allFields.find((f) => f.key === otherKey) ?? field));
+    if (typeof otherKey === 'string') params.other = lower(fieldLabel(m, allFields.find((f) => f.key === otherKey) ?? field));
     return t(key, params);
   }
   return t('rule.fallback', { label });
@@ -59,26 +60,32 @@ export interface FieldError {
  * order of `fields`. Inactive (`when`) fields and the reserved keys produce nothing.
  */
 export function validateFields(
+  m: Messages,
   allFields: readonly PublicField[],
   fields: readonly PublicField[],
   ctx: RuleContext,
   extra: Params = {},
 ): FieldError[] {
+  return failingFields(allFields, fields, ctx).map(({ field, issue }) => ({ key: field.key, label: fieldLabel(m, field), message: issueMessage(m, issue, field, allFields, extra) }));
+}
+
+/** The first issue of each shown field that fails, in the order of `fields`. */
+function failingFields(allFields: readonly PublicField[], fields: readonly PublicField[], ctx: RuleContext): { field: PublicField; issue: ValidationIssue }[] {
   // The validator wants the schema's Field shape; the public projection only lacks `official`.
   const validator = compileValidator(allFields as never);
-  const out: FieldError[] = [];
+  const out: { field: PublicField; issue: ValidationIssue }[] = [];
   for (const field of fields) {
     if (RESERVED_KEYS.has(field.key) || !isFieldActive(field as never, ctx)) continue;
     const value = (field.level === 'trip' ? (ctx.tripAnswers ?? ctx.answers) : ctx.answers)[field.key] as AnswerValue | undefined;
-    const issues = validator.validateField(field.key, value ?? null, ctx);
-    if (issues[0]) out.push({ key: field.key, label: fieldLabel(field), message: issueMessage(issues[0], field, allFields, extra) });
+    const issue = validator.validateField(field.key, value ?? null, ctx)[0];
+    if (issue) out.push({ field, issue });
   }
   return out;
 }
 
 /** Number of visible fields of one traveler that are empty or failing: the "N fields left" count. */
 export function fieldsLeft(allFields: readonly PublicField[], ctx: RuleContext): number {
-  return validateFields(allFields, allFields.filter((f) => f.level === 'traveler'), ctx).length;
+  return failingFields(allFields, allFields.filter((f) => f.level === 'traveler'), ctx).length;
 }
 
 export function hasAnyAnswer(answers: Answers): boolean {
@@ -88,4 +95,9 @@ export function hasAnyAnswer(answers: Answers): boolean {
 /** Dom id of a field's control: f-<applicationId or "trip">-<key with dots as dashes>. */
 export function fieldId(scope: string, key: string): string {
   return `f-${scope}-${key.replace(/\./g, '-')}`;
+}
+
+/** Whether every shown field of the list passes its rules. */
+export function fieldsPass(allFields: readonly PublicField[], fields: readonly PublicField[], ctx: RuleContext): boolean {
+  return failingFields(allFields, fields, ctx).length === 0;
 }

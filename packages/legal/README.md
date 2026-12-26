@@ -1,6 +1,6 @@
 # @evisa/legal
 
-English drafts of the legal pages, the data collection notice and two internal procedures, with
+Drafts of the legal pages (English and Hebrew), the data collection notice and two internal procedures, with
 placeholders filled from parameters. No dependencies, no file reads, safe to import in server components.
 
 **Every text is a draft that a lawyer has not reviewed. Nothing here is legal or tax advice.** Each page
@@ -14,15 +14,15 @@ pnpm --filter @evisa/legal test
 ## API
 
 ```ts
-listLegalPages(audience?: 'public' | 'internal'): { slug, title, audience }[]
-getLegalPage(slug, params, { audience? }): { slug, title, audience, markdown, draft: true, banner, pending, contentHash }
-COLLECTION_NOTICE(params): { title, draft: true, banner, items, privacyPolicyUrl, markdown, pending, contentHash }
-SPECIAL_CATEGORY_NOTICE(params, { countryName, categories }): { version, title, draft: true, marker, items, checkboxLabel, markdown, contentHash, pending }
+listLegalPages(audience?: 'public' | 'internal', locale?): { slug, title, audience }[]
+getLegalPage(slug, params, { audience?, locale? }): { slug, title, audience, markdown, draft: true, banner, pending, contentHash }
+COLLECTION_NOTICE(params, locale?): { title, draft: true, banner, items, privacyPolicyUrl, markdown, pending, contentHash }
+SPECIAL_CATEGORY_NOTICE(params, { countryName, categories, locale? }): { version, title, draft: true, marker, items, checkboxLabel, markdown, contentHash, pending }
 SPECIAL_CATEGORY_NOTICE_VERSION, LEGAL_REVIEW_MARKER
 isPublicLegalSlug(value): value is LegalSlug   // guard for the traveler site's /legal/[slug] route
 isLegalSlug(value): value is LegalSlug         // any page, internal ones included
 APPROVAL_ITEMS                                 // the wording that needs sign-off, by key
-notGovernmentLine(brandName): string
+notGovernmentLine(brandName, locale?): string
 findUnresolved(markdown): string[]        // bracketed tokens still in a text
 contentHash(text): string                 // SHA-256, hex
 LEGAL_SLUGS, DRAFT_BANNER, DRAFT_BANNER_DETAIL
@@ -55,6 +55,15 @@ Render the markdown with raw HTML disabled.
 with the others while `draft` is true. Store `COLLECTION_NOTICE(params).contentHash` with the consent
 record: it is the SHA-256 of the notice markdown and equals
 `getLegalPage('collection-notice', params).contentHash`.
+
+## Hebrew
+
+`locale` is `'en'` (default) or `'he'`. Every public page, the notices and the wording in `src/engine.ts` exist in
+both; internal documents are English only. The Hebrew pages are in `src/pages/public.he.ts`, and a test compares them
+with the English line by line (headings, lists, tokens, numbers), so change both together. Pending tokens keep their
+English `[PENDING OWNER: ...]` form. A text has its own `contentHash` per language: store the locale with the consent.
+Values passed in (`approved` strings, `hostingRegion`, country names ...) are printed as given, so pass Hebrew ones
+for a Hebrew page. `approved: true` accepts the draft in both languages: set it only when the lawyer approved both.
 
 ## Parameters
 

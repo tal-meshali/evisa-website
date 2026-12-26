@@ -728,3 +728,9 @@ Tal's decision 1: before paying, the traveler confirms that every detail matches
   confirmation is at the current revision (the site passes it; without the option the call is unchanged).
 - `getApplicationDetail(...).detailsConfirmation` gives the back office the same view.
 - The seed confirms before it pays.
+
+## Language of an order (migration 0013)
+
+`orders.locale` (`en` or `he`) is the language the traveler last used on the site; the site writes later emails in it.
+`createDraftOrder` takes `locale?`, and `setTravelerLocale(db, traveler, { locale, orderId? })` changes one order (at
+payment) or all of the traveler's (language switch). Refusals: `traveler_required`, `invalid_input`, `not_found`.

@@ -5,7 +5,7 @@ import { Notice } from '@evisa/ui';
 import type { PublicOfferedCountry } from '@evisa/countries/public';
 import { selectableProducts } from '@evisa/countries/schema';
 import { requirement } from '@/lib/requirements';
-import { formatDate, t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { Rich } from './Rich';
 
 /**
@@ -13,14 +13,15 @@ import { Rich } from './Rich';
  * query (a date, a count and a passport flag; nothing personal) and renders nothing without a date.
  */
 export function RequirementNotice({ country, today, officialUrl }: { country: Pick<PublicOfferedCountry, 'timing' | 'products' | 'content'>; today: string; officialUrl?: string }) {
+  const { loc, t, formatDate } = useMessages();
   const params = useSearchParams();
   const arrival = params.get('arrive');
   if (!arrival) return null;
   const result = requirement(country, { productCode: params.get('product'), passport: params.get('passport') === 'OTHER' ? 'OTHER' : 'ISR', arrival, today });
   if (!result) return null;
-  const adjective = country.content.adjective.en;
-  const name = country.content.name.en;
-  const product = (country.products.find((p) => p.code === params.get('product')) ?? country.products[0])?.name.en ?? '';
+  const adjective = loc(country.content.adjective);
+  const name = loc(country.content.name);
+  const product = loc((country.products.find((p) => p.code === params.get('product')) ?? country.products[0])?.name) ?? '';
   const tags = { official: officialUrl ?? '#official', change: '/#check' };
   if (result.kind === 'not_served') {
     return (
@@ -53,6 +54,7 @@ export function RequirementNotice({ country, today, officialUrl }: { country: Pi
 
 /** The aside of the country page: the apply-by line and the start form, hidden when the check says we cannot take the order. */
 export function StartControls({ country, today, code, canStart }: { country: Pick<PublicOfferedCountry, 'timing' | 'products' | 'content'>; today: string; code: string; canStart: boolean }) {
+  const { t, loc, formatDate } = useMessages();
   const params = useSearchParams();
   const arrival = params.get('arrive');
   const n = params.get('n');
@@ -74,7 +76,7 @@ export function StartControls({ country, today, code, canStart }: { country: Pic
                 <select className="dv-input" id="start-product" name="product" defaultValue={params.get('product') ?? selectableProducts(country.products)[0]!.code}>
                   {selectableProducts(country.products).map((p) => (
                     <option key={p.code} value={p.code}>
-                      {p.name.en}
+                      {loc(p.name)}
                     </option>
                   ))}
                 </select>

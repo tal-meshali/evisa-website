@@ -13,12 +13,18 @@ import { countryOptions } from '@/lib/countryNames';
 import { fieldId, validateFields } from '@/lib/issues';
 import { applyContext } from '@/lib/order';
 import { tripSections } from '@/lib/tripForm';
-import { t, todayInIsrael } from '@/messages';
+import { getMessages } from '@/messages/server';
+import { todayInIsrael } from '@/messages';
 
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.trip'), country: '', brand: POLICY.brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { robots: { index: false, follow: false }, title: t('meta.apply', { step: t('apply.step.trip'), country: '', brand: POLICY.brand.name }) };
+}
 type Props = { params: Promise<{ orderId: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
 export default async function TripPage({ params, searchParams }: Props) {
+  const m = await getMessages();
+  const { loc, t } = m;
   const { orderId } = await params;
   const query = await searchParams;
   const ctx = await applyContext(orderId, 'trip');
@@ -28,10 +34,10 @@ export default async function TripPage({ params, searchParams }: Props) {
   const today = todayInIsrael();
   const showErrors = query.errors === '1';
   const errors = showErrors
-    ? validateFields(allFields, fields, { today, answers: order.tripAnswers, tripAnswers: order.tripAnswers, arrivalDate: order.arrivalDate ?? undefined, exitDate: order.exitDate ?? undefined }, { supportEmail: POLICY.brand.supportEmail })
+    ? validateFields(m, allFields, fields, { today, answers: order.tripAnswers, tripAnswers: order.tripAnswers, arrivalDate: order.arrivalDate ?? undefined, exitDate: order.exitDate ?? undefined }, { supportEmail: POLICY.brand.supportEmail })
     : [];
   const dateField = (key: string) => fields.find((f) => f.key === key)?.type === 'date';
-  const country = config.content.name.en;
+  const country = loc(config.content.name);
   // The select lists standard-track products; an urgent order shows its standard product there (urgent is on Review).
   const choices = selectableProducts(config.products);
   const chosen = standardProductOf(config.products, product.code) ?? product;
@@ -45,7 +51,7 @@ export default async function TripPage({ params, searchParams }: Props) {
       notice={<FinishFirstNotice show={query.notice === 'finish-first'} />}
       aside={
         <>
-          <SummaryCard summary={{ country, product: product.name.en, entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees: ctx.fees }} />
+          <SummaryCard summary={{ country, product: loc(product.name), entries: product.entries, arrivalDate: order.arrivalDate, travelers: order.applications.length, fees: ctx.fees }} />
           <AccountBlock orderId={order.orderId} email={ctx.session.email} />
         </>
       }
@@ -66,7 +72,7 @@ export default async function TripPage({ params, searchParams }: Props) {
           initialAnswers={order.tripAnswers}
           initialVersion={order.tripAnswersVersion}
           today={today}
-          countryOptions={countryOptions()}
+          countryOptions={countryOptions(m.locale)}
           headingLevel={2}
           showAllErrors={showErrors}
           save={saveAnswersAction.bind(null, order.orderId, null)}
@@ -84,10 +90,10 @@ export default async function TripPage({ params, searchParams }: Props) {
                   <label className="dv-label" htmlFor="trip-product">
                     {t('trip.product')}
                   </label>
-                  <ProductSelect id="trip-product" value={chosen.code} options={choices.map((p) => ({ code: p.code, label: p.name.en }))} update={updateProductAction.bind(null, order.orderId)} />
+                  <ProductSelect id="trip-product" value={chosen.code} options={choices.map((p) => ({ code: p.code, label: loc(p.name) }))} update={updateProductAction.bind(null, order.orderId)} />
                 </div>
               ) : (
-                <ReadOnlyField label={t('trip.product')}>{product.name.en}</ReadOnlyField>
+                <ReadOnlyField label={t('trip.product')}>{loc(product.name)}</ReadOnlyField>
               )}
             </>
           }

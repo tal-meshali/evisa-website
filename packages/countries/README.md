@@ -174,6 +174,16 @@ The script refuses to replace the hash of a version that is already published. `
 with a warning and is only for a version no order was ever paid under (true of every config today; the
 script cannot check it). A missing or unreadable `published.json` is an error; `--init` starts a new one.
 
+## Hebrew
+
+Configs are written in English only. `src/translations/he.ts` maps each English text to Hebrew, and the registry fills
+`he` when it loads (current and old versions; portal steps stay English). `hebrewFor(en)` looks up one text. A test fails
+when a text a traveler reads in a current config has no Hebrew, so a new or changed English text needs a catalog entry.
+
+`configHash` leaves `he` out: correcting a translation needs no new config version. Declarations are the exception, because consent records store
+a hash of the text the traveler saw: `translations/he.test.ts` pins their Hebrew, and changing it means bumping the
+declaration's version.
+
 ## Adding a country
 
 1. Collect the facts from the official site by normal browsing and write down where and when each was

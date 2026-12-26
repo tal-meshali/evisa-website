@@ -5,11 +5,12 @@ import { POLICY } from '@evisa/core';
 import { isPublicLegalSlug } from '@evisa/legal';
 import { Heading, Main, Narrow, Notice, Text } from '@evisa/ui';
 import { legalPage } from '@/lib/legal';
-import { t } from '@/messages';
+import { getMessages } from '@/messages/server';
 
 type Props = { params: Promise<{ doc: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { t } = await getMessages();
   const { doc } = await params;
   if (!isPublicLegalSlug(doc)) return {};
   const page = await legalPage(doc).catch(() => null);
@@ -27,6 +28,7 @@ function body(markdown: string, banner: string): string {
 }
 
 export default async function LegalPage({ params }: Props) {
+  const { t } = await getMessages();
   const { doc } = await params;
   // Internal documents (breach runbook, data requests) and unknown slugs are a 404.
   if (!isPublicLegalSlug(doc)) notFound();

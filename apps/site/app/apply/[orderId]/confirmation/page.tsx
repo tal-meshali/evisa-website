@@ -8,19 +8,24 @@ import { Fees } from '@/components/Fees';
 import { governmentTimeStatement } from '@/lib/governmentTime';
 import { loadOwnedOrder, paidFees } from '@/lib/order';
 import { requireSession } from '@/lib/session';
-import { formatInstant, plural, t, workDays } from '@/messages';
+import { getMessages } from '@/messages/server';
 
-export const metadata: Metadata = { robots: { index: false, follow: false }, title: t('meta.confirm', { brand: POLICY.brand.name }) };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getMessages();
+  return { robots: { index: false, follow: false }, title: t('meta.confirm', { brand: POLICY.brand.name }) };
+}
 
 /** Paid orders only. Nothing passport-grade is shown here: order number, email, fees and what happens next. */
 export default async function ConfirmationPage({ params }: { params: Promise<{ orderId: string }> }) {
+  const m = await getMessages();
+  const { loc, t, formatInstant, workDays, plural } = m;
   const { orderId } = await params;
   const session = await requireSession(`/apply/${orderId}/confirmation`);
   const loaded = await loadOwnedOrder(session.actor, orderId);
   if (!loaded) return <NoAccess />;
   const { order, config } = loaded;
   if (!order.paidAt) redirect(`/apply/${order.orderId}/review`);
-  const fees = paidFees(order, config);
+  const fees = paidFees(m, order, config);
   // Our filing promise is the country's own on both tracks (Tal 2026-12-01). On the urgent track the decision
   // line quotes the government's stated urgent time as its statement, never as our promise.
   const urgentTrack = order.price?.government.track === 'urgent';
@@ -31,7 +36,7 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
   const stated =
     config.products.find((p) => p.code === filedCode)?.governmentProcessing ??
     (latest?.availability === 'offered' ? latest.products.find((p) => p.code === filedCode)?.governmentProcessing : undefined);
-  const urgentStated = urgentTrack ? governmentTimeStatement(config.content.adjective.en, stated, 'urgent') : null;
+  const urgentStated = urgentTrack ? governmentTimeStatement(m, loc(config.content.adjective), stated, 'urgent') : null;
   // Values the config marks illustrative are not stated as facts.
   const unconfirmed = new Set<string>(timing.illustrative ?? []);
   const [before, after] = t('confirm.body', { orderNo: '\u0001', email: order.email }).split('\u0001');
@@ -65,10 +70,10 @@ export default async function ConfirmationPage({ params }: { params: Promise<{ o
                 meta: urgentStated
                   ? t('confirm.timeline.decision.meta.urgent.stated', { stated: urgentStated })
                   : urgentTrack
-                  ? t('confirm.timeline.decision.meta.urgent', { adjective: config.content.adjective.en })
+                  ? t('confirm.timeline.decision.meta.urgent', { adjective: loc(config.content.adjective) })
                   : unconfirmed.has('typicalDecisionDays')
-                  ? t('confirm.timeline.decision.meta.unconfirmed', { adjective: config.content.adjective.en })
-                  : t('confirm.timeline.decision.meta', { adjective: config.content.adjective.en, decision: plural('time.workingDays', timing.typicalDecisionDays) }),
+                  ? t('confirm.timeline.decision.meta.unconfirmed', { adjective: loc(config.content.adjective) })
+                  : t('confirm.timeline.decision.meta', { adjective: loc(config.content.adjective), decision: plural('time.workingDays', timing.typicalDecisionDays) }),
               },
             ]}
           />

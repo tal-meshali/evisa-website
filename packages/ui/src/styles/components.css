@@ -508,6 +508,7 @@ progress.dv-progress::-moz-progress-bar { background: var(--brand); border-radiu
 progress.dv-progress:indeterminate { background: linear-gradient(90deg, var(--surface-tint) 0%, var(--surface-tint) 30%, var(--brand) 50%, var(--surface-tint) 70%, var(--surface-tint) 100%) 0 0 / 200% 100%; animation: dv-progress-slide 1400ms linear infinite; }
 progress.dv-progress:indeterminate::-webkit-progress-bar { background: transparent; }
 progress.dv-progress:indeterminate::-moz-progress-bar { background: transparent; }
+[dir="rtl"] progress.dv-progress:indeterminate { animation-direction: reverse; }
 @keyframes dv-progress-slide { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) {
   progress.dv-progress:indeterminate { animation: dv-pulse 1400ms ease infinite; background: var(--brand); }
@@ -604,6 +605,9 @@ dialog.dv-dialog--wide { max-width: min(880px, calc(100% - 2 * var(--space-4)));
 .dv-faq[open] { padding-block-end: var(--space-3); }
 .dv-faq > p { margin: 0; color: var(--ink-muted); max-width: 64ch; }
 
+/* An arrow that means "onwards" follows the reading direction */
+[dir="rtl"] .dv-icon--forward { transform: scaleX(-1); }
+
 /* ---------- Site header ---------- */
 .dv-site-header { background: var(--surface); border-bottom: 1px solid var(--border); }
 .dv-site-header__bar { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; }
@@ -619,6 +623,7 @@ dialog.dv-dialog--wide { max-width: min(880px, calc(100% - 2 * var(--space-4)));
 .dv-site-header__panel { position: absolute; inset-inline-end: 0; top: calc(100% + var(--space-2)); z-index: 3; display: grid; min-width: 220px; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-md); }
 .dv-site-header__panel a { display: flex; align-items: center; min-height: var(--tap-min); padding-inline: var(--space-3); border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; font-weight: 500; }
 @container (max-width: 700px) { .dv-site-header__menu { display: block; } }
+@container (max-width: 479px) { .dv-site-header__bar { gap: var(--space-1); } }
 @media (hover: hover) and (pointer: fine) {
   .dv-site-header__nav a:hover { color: var(--ink); }
   .dv-site-header__panel a:hover { background: var(--surface-hover); }

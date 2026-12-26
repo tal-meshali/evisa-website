@@ -14,6 +14,7 @@ import pg from 'pg';
 import { appleClientSecret } from './appleSecret';
 import { DEV_DATABASE_URL, IS_PRODUCTION, SITE_IS_HTTPS, SITE_URL } from './env';
 import { sendEmail } from './mail';
+import { getMessages } from '@/messages/server';
 import { APPLE_ORIGIN, ssoAccountLinking, ssoProvider, ssoUserProblem, testIssuer, TEST_PROVIDER_ID } from './sso.config';
 
 export const CODE_MINUTES = 10;
@@ -98,7 +99,7 @@ function build() {
         storeOTP: 'hashed',
         async sendVerificationOTP({ email, otp, type }) {
           if (type !== 'sign-in') return;
-          await sendEmail('sign_in_code', { code: otp, expiresInMinutes: CODE_MINUTES }, email);
+          await sendEmail((await getMessages()).locale, 'sign_in_code', { code: otp, expiresInMinutes: CODE_MINUTES }, email);
         },
       }),
     ],

@@ -25,7 +25,14 @@ function checkAddressing(message: OutgoingEmail) {
 }
 
 function encodeHeader(value: string): string {
-  return /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+  if (/^[\x20-\x7e]*$/.test(value)) return value;
+  // An encoded word may be 75 characters long: a Hebrew subject takes several, split between characters.
+  const words: string[] = [''];
+  for (const char of value) {
+    if (Buffer.byteLength(words.at(-1)! + char, 'utf8') > 45) words.push('');
+    words[words.length - 1] += char;
+  }
+  return words.map((word) => `=?UTF-8?B?${Buffer.from(word, 'utf8').toString('base64')}?=`).join('\r\n ');
 }
 
 function base64Lines(value: string): string {
@@ -44,6 +51,7 @@ export function toEml(message: OutgoingEmail, id: string, date: Date): string {
     `To: ${message.to}`,
     `Subject: ${encodeHeader(message.subject)}`,
     'MIME-Version: 1.0',
+    ...(message.locale ? [`Content-Language: ${message.locale}`] : []),
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     ...(message.kind ? [`X-Evisa-Email-Kind: ${message.kind}`] : []),
     '',

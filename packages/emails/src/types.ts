@@ -194,8 +194,13 @@ export type DecisionReadyPayload = EmailPayload<'decision_ready'>;
 export type SignInCodePayload = EmailPayload<'sign_in_code'>;
 export type ResumeLinkPayload = EmailPayload<'resume_link'>;
 
+/** Language of an email. */
+export type EmailLocale = 'en' | 'he';
+
 export interface RenderedEmail {
   subject: string;
   html: string;
   text: string;
+  /** Set by `renderEmail`; mailers pass it on as `Content-Language`. */
+  locale?: EmailLocale;
 }

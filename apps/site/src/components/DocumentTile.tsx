@@ -9,7 +9,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Button, FileButton, UploadTile, type UploadTileState } from '@evisa/ui';
 import { reportScope } from '@/client/saveStore';
-import { t, type MessageKey } from '@/messages';
+import { useMessages } from '#use-messages';
+import { type MessageKey } from '@/messages';
 
 export interface DocumentTileProps {
   id: string;
@@ -67,6 +68,7 @@ async function checkImage(file: File, kind: DocumentTileProps['kind'], photo?: {
 }
 
 export function DocumentTile(props: DocumentTileProps) {
+  const { t } = useMessages();
   const router = useRouter();
   const [state, setState] = useState<UploadTileState>(props.uploaded ? 'done' : props.requested ? 'requested' : 'empty');
   const [message, setMessage] = useState<string | null>(null);

@@ -248,3 +248,13 @@
     inline-size: 45%;
   }
 }
+
+/* ---------- Language switch: the full name, or a short form where the header is narrow ---------- */
+.site-language { display: flex; }
+.site-language__short { display: none; }
+@container (max-width: 700px) {
+  /* Out of sight only: it stays the button's name. */
+  .site-language__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .site-language .dv-btn { min-width: var(--tap-min); padding-inline: var(--space-2); }
+  .site-language__short { display: inline; }
+}

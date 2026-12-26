@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { countryStates, indexable, listCountries } from '@/lib/data';
+import { languageAddresses } from '@/i18n/alternates';
 import { SITE_URL } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
@@ -13,10 +14,8 @@ export const dynamic = 'force-dynamic';
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const states = await countryStates();
   const countries = listCountries().filter((c) => indexable(c, states[c.code]));
-  return [
-    { url: `${SITE_URL}/` },
-    { url: `${SITE_URL}/pricing` },
-    { url: `${SITE_URL}/help` },
-    ...countries.map((c) => ({ url: `${SITE_URL}/visa/${c.content.slug}` })),
-  ];
+  return ['/', '/pricing', '/help', ...countries.map((c) => `/visa/${c.content.slug}`)].map((path) => ({
+    url: `${SITE_URL}${path}`,
+    alternates: { languages: Object.fromEntries(Object.entries(languageAddresses(path)).map(([lang, address]) => [lang, `${SITE_URL}${address}`])) },
+  }));
 }

@@ -225,6 +225,8 @@ function checkTrip(input: { arrivalDate?: string | null; exitDate?: string | nul
 export function createDraftOrder(db: Db, actor: Actor, input: {
   countryCode: string; productCode: string; email: string; travelerCount: number;
   arrivalDate?: string | null; exitDate?: string | null; nationality?: string;
+  /** The language the traveler uses the site in. Default 'en'. */
+  locale?: 'en' | 'he';
 }): Promise<OrderView> {
   return inTx(db, async (ctx) => {
     if (actor.kind !== 'traveler') refuse('traveler_required');
@@ -243,7 +245,7 @@ export function createDraftOrder(db: Db, actor: Actor, input: {
     const wrappedDek = Buffer.from(await ctx.deps.keyWrapper.wrap(generateDataKey(), orderId));
     const [order] = await ctx.tx.insert(orders).values({
       id: orderId, userId: actor.id, email: normEmail(input.email), countryCode: config.code, productCode: product.code, nationality,
-      configVersion: config.version, arrivalDate: input.arrivalDate ?? null, exitDate: input.exitDate ?? null, wrappedDek,
+      configVersion: config.version, locale: input.locale === 'he' ? 'he' : 'en', arrivalDate: input.arrivalDate ?? null, exitDate: input.exitDate ?? null, wrappedDek,
       createdAt: ctx.now, updatedAt: ctx.now, purgeAfter: purgeAfter({ paidAt: null, createdAt: ctx.now, tripEnd: null, rejectedAt: [] }),
     }).returning();
     await ctx.tx.insert(applications).values(Array.from({ length: input.travelerCount }, (_, position) => ({ orderId, position, createdAt: ctx.now, updatedAt: ctx.now })));

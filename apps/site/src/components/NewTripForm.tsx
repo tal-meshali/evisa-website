@@ -4,7 +4,7 @@ import { useActionState, type ReactNode } from 'react';
 import { Actions, Card, Notice } from '@evisa/ui';
 import type { StartState } from '@/actions/start';
 import { fieldId } from '@/lib/issues';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 import { ErrorSummary } from './ErrorSummary';
 import { FormRenderer, type FormRendererProps } from './FormRenderer';
 import { SubmitButton } from './SubmitButton';
@@ -17,8 +17,9 @@ export function NewTripForm({ action, initial, hidden, lead, renderer }: {
   lead: ReactNode;
   renderer: Omit<FormRendererProps, 'initialAnswers' | 'initialVersion' | 'serverErrors' | 'lead'>;
 }) {
+  const { loc, t } = useMessages();
   const [state, formAction] = useActionState(action, initial);
-  const labels = new Map(renderer.sections.flatMap((s) => s.fields).map((f) => [f.key, f.label.en]));
+  const labels = new Map(renderer.sections.flatMap((s) => s.fields).map((f) => [f.key, loc(f.label)]));
   const items = Object.entries(state.errors).map(([key, message]) => ({ targetId: labels.has(key) && renderer.sections.flatMap((s) => s.fields).find((f) => f.key === key)?.type === 'date' ? `${fieldId('trip', key)}-day` : fieldId('trip', key), label: labels.get(key) ?? key, message }));
   return (
     <form action={formAction} className="dv-stack dv-gap-6" noValidate>

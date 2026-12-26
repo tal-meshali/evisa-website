@@ -4,6 +4,7 @@ import { getCountry, publicProjection, type OfferedCountry } from '@evisa/countr
 import type { PublicField } from '@evisa/countries/public';
 import { countryOptions } from '@/lib/countryNames';
 import { fieldsLeft, issueMessage, validateFields } from '@/lib/issues';
+import { messagesFor } from '@/messages';
 import { reuseGroups, type ReuseGroup } from '@/lib/reuse';
 import { groupFields, sectionOf, sectionTitle } from '@/lib/sections';
 import { FormRenderer, type RendererSection } from './FormRenderer';
@@ -23,7 +24,7 @@ function render(code: string, answers: Record<string, string | boolean | null> =
       initialAnswers={answers}
       initialVersion={0}
       today="2026-12-01"
-      countryOptions={countryOptions()}
+      countryOptions={countryOptions('en')}
       headingLevel={2}
       supportEmail="support@example.test"
       gate={gate}
@@ -109,7 +110,7 @@ describe('validation messages', () => {
   const pub = publicProjection(config('LK'));
   const ctx = { today: '2026-12-01', answers: {}, tripAnswers: {} };
   it('says what is needed for an empty required field, without "invalid" or "please"', () => {
-    const errors = validateFields(pub.fields, pub.fields.filter((f) => f.level === 'traveler'), ctx);
+    const errors = validateFields(messagesFor('en'), pub.fields, pub.fields.filter((f) => f.level === 'traveler'), ctx);
     expect(errors.length).toBeGreaterThan(5);
     for (const e of errors) expect(e.message).not.toMatch(/invalid|please|oops/i);
   });
@@ -118,7 +119,7 @@ describe('validation messages', () => {
   });
   it('uses the config wording first, then the site rule message', () => {
     const field = pub.fields.find((f) => f.key === 'passport.number')!;
-    const msg = issueMessage({ fieldKey: 'passport.number', rule: 'passportNumber', code: 'not_passport_number' }, field, pub.fields);
+    const msg = issueMessage(messagesFor('en'), { fieldKey: 'passport.number', rule: 'passportNumber', code: 'not_passport_number' }, field, pub.fields);
     expect(msg.length).toBeGreaterThan(10);
     expect(msg).not.toContain('{');
   });

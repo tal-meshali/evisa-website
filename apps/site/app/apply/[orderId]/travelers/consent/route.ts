@@ -9,6 +9,8 @@ import { db } from '@/lib/data';
 import { seeOther } from '@/lib/env';
 import { ownedOrderForPost } from '@/lib/handler';
 import { specialCategoryNotice } from '@/lib/legal';
+import { asLocale } from '@/i18n/locale';
+import { getMessages } from '@/messages/server';
 
 export async function POST(request: Request, { params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -22,10 +24,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ ord
   const back = `${base}?t=${applicationId}`;
   if (owned.order.paidAt) return seeOther(`/apply/${orderId}/confirmation`);
   if (form.get('agree') !== 'yes') return seeOther(`${back}&consent=required#sc-${applicationId}`);
-  const notice = await specialCategoryNotice(owned.config);
+  // The language the notice was shown in: the stored hash is of that text.
+  const locale = asLocale(form.get('lang')) ?? (await getMessages()).locale;
+  const notice = await specialCategoryNotice(owned.config, locale);
   if (!notice) return seeOther(back);
   const result = await attempt(() =>
-    recordSpecialCategoryConsent(db(), owned.actor, { applicationId, noticeVersion: notice.version, noticeSha256: notice.contentHash }),
+    recordSpecialCategoryConsent(db(), owned.actor, { applicationId, noticeVersion: notice.version, noticeSha256: notice.contentHash, locale }),
   ).catch(() => null);
   if (!result?.ok) return seeOther(`${back}&consent=failed#sc-${applicationId}`);
   return seeOther(`${back}&consent=recorded#sc-${applicationId}`);

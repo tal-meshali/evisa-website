@@ -1,7 +1,8 @@
 import { Actions, Heading, LinkButton, Main, Narrow, Text } from '@evisa/ui';
-import { t } from '@/messages';
+import { useMessages } from '#use-messages';
 
 export default function NotFound() {
+  const { t } = useMessages();
   return (
     <Main id="main" topLarge>
       <Narrow className="dv-stack dv-gap-4">
